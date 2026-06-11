@@ -6,9 +6,9 @@ namespace reliability {
 
 class IndependentNodesAvailabilityEvaluatorTest : public ::testing::Test {
 protected:
-    double failure_rate = 1.0;
-    double mttr = 0.01;
-    IndependentNodesAvailabilityEvaluator evaluator{failure_rate, mttr};
+    double failure_rate_years = 1.0; // 1 failure per node expected in a year
+    double mttr_years = 0.01; // 1 year / 100 = ~ 3days
+    IndependentNodesAvailabilityEvaluator evaluator{failure_rate_years, mttr_years};
 };
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_NoLosableReplicas) {
@@ -28,7 +28,8 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableRep
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, NoLosableNodes) {
     // With 0 losable nodes, availability should be av_node ^ node_count
     int node_count = 3;
-    double av_node = 1 - std::exp(-failure_rate * mttr);
+    double p_fail_node = 1 - std::exp(-failure_rate_years * mttr_years);
+    double av_node = 1 - p_fail_node;
     double expected = std::pow(av_node, node_count);
     double av = evaluator.GetAvailability(1, 1, node_count, 1, 0, 1, false);
     EXPECT_NEAR(av, expected, 1e-9);
@@ -38,7 +39,7 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, LosableNodes_OneShard) {
     // 3 nodes, 1 shard, 1 max losable, 3 replicas, independent devices
     // p_node_fail_within_MTTR = 1 - exp(-failure_rate * mttr) is a common approx, 
     // but the code uses Poisson pdf(0) which is exp(-lambda)
-    double p_fail = 1 - std::exp(-failure_rate * mttr);
+    double p_fail = 1 - std::exp(-failure_rate_years * mttr_years);
     
     // The shard survives f=if at most 1 node dies.
     // For 3 replicas, 1 max losable:
@@ -54,7 +55,7 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices) {
     // 3 nodes, 3 shards, 1 max losable, 2 replicas, shared devices.
     // p_node_fail_within_MTTR = 1 - exp(-failure_rate * mttr) is a common approx,
     // but the code uses Poisson pdf(0) which is exp(-lambda)
-    double p_fail = 1 - std::exp(-failure_rate * mttr);
+    double p_fail = 1 - std::exp(-failure_rate_years * mttr_years);
 
     // All Shards survive if
     // A) at most 1 node dies.
@@ -76,12 +77,12 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_HigherFailureRate) {
-    IndependentNodesAvailabilityEvaluator evaluator{av_node, failure_rate * 10, mttr};
+    IndependentNodesAvailabilityEvaluator evaluator{failure_rate_years * 10, mttr_years};
 
     // 3 nodes, 3 shards, 1 max losable, 2 replicas, shared devices.
     // p_node_fail_within_MTTR = 1 - exp(-failure_rate * mttr) is a common approx,
     // but the code uses Poisson pdf(0) which is exp(-lambda)
-    double p_fail = 1 - std::exp(-failure_rate * 10 * mttr);
+    double p_fail = 1 - std::exp(-failure_rate_years * 10 * mttr_years);
 
     // All Shards survive if
     // A) at most 1 node dies.

@@ -9,41 +9,42 @@
 #include "cmath"
 
 namespace reliability {
-    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) {
-        if (kFailureRateYears == 0) {
-            // Note: Poisson expectes lambda > 0.
-            return 1.0;
+    double IndependentNodesAvailabilityEvaluator::GetProbNodeFailureWithinMTTR() const {
+        if (kFailureRateYears == 0.0) {
+            return 0.0;
         }
-
         double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.
         boost::math::poisson poisson_per_node_MTTR(failure_rate_per_MTTR);
         double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
+        return p_node_fail_within_MTTR;
+    }
 
-        return pow(1 - p_node_fail_within_MTTR, node_count);
+    double IndependentNodesAvailabilityEvaluator::GetProbKNodeFailuresWithinMTTR(int nodes_count, int k) const {
+        double p_fail = GetProbNodeFailureWithinMTTR();
+        boost::math::binomial node_failure_count_binomial(nodes_count, p_fail);
+        return boost::math::pdf(node_failure_count_binomial, k);
+    }
+
+    double IndependentNodesAvailabilityEvaluator::GetProbAtMostKNodeFailuresWithinMTTR(int nodes_count, int k) const {
+        double p_fail = GetProbNodeFailureWithinMTTR();
+        boost::math::binomial node_failure_count_binomial(nodes_count, p_fail);
+        return boost::math::cdf(node_failure_count_binomial, k);
+    }
+
+    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) {
+        return pow(1 - GetProbNodeFailureWithinMTTR(), node_count);
     }
 
     double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
         int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) {
 
-        if (kFailureRateYears == 0) {
-            // Note: Poisson expectes lambda > 0.
-            return 1.0;
-        }
-
-        double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.
-        boost::math::poisson poisson_per_node_MTTR(failure_rate_per_MTTR);
-        double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
-
         if (!replicas_share_devices) {
-            boost::math::binomial node_failure_count_binomial(replicas_per_shard_count, p_node_fail_within_MTTR);
-            double av_shard = boost::math::cdf(node_failure_count_binomial, max_losable_nodes_per_shard_count);
+            double av_shard = GetProbAtMostKNodeFailuresWithinMTTR(replicas_per_shard_count, max_losable_nodes_per_shard_count);
             double av_system = pow(av_shard, shard_count);
             return av_system;
         } else {
 
             double av_system = 0;
-
-            boost::math::binomial node_failure_count_binomial(node_count, p_node_fail_within_MTTR);
 
             for (int f = 0; f <= node_count; f++) {
                 // f = number of failed nodes
@@ -68,7 +69,7 @@ namespace reliability {
 
                 double p_no_shard_failed = pow(p_given_shard_didnt_fail, shard_count);
 
-                av_system += boost::math::pdf(node_failure_count_binomial, f) * p_no_shard_failed;
+                av_system += GetProbKNodeFailuresWithinMTTR(node_count, f) * p_no_shard_failed;
             }
 
             return av_system;

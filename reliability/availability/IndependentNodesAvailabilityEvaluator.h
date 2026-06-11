@@ -13,7 +13,13 @@ public:
     IndependentNodesAvailabilityEvaluator(double failure_rate_years, double MTTR_years) :
         kFailureRateYears(failure_rate_years), kMTTRYears(MTTR_years) {}
 
-    double GetAvailability(int region_count, int AZ_per_region_count, int node_count, int shard_count,
+    double GetProbNodeFailureWithinMTTR() const;
+
+    double GetProbKNodeFailuresWithinMTTR(int nodes_count, int k) const;
+
+    double GetProbAtMostKNodeFailuresWithinMTTR(int nodes_count, int k) const;
+
+    double GetAvailability(int /* region_count */, int /* AZ_per_region_count */, int node_count, int shard_count,
         int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) override;
 
 private:
