@@ -1,3 +1,5 @@
 {
-  "EC2_Availability": 99.95
+  "EC2_Availability": 99.95,
+  "EBS_fail_event_rate_years": 0.002,
+  "MTTR_years": 0.0011
 }

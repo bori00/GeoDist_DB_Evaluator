@@ -8,7 +8,12 @@
 #include <boost/math/distributions/binomial.hpp>
 #include <boost/math/distributions/poisson.hpp>
 
+#include "AbstractAvailabilityEvaluator.h"
+#include "IndependentNodesAvailabilityEvaluator.h"
+
 using namespace std;
+
+
 
 int main() {
     std::cout << "This main will be used for comparing the availability of different architectures.;" << std::endl;
@@ -22,14 +27,11 @@ int main() {
     Json::Value env_json;
     env_file >> env_json;
 
-    std::cout << env_json["EC2_Availability"] << std::endl;
+    double EBS_fail_event_rate_years = env_json["EBS_fail_event_rate_years"].asDouble();
+    double MTTR_years = env_json["MTTR_years"].asDouble();
+    double EC2_availability = env_json["EC2_availability"].asDouble();
 
+    std::unique_ptr<reliability::AbstractAvailabilityEvaluator> availability_evaluator = std::make_unique<reliability::IndependentNodesAvailabilityEvaluator>(EC2_availability, EBS_fail_event_rate_years, MTTR_years);
 
-    // 1. Poisson Distribution
-    // Mean (lambda) = 3.0
-    boost::math::poisson my_poisson(3.0);
-
-    // Calculate PMF at k = 2
-    double poisson_pmf = boost::math::pdf(my_poisson, 2);
-    std::cout << "Poisson PMF at k=2: " << poisson_pmf << "\n";
+    std::cout << "Availability for "
 }

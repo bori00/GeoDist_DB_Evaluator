@@ -1,0 +1,69 @@
+//
+// Created by bori on 6/11/26.
+//
+
+#include "IndependentNodesAvailabilityEvaluator.h"
+
+#include <boost/math/distributions/poisson.hpp>
+#include <boost/math/distributions/binomial.hpp>
+#include "cmath"
+
+namespace reliability {
+    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) {
+        return pow(kAvNode, node_count);
+    }
+
+    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) {
+
+        double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.
+        boost::math::poisson poisson_per_node_MTTR(failure_rate_per_MTTR);
+        double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
+
+        if (!replicas_share_devices) {
+            // We separate this case, because it's computationally less expensive.
+
+            boost::math::binomial node_failure_count_binomial(replicas_per_shard_count, p_node_fail_within_MTTR);
+            double av_shard = boost::math::cdf(node_failure_count_binomial, max_losable_nodes_per_shard_count);
+            double av_system = pow(av_shard, shard_count);
+            return av_system;
+        } else {
+
+            double av_system = 0;
+
+            boost::math::binomial node_failure_count_binomial(node_count, p_node_fail_within_MTTR);
+
+            for (int f = 0; f <= node_count; f++) {
+                // f = number of failed nodes
+
+                double p_given_shard_didnt_fail = 0;
+                // A given shard didn't fail if at least i = replicas_per_shard_count - max_losable_nodes_per_shard_count replicas of it survived.
+                // We can select the surviving i replicas in boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) ways.
+                // We can select the other surviving nodes (which do not hold this shard) in boost::math::binomial_coefficient<double>(node_count - replicas_per_shard_count, node_count - f - i).
+                // The total number of ways the f failing nodes can be selected is boost::math::binomial_coefficient<>(node_count, f).
+                for (int i = replicas_per_shard_count - max_losable_nodes_per_shard_count; i <= replicas_per_shard_count; i++) {
+                    p_given_shard_didnt_fail += boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) *
+                        boost::math::binomial_coefficient<double>(node_count - replicas_per_shard_count, node_count - f - i);
+                }
+                p_given_shard_didnt_fail /= boost::math::binomial_coefficient<double>(node_count, f);
+
+                double p_no_shard_failed = pow(p_given_shard_didnt_fail, shard_count);
+
+                av_system += boost::math::pdf(node_failure_count_binomial, f) * p_no_shard_failed;
+            }
+
+            return av_system;
+        }
+    }
+
+    double IndependentNodesAvailabilityEvaluator::GetAvailability(int region_count, int AZ_per_region_count,
+        int node_count, int shard_count, int max_losable_nodes_per_shard_count,
+        int replicas_per_shard_count,  bool replicas_share_devices) {
+        if (max_losable_nodes_per_shard_count == 0) {
+            return GetAvailabilityWithNoLosableNodes(node_count);
+        }
+        else {
+            return GetAvailabilityWithLosableNodes(node_count, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count, replicas_share_devices);
+        }
+    }
+}

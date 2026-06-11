@@ -12,7 +12,9 @@ include_directories(reliability/availability)
 add_executable(GeoDist_DB_Evaluator
         reliability/availability/AbstractAvailabilityEvaluator.cpp
         reliability/availability/AbstractAvailabilityEvaluator.h
-        compute_avail_main.cpp)
+        compute_avail_main.cpp
+        reliability/availability/IndependentNodesAvailabilityEvaluator.cpp
+        reliability/availability/IndependentNodesAvailabilityEvaluator.h)
 
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/environment_constants.json
