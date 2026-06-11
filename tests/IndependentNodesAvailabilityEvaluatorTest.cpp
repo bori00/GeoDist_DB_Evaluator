@@ -6,21 +6,20 @@ namespace reliability {
 
 class IndependentNodesAvailabilityEvaluatorTest : public ::testing::Test {
 protected:
-    double av_node = 0.99;
     double failure_rate = 1.0;
     double mttr = 0.01;
-    IndependentNodesAvailabilityEvaluator evaluator{av_node, failure_rate, mttr};
+    IndependentNodesAvailabilityEvaluator evaluator{failure_rate, mttr};
 };
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_NoLosableReplicas) {
-    IndependentNodesAvailabilityEvaluator perfect_evaluator{1.0, 1.0, 0.5};
+    IndependentNodesAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(1, 1, 1, 1, 0, 1, false);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableReplicas) {
-    IndependentNodesAvailabilityEvaluator perfect_evaluator{0.0, 0.0, 0.5};
+    IndependentNodesAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(1, 1, 3, 2, 1, 3, true);
     EXPECT_DOUBLE_EQ(av, 1.0);
@@ -29,6 +28,7 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableRep
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, NoLosableNodes) {
     // With 0 losable nodes, availability should be av_node ^ node_count
     int node_count = 3;
+    double av_node = 1 - std::exp(-failure_rate * mttr);
     double expected = std::pow(av_node, node_count);
     double av = evaluator.GetAvailability(1, 1, node_count, 1, 0, 1, false);
     EXPECT_NEAR(av, expected, 1e-9);

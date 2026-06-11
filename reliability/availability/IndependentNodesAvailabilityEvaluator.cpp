@@ -10,7 +10,16 @@
 
 namespace reliability {
     double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) {
-        return pow(kAvNode, node_count);
+        if (kFailureRateYears == 0) {
+            // Note: Poisson expectes lambda > 0.
+            return 1.0;
+        }
+
+        double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.
+        boost::math::poisson poisson_per_node_MTTR(failure_rate_per_MTTR);
+        double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
+
+        return pow(1 - p_node_fail_within_MTTR, node_count);
     }
 
     double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
@@ -26,8 +35,6 @@ namespace reliability {
         double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
 
         if (!replicas_share_devices) {
-            // We separate this case, because it's computationally less expensive.
-
             boost::math::binomial node_failure_count_binomial(replicas_per_shard_count, p_node_fail_within_MTTR);
             double av_shard = boost::math::cdf(node_failure_count_binomial, max_losable_nodes_per_shard_count);
             double av_system = pow(av_shard, shard_count);
