@@ -4,6 +4,7 @@ project(GeoDist_DB_Evaluator)
 set(CMAKE_CXX_STANDARD 14)
 
 find_package(PkgConfig REQUIRED)
+find_package(Boost REQUIRED)
 pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 
 include_directories(reliability/availability)
@@ -19,4 +20,4 @@ configure_file(
         COPYONLY
 )
 
-target_link_libraries(GeoDist_DB_Evaluator PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(GeoDist_DB_Evaluator PRIVATE PkgConfig::JSONCPP Boost::boost)
