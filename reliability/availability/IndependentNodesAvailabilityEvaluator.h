@@ -2,8 +2,8 @@
 // Created by bori on 6/11/26.
 //
 
-#ifndef GEODIST_DB_EVALUATOR_INDEPENDENTNODESAVAILABILITYCALCULATOR_H
-#define GEODIST_DB_EVALUATOR_INDEPENDENTNODESAVAILABILITYCALCULATOR_H
+#pragma once
+
 #include "AbstractAvailabilityEvaluator.h"
 
 namespace reliability {
@@ -20,19 +20,16 @@ public:
     double GetProbAtMostKNodeFailuresWithinMTTR(int nodes_count, int k) const;
 
     double GetAvailability(int /* region_count */, int /* AZ_per_region_count */, int node_count, int shard_count,
-        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) override;
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const override;
 
 private:
-    double GetAvailabilityWithNoLosableNodes(int node_count);
+    double GetAvailabilityWithNoLosableNodes(int node_count) const;
 
     double GetAvailabilityWithLosableNodes(int node_count, int shard_count,
-        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices);
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const;
 
     const double kFailureRateYears; // The failure rate *per node*, with a unit time of 1 year <=> The expected number of failures per year.
     const double kMTTRYears; // The mean time to recovery after a node failure, assuming active recovery, with a unit time of 1 year.
 };
 
 }
-
-
-#endif //GEODIST_DB_EVALUATOR_INDEPENDENTNODESAVAILABILITYCALCULATOR_H

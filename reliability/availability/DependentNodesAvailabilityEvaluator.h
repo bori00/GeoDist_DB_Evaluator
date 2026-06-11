@@ -1,0 +1,35 @@
+//
+// Created by bori on 6/11/26.
+//
+
+#pragma once
+
+#include "AbstractAvailabilityEvaluator.h"
+#include "IndependentNodesAvailabilityEvaluator.h"
+
+namespace reliability {
+
+class DependentNodesAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
+public:
+    DependentNodesAvailabilityEvaluator(double transient_failure_rate_years, double MTTR_years, double AZ_failure_rate_years, double MTTR_AZ_years, double region_failure_rate_years, double MTTR_region_years) :
+        kTransientFailureRateYears(transient_failure_rate_years), kMTTRYears(MTTR_years),
+        kAZFailureRateYears(AZ_failure_rate_years), kMTTRAZYears(MTTR_AZ_years),
+        kRegionFailureRateYears(region_failure_rate_years), kMTTRRegionYears(MTTR_region_years),
+        independent_nodes_availability_evaluator_(transient_failure_rate_years, MTTR_years){
+    }
+
+    double GetAvailability(int region_count, int AZ_per_region_count, int node_count, int shard_count,
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const override;
+
+private:
+    const double kTransientFailureRateYears; // The node-level failure rate (per node), with a unit time of 1 year <=> The expected number of transient node failures per year (per node).
+    const double kMTTRYears; // The mean time to recovery after a node failure, assuming active recovery, with a unit time of 1 year.
+    const double kAZFailureRateYears;
+    const double kMTTRAZYears;
+    const double kRegionFailureRateYears;
+    const double kMTTRRegionYears;
+
+    IndependentNodesAvailabilityEvaluator independent_nodes_availability_evaluator_;
+};
+
+}

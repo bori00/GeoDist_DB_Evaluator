@@ -31,12 +31,12 @@ namespace reliability {
         return boost::math::cdf(node_failure_count_binomial, k);
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) {
+    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) const {
         return pow(1 - GetProbNodeFailureWithinMTTR(), node_count);
     }
 
     double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
-        int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) {
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) const {
 
         if (!replicas_share_devices) {
             double av_shard = GetProbAtMostKNodeFailuresWithinMTTR(replicas_per_shard_count, max_losable_nodes_per_shard_count);
@@ -76,9 +76,9 @@ namespace reliability {
         }
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetAvailability(int region_count, int AZ_per_region_count,
+    double IndependentNodesAvailabilityEvaluator::GetAvailability(int /* region_count */, int /* AZ_per_region_count */,
         int node_count, int shard_count, int max_losable_nodes_per_shard_count,
-        int replicas_per_shard_count,  bool replicas_share_devices) {
+        int replicas_per_shard_count,  bool replicas_share_devices) const {
         if (max_losable_nodes_per_shard_count == 0) {
             return GetAvailabilityWithNoLosableNodes(node_count);
         }
