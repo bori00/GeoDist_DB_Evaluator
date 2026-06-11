@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "AbstractAvailabilityEvaluator.h"
 
 namespace reliability {
@@ -21,6 +23,8 @@ public:
 
     double GetAvailability(int /* region_count */, int /* AZ_per_region_count */, int node_count, int shard_count,
         int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const override;
+
+    static double GetAvailabilityBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_nodes_per_shard_count, int replicas_per_shard_count);
 
 private:
     double GetAvailabilityWithNoLosableNodes(int node_count) const;

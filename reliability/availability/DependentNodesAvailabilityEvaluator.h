@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "AbstractAvailabilityEvaluator.h"
 #include "IndependentNodesAvailabilityEvaluator.h"
 
@@ -30,6 +32,9 @@ private:
     const double kMTTRRegionYears;
 
     IndependentNodesAvailabilityEvaluator independent_nodes_availability_evaluator_;
+
+    // TODO(bori00): this should be separated from this class.
+    static std::vector<double> ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count);
 };
 
 }
