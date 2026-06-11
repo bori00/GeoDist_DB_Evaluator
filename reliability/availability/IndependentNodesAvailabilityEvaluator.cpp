@@ -16,6 +16,11 @@ namespace reliability {
     double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
         int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) {
 
+        if (kFailureRateYears == 0) {
+            // Note: Poisson expectes lambda > 0.
+            return 1.0;
+        }
+
         double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.
         boost::math::poisson poisson_per_node_MTTR(failure_rate_per_MTTR);
         double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
@@ -42,8 +47,15 @@ namespace reliability {
                 // We can select the other surviving nodes (which do not hold this shard) in boost::math::binomial_coefficient<double>(node_count - replicas_per_shard_count, node_count - f - i).
                 // The total number of ways the f failing nodes can be selected is boost::math::binomial_coefficient<>(node_count, f).
                 for (int i = replicas_per_shard_count - max_losable_nodes_per_shard_count; i <= replicas_per_shard_count; i++) {
-                    p_given_shard_didnt_fail += boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) *
-                        boost::math::binomial_coefficient<double>(node_count - replicas_per_shard_count, node_count - f - i);
+                    // i = surviving nodes from the given shard
+                    int surviving_nodes = node_count - f;
+                    int other_nodes = node_count - replicas_per_shard_count;
+                    int other_surviving_needed = surviving_nodes - i;
+
+                    if (other_surviving_needed >= 0 && other_surviving_needed <= other_nodes) {
+                        p_given_shard_didnt_fail += boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) *
+                            boost::math::binomial_coefficient<double>(other_nodes, other_surviving_needed);
+                    }
                 }
                 p_given_shard_didnt_fail /= boost::math::binomial_coefficient<double>(node_count, f);
 

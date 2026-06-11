@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.0)
+cmake_minimum_required(VERSION 3.14)
 project(GeoDist_DB_Evaluator)
 
 set(CMAKE_CXX_STANDARD 14)
@@ -9,12 +9,16 @@ pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 
 include_directories(reliability/availability)
 
-add_executable(GeoDist_DB_Evaluator
+# Create a library for the availability logic
+add_library(reliability
         reliability/availability/AbstractAvailabilityEvaluator.cpp
         reliability/availability/AbstractAvailabilityEvaluator.h
-        compute_avail_main.cpp
         reliability/availability/IndependentNodesAvailabilityEvaluator.cpp
         reliability/availability/IndependentNodesAvailabilityEvaluator.h)
+
+target_link_libraries(reliability PRIVATE Boost::boost)
+
+add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp)
 
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/environment_constants.json
@@ -22,4 +26,27 @@ configure_file(
         COPYONLY
 )
 
-target_link_libraries(GeoDist_DB_Evaluator PRIVATE PkgConfig::JSONCPP Boost::boost)
+target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability PkgConfig::JSONCPP Boost::boost)
+
+# Google Test Integration
+include(FetchContent)
+FetchContent_Declare(
+  googletest
+  URL https://github.com/google/googletest/archive/refs/heads/main.zip
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+# For Windows: prevent overriding the parent project's compiler/linker settings
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+add_executable(reliability_tests
+        tests/IndependentNodesAvailabilityEvaluatorTest.cpp)
+
+target_link_libraries(reliability_tests
+        reliability
+        GTest::gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(reliability_tests)
