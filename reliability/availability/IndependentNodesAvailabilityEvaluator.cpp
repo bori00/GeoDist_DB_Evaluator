@@ -10,7 +10,7 @@
 
 namespace reliability {
     double IndependentNodesAvailabilityEvaluator::GetProbNodeFailureWithinMTTR() const {
-        if (kFailureRateYears == 0.0) {
+        if (kFailureRateYears == 0.0 || kMTTRYears == 0.0) {
             return 0.0;
         }
         double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.

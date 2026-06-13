@@ -16,7 +16,7 @@ namespace reliability {
          * (where MTTR refers to a node recovery) if it failed at most MTTR_AZ - MTTR time ago compared to the start of
          * the MTTR window, i.e. MTTR_AZ time ago compared to the end of the MTTR window
          */
-        if (kAZFailureRateYears == 0.0) {
+        if (kAZFailureRateYears == 0.0 || kMTTRAZYears == 0.0) {
             return 0.0;
         }
         double failure_rate_per_MTTR = kAZFailureRateYears * kMTTRAZYears; // The expected number of failures per AZ MTTR.
@@ -27,7 +27,7 @@ namespace reliability {
 
     // TODO(bori00): unify these functions, for node, AZ and region
     double DependentNodesAvailabilityEvaluator::GetProbRegionFailureWithinMTTR() const {
-        if (kAZFailureRateYears == 0.0) {
+        if (kRegionFailureRateYears == 0.0 || kMTTRRegionYears == 0.0) {
             return 0.0;
         }
         double failure_rate_per_MTTR = kRegionFailureRateYears * kMTTRRegionYears; // The expected number of failures per AZ MTTR.
@@ -64,7 +64,7 @@ namespace reliability {
         // 5. Get the node failure count distribution globally, within an MTTR.
         std::vector<double> prob_of_f_failures_global_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_region_dist, region_count);
 
-        assert(prob_of_f_failures_global_dist.size() == node_count);
+        assert(prob_of_f_failures_global_dist.size() == node_count + 1);
 
         if (max_losable_nodes_per_shard_count == 0) {
             return prob_of_f_failures_global_dist[0];
@@ -75,11 +75,11 @@ namespace reliability {
         }
     }
 
-    void ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure) {
+    void DependentNodesAvailabilityEvaluator::ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure) {
         for (int f = 0; f <= failure_count_distribution.size() - 1; f++) {
-            failure_count_distribution[f] *= prob_global_failure;
+            failure_count_distribution[f] *= (1 - prob_global_failure);
         }
-        failure_count_distribution[0] += prob_global_failure;
+        failure_count_distribution.back() += prob_global_failure;
     }
 
     std::vector<double> DependentNodesAvailabilityEvaluator::ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count) {
@@ -93,7 +93,7 @@ namespace reliability {
         p_current.resize(1);
         p_current[0] = 1.0;
 
-        for (int i = 0; i <= count; i++) {
+        for (int i = 0; i < count; i++) {
             size_t p_next_size = p_current.size() + n;
             p_next.assign(p_next_size, 0.0);
 

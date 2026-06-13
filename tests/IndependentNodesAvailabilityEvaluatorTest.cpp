@@ -18,6 +18,42 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_NoLosableR
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
+TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_ZeroMTTR) {
+    IndependentNodesAvailabilityEvaluator perfect_evaluator{1.0, 0.0};
+    double av = perfect_evaluator.GetAvailability(1, 1, 1, 1, 0, 1, false);
+    EXPECT_DOUBLE_EQ(av, 1.0);
+}
+
+TEST_F(IndependentNodesAvailabilityEvaluatorTest, HelperFunctions_Probabilities) {
+    // failure_rate = 1.0, mttr = 0.01 => lambda = 0.01
+    // p_fail = 1 - exp(-0.01) approx 0.009950166
+    double p_fail_expected = 1 - std::exp(-0.01);
+    EXPECT_NEAR(evaluator.GetProbNodeFailureWithinMTTR(), p_fail_expected, 1e-9);
+
+    // 2 nodes, k=1 failure
+    // P(k=1) = 2 * p_fail * (1-p_fail)
+    double p_k1_expected = 2 * p_fail_expected * (1 - p_fail_expected);
+    EXPECT_NEAR(evaluator.GetProbKNodeFailuresWithinMTTR(2, 1), p_k1_expected, 1e-9);
+
+    // 2 nodes, at most 1 failure
+    // P(k<=1) = P(k=0) + P(k=1)
+    double p_at_most_1_expected = std::pow(1 - p_fail_expected, 2) + p_k1_expected;
+    EXPECT_NEAR(evaluator.GetProbAtMostKNodeFailuresWithinMTTR(2, 1), p_at_most_1_expected, 1e-9);
+}
+
+TEST_F(IndependentNodesAvailabilityEvaluatorTest, EdgeCase_ZeroNodes) {
+    // Although likely not a valid production scenario, checking for stability.
+    double av = evaluator.GetAvailability(1, 1, 0, 0, 0, 0, false);
+    EXPECT_DOUBLE_EQ(av, 1.0);
+}
+
+TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_SingleNode) {
+    // 1 node, 1 shard, 1 max losable, 1 replica, shared devices
+    // Should survive if 0 or 1 node fails. With 1 node, it always survives if max_losable=1.
+    double av = evaluator.GetAvailability(1, 1, 1, 1, 1, 1, true);
+    EXPECT_DOUBLE_EQ(av, 1.0);
+}
+
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableReplicas) {
     IndependentNodesAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica

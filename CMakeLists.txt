@@ -47,7 +47,7 @@ enable_testing()
 
 add_executable(reliability_tests
         tests/IndependentNodesAvailabilityEvaluatorTest.cpp
-        reliability/availability/DependentNodesAvailabilityEvaluator.cpp)
+        tests/DependentNodesAvailabilityEvaluatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

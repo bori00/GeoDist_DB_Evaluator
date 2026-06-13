@@ -27,6 +27,10 @@ public:
 
     double GetProbRegionFailureWithinMTTR() const;
 
+    // TODO(bori00): this should be separated from this class.
+    static std::vector<double> ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count);
+
+    static void ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure);
 
 private:
     const double kTransientFailureRateYears; // The node-level failure rate (per node), with a unit time of 1 year <=> The expected number of transient node failures per year (per node).
@@ -37,11 +41,6 @@ private:
     const double kMTTRRegionYears;
 
     IndependentNodesAvailabilityEvaluator independent_nodes_availability_evaluator_;
-
-    // TODO(bori00): this should be separated from this class.
-    static std::vector<double> ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count);
-
-    static void ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure);
 };
 
 }
