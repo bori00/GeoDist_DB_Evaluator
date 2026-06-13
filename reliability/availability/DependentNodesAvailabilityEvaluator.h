@@ -40,6 +40,8 @@ private:
 
     // TODO(bori00): this should be separated from this class.
     static std::vector<double> ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count);
+
+    static void ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure);
 };
 
 }

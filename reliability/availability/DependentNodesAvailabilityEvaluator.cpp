@@ -52,22 +52,14 @@ namespace reliability {
         }
 
         // 2. Apply the AZ-level failures.
-        double p_AZ_failure_within_MTTR = GetProbAZFailureWithinMTTR();
-        for (int f = 0; f <= nodes_per_AZ_count; f++) {
-            prob_of_f_failures_dist[f] *= p_AZ_failure_within_MTTR;
-        }
-        prob_of_f_failures_dist[0] += p_AZ_failure_within_MTTR;
+        ApplyGlobalFailureRisk(prob_of_f_failures_dist, GetProbAZFailureWithinMTTR());
 
 
         // 3. Get the node failure count distribution per region, within an MTTR.
         std::vector<double> prob_of_f_failures_region_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_dist, AZ_per_region_count);
 
         // 4. Apply region-level failures.
-        double p_region_failure_within_MTTR = GetProbRegionFailureWithinMTTR();
-        for (int f = 0; f <= nodes_per_AZ_count; f++) {
-            prob_of_f_failures_region_dist[f] *= p_region_failure_within_MTTR;
-        }
-        prob_of_f_failures_region_dist[0] += p_region_failure_within_MTTR;
+        ApplyGlobalFailureRisk(prob_of_f_failures_region_dist, GetProbRegionFailureWithinMTTR());
 
         // 5. Get the node failure count distribution globally, within an MTTR.
         std::vector<double> prob_of_f_failures_global_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_region_dist, region_count);
@@ -81,6 +73,13 @@ namespace reliability {
 
             return IndependentNodesAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(node_count, prob_of_f_failures_global_dist, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count);
         }
+    }
+
+    void ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure) {
+        for (int f = 0; f <= failure_count_distribution.size() - 1; f++) {
+            failure_count_distribution[f] *= prob_global_failure;
+        }
+        failure_count_distribution[0] += prob_global_failure;
     }
 
     std::vector<double> DependentNodesAvailabilityEvaluator::ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count) {
