@@ -44,9 +44,7 @@ namespace reliability {
             return av_system;
         } else {
 
-            double av_system = 0;
-
-            std::vector<double> failure_count_dist;
+            std::vector<double> failure_count_dist(node_count + 1);
             for (int f = 0; f <= node_count; f++) {
                 failure_count_dist[f] = GetProbKNodeFailuresWithinMTTR(node_count, f);
             }
@@ -55,7 +53,7 @@ namespace reliability {
         }
     }
 
-    static double IndependentNodesAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_nodes_per_shard_count, int replicas_per_shard_count) {
+     double IndependentNodesAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_nodes_per_shard_count, int replicas_per_shard_count) {
         double av_system = 0;
 
         for (int f = 0; f <= node_count; f++) {

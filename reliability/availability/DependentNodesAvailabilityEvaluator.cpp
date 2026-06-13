@@ -9,6 +9,33 @@
 #include "cmath"
 
 namespace reliability {
+
+    double DependentNodesAvailabilityEvaluator::GetProbAZFailureWithinMTTR() const {
+        /*
+         * Note: an AZ recovery probably lasts much longer than a node recovery → the AZ is failed within an MTTR window
+         * (where MTTR refers to a node recovery) if it failed at most MTTR_AZ - MTTR time ago compared to the start of
+         * the MTTR window, i.e. MTTR_AZ time ago compared to the end of the MTTR window
+         */
+        if (kAZFailureRateYears == 0.0) {
+            return 0.0;
+        }
+        double failure_rate_per_MTTR = kAZFailureRateYears * kMTTRAZYears; // The expected number of failures per AZ MTTR.
+        boost::math::poisson poisson_per_AZ_MTTR(failure_rate_per_MTTR);
+        double p_AZ_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_AZ_MTTR, 0);
+        return p_AZ_fail_within_MTTR;
+    }
+
+    // TODO(bori00): unify these functions, for node, AZ and region
+    double DependentNodesAvailabilityEvaluator::GetProbRegionFailureWithinMTTR() const {
+        if (kAZFailureRateYears == 0.0) {
+            return 0.0;
+        }
+        double failure_rate_per_MTTR = kRegionFailureRateYears * kMTTRRegionYears; // The expected number of failures per AZ MTTR.
+        boost::math::poisson poisson_per_region_MTTR(failure_rate_per_MTTR);
+        double p_region_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_region_MTTR, 0);
+        return p_region_fail_within_MTTR;
+    }
+
     double DependentNodesAvailabilityEvaluator::GetAvailability(int region_count, int AZ_per_region_count,
         int node_count, int shard_count, int max_losable_nodes_per_shard_count,
         int replicas_per_shard_count,  bool replicas_share_devices) const {
@@ -25,7 +52,7 @@ namespace reliability {
         }
 
         // 2. Apply the AZ-level failures.
-        double p_AZ_failure_within_MTTR = 0.1; // TODO(bori00): not implemented
+        double p_AZ_failure_within_MTTR = GetProbAZFailureWithinMTTR();
         for (int f = 0; f <= nodes_per_AZ_count; f++) {
             prob_of_f_failures_dist[f] *= p_AZ_failure_within_MTTR;
         }
@@ -36,7 +63,7 @@ namespace reliability {
         std::vector<double> prob_of_f_failures_region_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_dist, AZ_per_region_count);
 
         // 4. Apply region-level failures.
-        double p_region_failure_within_MTTR = 0.05; // TODO(bori00): not implemented
+        double p_region_failure_within_MTTR = GetProbRegionFailureWithinMTTR();
         for (int f = 0; f <= nodes_per_AZ_count; f++) {
             prob_of_f_failures_region_dist[f] *= p_region_failure_within_MTTR;
         }
