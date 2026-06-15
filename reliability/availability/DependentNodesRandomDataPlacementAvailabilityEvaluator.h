@@ -22,6 +22,10 @@ public:
 
     double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const override;
 
+    double GetProbTransientNodeFailureWithinMTTR() const;
+
+    double GetProbMarginalNodeFailureWithinMTTR() const;
+
     double GetProbAZFailureWithinMTTR() const;
 
     double GetProbRegionFailureWithinMTTR() const;

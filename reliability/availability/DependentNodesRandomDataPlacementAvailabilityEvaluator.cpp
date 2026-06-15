@@ -10,6 +10,18 @@
 
 namespace reliability {
 
+    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbTransientNodeFailureWithinMTTR() const {
+        return independent_nodes_availability_evaluator_.GetProbNodeFailureWithinMTTR();
+    }
+
+    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbMarginalNodeFailureWithinMTTR() const {
+        double p_fail_transient = GetProbTransientNodeFailureWithinMTTR();
+        double p_az_fail = GetProbAZFailureWithinMTTR();
+        double p_region_fail = GetProbRegionFailureWithinMTTR();
+        double p_fail = p_fail_transient + (1 - p_fail_transient) * p_az_fail + (1 - p_fail_transient) * (1 - p_az_fail) * p_region_fail;
+        return p_fail;
+    }
+
     double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbAZFailureWithinMTTR() const {
         /*
          * Note: an AZ recovery probably lasts much longer than a node recovery → the AZ is failed within an MTTR window

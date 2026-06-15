@@ -8,6 +8,9 @@
 
 #pragma once
 
+// TODO(bori00): 1. separate the failure model strategies as well. Maybe don't call it strategy, cause it's a passive object
+// TODO(bori00): 2. create a factory for getting the right availability evaluator
+
 namespace data_placement {
     class DataPlacementStrategy {
     public:

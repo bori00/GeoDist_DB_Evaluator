@@ -23,8 +23,8 @@ target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp
         reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesOneHomeRegionAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesOneHomeRegionAvailabilityEvaluator.h
+        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.cpp
+        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.h
         reliability/data_placement/DataPlacementStrategy.cpp
         reliability/data_placement/DataPlacementStrategy.h)
 
