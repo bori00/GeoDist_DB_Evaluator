@@ -45,7 +45,9 @@ namespace reliability {
           double configs_count = boost::math::binomial_coefficient<double>(home_region_strategy.kAZPerRegionCount, AZ_failure_count);
 
           // Step 2.2 consider all cases in terms of whether AZs with a base number or an extra number of replicas dies.
-          for (int extra_AZ_failure_count = 0; extra_AZ_failure_count <= std::min(AZ_failure_count, num_AZs_with_extra_replica); extra_AZ_failure_count++) {
+          int min_extra_AZ_failure = std::max(0, AZ_failure_count - (home_region_strategy.kAZPerRegionCount - num_AZs_with_extra_replica));
+          int max_extra_AZ_failure = std::min(AZ_failure_count, num_AZs_with_extra_replica);
+          for (int extra_AZ_failure_count = min_extra_AZ_failure; extra_AZ_failure_count <= max_extra_AZ_failure; extra_AZ_failure_count++) {
               double p_extra_AZ_failure_count = boost::math::binomial_coefficient<double>(
                   home_region_strategy.kAZPerRegionCount - num_AZs_with_extra_replica,
                   AZ_failure_count - extra_AZ_failure_count) * boost::math::binomial_coefficient<double>(num_AZs_with_extra_replica, extra_AZ_failure_count)
@@ -67,13 +69,16 @@ namespace reliability {
                   // Step 2.3.1: compute the probability that a given shard didn't fail in this scenario.
                   double p_given_shard_didnt_fail = 0.0;
                   double num_configs_f_node = boost::math::binomial_coefficient<double>(nodes_surviving_AZ_failures_count, f_node);
-                  for (int f_replica = 0; f_replica <= replicas_surviving_AZ_failures_count; f_replica++) {
+                  for (int f_replica = std::max(0, f_node - (nodes_surviving_AZ_failures_count - replicas_surviving_AZ_failures_count));
+                           f_replica <= std::min(f_node, replicas_surviving_AZ_failures_count); f_replica++) {
                       double p_f_replica = boost::math::binomial_coefficient<double>(replicas_surviving_AZ_failures_count, f_replica) *
-                          boost::math::binomial_coefficient<double>(nodes_surviving_AZ_failures_count - replicas_failed_in_AZ_failures_count, f_node - f_replica)
+                          boost::math::binomial_coefficient<double>(nodes_surviving_AZ_failures_count - replicas_surviving_AZ_failures_count, f_node - f_replica)
                               / num_configs_f_node;
 
-
-                      p_given_shard_didnt_fail += p_f_replica * prob_of_at_most_f_replica_failures_in_outside_nodes_dist[home_region_strategy.kMaxLosableNodesPerShardCount - replicas_failed_in_AZ_failures_count - f_replica];
+                      int remaining_losable = home_region_strategy.kMaxLosableNodesPerShardCount - replicas_failed_in_AZ_failures_count - f_replica;
+                      if (remaining_losable >= 0) {
+                          p_given_shard_didnt_fail += p_f_replica * prob_of_at_most_f_replica_failures_in_outside_nodes_dist[std::min(remaining_losable, outside_nodes_count)];
+                      }
                   }
 
                   failure_scenarios.push_back(Scenario{false, AZ_failure_count, extra_AZ_failure_count, f_node, p_scenario, p_given_shard_didnt_fail});
@@ -83,8 +88,13 @@ namespace reliability {
 
 
        // Add scenario for when the entire home region fails.
-       failure_scenarios.push_back(Scenario{true, 0, 0, 0, p_home_region_failure,
-           prob_of_at_most_f_replica_failures_in_outside_nodes_dist[home_region_strategy.kMaxLosableNodesPerShardCount]});
+       double p_given_shard_didnt_fail_region_fail = 0.0;
+       int remaining_losable_region_fail = home_region_strategy.kMaxLosableNodesPerShardCount - home_region_strategy.kReplicasInHomeRegionCount;
+       if (remaining_losable_region_fail >= 0) {
+           p_given_shard_didnt_fail_region_fail = prob_of_at_most_f_replica_failures_in_outside_nodes_dist[std::min(remaining_losable_region_fail, outside_nodes_count)];
+       }
+
+       failure_scenarios.push_back(Scenario{true, 0, 0, 0, p_home_region_failure, p_given_shard_didnt_fail_region_fail});
        return failure_scenarios;
    }
 
@@ -104,7 +114,7 @@ namespace reliability {
 
 
       double p_no_shard_failure = 1.0;
-      for (int r = 1; r <= home_region_strategy->kRegionCount; r++) {
+      for (int r = 0; r < home_region_strategy->kRegionCount; r++) {
           double p_no_shard_failure_in_region = 0.0;
 
 

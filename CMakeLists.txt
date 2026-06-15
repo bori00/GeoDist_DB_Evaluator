@@ -17,14 +17,13 @@ add_library(reliability
         reliability/availability/IndependentNodesRandomDataPlacementAvailabilityEvaluator.h
         reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
         reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.h
+        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.cpp
+        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp
-        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.h
         reliability/data_placement/DataPlacementStrategy.cpp
         reliability/data_placement/DataPlacementStrategy.h)
 
@@ -51,7 +50,8 @@ enable_testing()
 
 add_executable(reliability_tests
         tests/IndependentNodesAvailabilityEvaluatorTest.cpp
-        tests/DependentNodesAvailabilityEvaluatorTest.cpp)
+        tests/DependentNodesAvailabilityEvaluatorTest.cpp
+        tests/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
