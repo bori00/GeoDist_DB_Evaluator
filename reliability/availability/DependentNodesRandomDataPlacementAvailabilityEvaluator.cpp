@@ -36,14 +36,16 @@ namespace reliability {
         return p_region_fail_within_MTTR;
     }
 
-    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailability(int region_count, int AZ_per_region_count,
-        int node_count, int shard_count, int max_losable_nodes_per_shard_count,
-        int replicas_per_shard_count,  bool replicas_share_devices) const {
+    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const {
+        auto* random_strategy = dynamic_cast<const data_placement::RandomPlacementStrategy*>(&placement_strategy);
+        if (!random_strategy) {
+            throw std::invalid_argument("This evaluator only supports RandomPlacementStrategy");
+        }
 
         // We assume that each AZ has an equal number of nodes.
-        assert(node_count % (region_count * AZ_per_region_count) == 0);
+        assert(random_strategy->kNodeCount % (random_strategy->kRegionCount * random_strategy->kAZPerRegionCount) == 0);
 
-        int nodes_per_AZ_count = node_count / (AZ_per_region_count * region_count);
+        int nodes_per_AZ_count = random_strategy->kNodeCount / (random_strategy->kAZPerRegionCount * random_strategy->kRegionCount);
 
         // 1. Get the node failure count distribution per AZ, within an MTTR, assuming nodes are independent.
         std::vector<double> prob_of_f_failures_dist(nodes_per_AZ_count+1);
@@ -56,22 +58,22 @@ namespace reliability {
 
 
         // 3. Get the node failure count distribution per region, within an MTTR.
-        std::vector<double> prob_of_f_failures_region_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_dist, AZ_per_region_count);
+        std::vector<double> prob_of_f_failures_region_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_dist, random_strategy->kAZPerRegionCount);
 
         // 4. Apply region-level failures.
         ApplyGlobalFailureRisk(prob_of_f_failures_region_dist, GetProbRegionFailureWithinMTTR());
 
         // 5. Get the node failure count distribution globally, within an MTTR.
-        std::vector<double> prob_of_f_failures_global_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_region_dist, region_count);
+        std::vector<double> prob_of_f_failures_global_dist = ConvoluteProbabilityDistributions(prob_of_f_failures_region_dist, random_strategy->kRegionCount);
 
-        assert(prob_of_f_failures_global_dist.size() == node_count + 1);
+        assert(prob_of_f_failures_global_dist.size() == random_strategy->kNodeCount + 1);
 
-        if (max_losable_nodes_per_shard_count == 0) {
+        if (random_strategy->kMaxLosableNodesPerShardCount == 0) {
             return prob_of_f_failures_global_dist[0];
         } else {
             // TODO(bori00): what if can lose nodes, and replicas do not share devices??? Is still still ok?
 
-            return IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(node_count, prob_of_f_failures_global_dist, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count);
+            return IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(random_strategy->kNodeCount, prob_of_f_failures_global_dist, random_strategy->kShardCount, random_strategy->kMaxLosableNodesPerShardCount, random_strategy->kReplicasPerShardCount);
         }
     }
 

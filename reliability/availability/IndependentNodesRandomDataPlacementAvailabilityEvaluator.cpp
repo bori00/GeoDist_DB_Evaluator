@@ -86,14 +86,19 @@ namespace reliability {
         return av_system;
     }
 
-    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailability(int /* region_count */, int /* AZ_per_region_count */,
-        int node_count, int shard_count, int max_losable_nodes_per_shard_count,
-        int replicas_per_shard_count,  bool replicas_share_devices) const {
-        if (max_losable_nodes_per_shard_count == 0) {
-            return GetAvailabilityWithNoLosableNodes(node_count);
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const {
+        auto* random_strategy = dynamic_cast<const data_placement::RandomPlacementStrategy*>(&placement_strategy);
+        if (!random_strategy) {
+            throw std::invalid_argument("This evaluator only supports RandomPlacementStrategy");
+        }
+
+        if (random_strategy->kMaxLosableNodesPerShardCount == 0) {
+            return GetAvailabilityWithNoLosableNodes(random_strategy->kNodeCount);
         }
         else {
-            return GetAvailabilityWithLosableNodes(node_count, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count, replicas_share_devices);
+            return GetAvailabilityWithLosableNodes(random_strategy->kNodeCount,
+                random_strategy->kShardCount,
+                random_strategy->kMaxLosableNodesPerShardCount, random_strategy->kReplicasPerShardCount, random_strategy->kShardsShareDevices);
         }
     }
 }

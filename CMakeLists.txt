@@ -22,7 +22,11 @@ add_library(reliability
 target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp
-        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp)
+        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
+        reliability/availability/DependentNodesOneHomeRegionAvailabilityEvaluator.cpp
+        reliability/availability/DependentNodesOneHomeRegionAvailabilityEvaluator.h
+        reliability/data_placement/DataPlacementStrategy.cpp
+        reliability/data_placement/DataPlacementStrategy.h)
 
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/environment_constants.json

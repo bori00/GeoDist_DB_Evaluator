@@ -20,8 +20,7 @@ public:
         independent_nodes_availability_evaluator_(transient_failure_rate_years, MTTR_years){
     }
 
-    double GetAvailability(int region_count, int AZ_per_region_count, int node_count, int shard_count,
-        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const override;
+    double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const override;
 
     double GetProbAZFailureWithinMTTR() const;
 

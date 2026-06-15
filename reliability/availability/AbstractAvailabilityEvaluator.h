@@ -3,13 +3,13 @@
 //
 
 #pragma once
+#include "../data_placement/DataPlacementStrategy.h"
 
 namespace reliability {
 
 class AbstractAvailabilityEvaluator {
 public:
-    virtual double GetAvailability(int region_count, int AZ_per_region_count, int node_count, int shard_count,
-        int max_loseable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const = 0;
+    virtual double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const = 0;
 
 protected:
     AbstractAvailabilityEvaluator() {};

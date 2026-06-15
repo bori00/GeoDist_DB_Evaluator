@@ -71,7 +71,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, ApplyGlobalFailureRisk_TotalFail
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_PerfectScenario) {
     DependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0, 0, 0, 0, 0, 0};
     // 1 region, 1 AZ, 4 nodes, 1 shard, 0 losable, 1 replica
-    double av = perfect_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
+    double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -79,7 +79,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailu
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 1e10, 0.01};
-    double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
+    double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -88,7 +88,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailu
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 2, 100};
-    double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
+    double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -97,7 +97,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure) 
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 1e10, 0.1, 0, 0};
-    double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
+    double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -106,7 +106,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure) 
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 2, 100, 0, 0};
-    double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
+    double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -159,7 +159,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, Complex_MultiRegion_MultiAZ) {
 
     // av = 0.95676251*1 + 0.04233008*1 + 0.00089794*(5/6) + 0.00000951*0.5
     // av = 0.95676251 + 0.04233008 + 0.00074828 + 0.00000476 = 0.99984563
-    double av = complex_eval.GetAvailability(2, 2, 4, 1, 1, 2, true);
+    double av = complex_eval.GetAvailability(data_placement::RandomPlacementStrategy(2, 2, 4, 1, 1, 2, true));
     EXPECT_NEAR(av, 0.99984563, 1e-7);
 }
 
