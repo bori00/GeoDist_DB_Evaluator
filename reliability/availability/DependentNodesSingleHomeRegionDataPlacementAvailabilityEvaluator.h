@@ -10,6 +10,9 @@
 namespace reliability {
 
 struct Scenario {
+    int AZ_failure;
+    int extra_AZ_failure;
+    int transient_failure;
     double scenario_prob;
     double p_given_shard_didnt_fail;
 };
@@ -26,9 +29,8 @@ struct Scenario {
  * (i.e. N1/#AZ replicas in most AZs, N1/#AZ + 1 in some other AZs)
  * * The distribution of the number of shards "homed" in each region is known.
  *
- * TODO(bori00): how to deal with this?
- * Simplification: we assume that within the home region, each AZ has the same number of replicas.
- * Any "additional" replicas will be considered to be outside of the home region.
+ * Simplification: we assume that within the home region, if the number of shard replicas is not divisible by the number
+ * of AZs, then the "extra replica" is contained in the same AZs for all shards.
  *
  * Notes: the number of AZs per region is assumed to be <= 5, the number of regions is also assumed to be a single digit number.
  * Else, the method works, but is computationally expensive.
@@ -45,6 +47,8 @@ public:
     }
 
     double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const override;
+
+    std::vector<Scenario> GetFailureScenarios(const data_placement::HomeRegionPlacementStrategy& home_region_strategy) const;
 
 private:
     const double kTransientFailureRateYears; // The node-level failure rate (per node), with a unit time of 1 year <=> The expected number of transient node failures per year (per node).
