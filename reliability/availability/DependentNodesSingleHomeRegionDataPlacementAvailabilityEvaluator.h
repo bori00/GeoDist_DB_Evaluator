@@ -10,6 +10,7 @@
 namespace reliability {
 
 struct Scenario {
+    bool home_region_failure;
     int AZ_failure;
     int extra_AZ_failure;
     int transient_failure;
