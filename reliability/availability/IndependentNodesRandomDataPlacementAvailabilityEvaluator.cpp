@@ -2,14 +2,14 @@
 // Created by bori on 6/11/26.
 //
 
-#include "IndependentNodesAvailabilityEvaluator.h"
+#include "IndependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 
 #include <boost/math/distributions/poisson.hpp>
 #include <boost/math/distributions/binomial.hpp>
 #include "cmath"
 
 namespace reliability {
-    double IndependentNodesAvailabilityEvaluator::GetProbNodeFailureWithinMTTR() const {
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbNodeFailureWithinMTTR() const {
         if (kFailureRateYears == 0.0 || kMTTRYears == 0.0) {
             return 0.0;
         }
@@ -19,23 +19,23 @@ namespace reliability {
         return p_node_fail_within_MTTR;
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetProbKNodeFailuresWithinMTTR(int nodes_count, int k) const {
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbKNodeFailuresWithinMTTR(int nodes_count, int k) const {
         double p_fail = GetProbNodeFailureWithinMTTR();
         boost::math::binomial node_failure_count_binomial(nodes_count, p_fail);
         return boost::math::pdf(node_failure_count_binomial, k);
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetProbAtMostKNodeFailuresWithinMTTR(int nodes_count, int k) const {
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbAtMostKNodeFailuresWithinMTTR(int nodes_count, int k) const {
         double p_fail = GetProbNodeFailureWithinMTTR();
         boost::math::binomial node_failure_count_binomial(nodes_count, p_fail);
         return boost::math::cdf(node_failure_count_binomial, k);
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) const {
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailabilityWithNoLosableNodes(const int node_count) const {
         return pow(1 - GetProbNodeFailureWithinMTTR(), node_count);
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailabilityWithLosableNodes(int node_count, int shard_count,
         int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) const {
 
         if (!replicas_share_devices) {
@@ -53,7 +53,7 @@ namespace reliability {
         }
     }
 
-     double IndependentNodesAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_nodes_per_shard_count, int replicas_per_shard_count) {
+     double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_nodes_per_shard_count, int replicas_per_shard_count) {
         double av_system = 0;
 
         for (int f = 0; f <= node_count; f++) {
@@ -86,7 +86,7 @@ namespace reliability {
         return av_system;
     }
 
-    double IndependentNodesAvailabilityEvaluator::GetAvailability(int /* region_count */, int /* AZ_per_region_count */,
+    double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailability(int /* region_count */, int /* AZ_per_region_count */,
         int node_count, int shard_count, int max_losable_nodes_per_shard_count,
         int replicas_per_shard_count,  bool replicas_share_devices) const {
         if (max_losable_nodes_per_shard_count == 0) {

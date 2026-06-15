@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "DependentNodesAvailabilityEvaluator.h"
+#include "DependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 #include <cmath>
 #include <numeric>
 
@@ -14,7 +14,7 @@ protected:
     double region_failure_rate = 0.01;
     double mttr_region = 0.2;
 
-    DependentNodesAvailabilityEvaluator evaluator{
+    DependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{
         transient_failure_rate, mttr,
         az_failure_rate, mttr_az,
         region_failure_rate, mttr_region
@@ -36,7 +36,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, ConvoluteProbabilityDistribution
     std::vector<double> dist = {0.9, 0.1};
     int count = 2;
 
-    auto dist_convoluted = DependentNodesAvailabilityEvaluator::ConvoluteProbabilityDistributions(dist, count);
+    auto dist_convoluted = DependentNodesRandomDataPlacementAvailabilityEvaluator::ConvoluteProbabilityDistributions(dist, count);
 
     // Expected for 2 nodes:
     // 0 fails: 0.9 * 0.9 = 0.81
@@ -55,7 +55,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, ApplyGlobalFailureRisk_SumOne) {
     double prob_global = 0.05;
     
     // We write the test expecting a valid distribution (sum = 1.0)
-    DependentNodesAvailabilityEvaluator::ApplyGlobalFailureRisk(dist, prob_global);
+    DependentNodesRandomDataPlacementAvailabilityEvaluator::ApplyGlobalFailureRisk(dist, prob_global);
     double sum = std::accumulate(dist.begin(), dist.end(), 0.0);
     EXPECT_NEAR(sum, 1.0, 1e-9);
 }
@@ -64,12 +64,12 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, ApplyGlobalFailureRisk_TotalFail
     std::vector<double> dist = {0.9, 0.05, 0.03, 0.02};
     double prob_global = 1.0;
 
-    DependentNodesAvailabilityEvaluator::ApplyGlobalFailureRisk(dist, prob_global);
+    DependentNodesRandomDataPlacementAvailabilityEvaluator::ApplyGlobalFailureRisk(dist, prob_global);
     EXPECT_NEAR(dist[3], 1.0, 1e-9);
 }
 
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_PerfectScenario) {
-    DependentNodesAvailabilityEvaluator perfect_evaluator{0, 0, 0, 0, 0, 0};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0, 0, 0, 0, 0, 0};
     // 1 region, 1 AZ, 4 nodes, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
     EXPECT_DOUBLE_EQ(av, 1.0);
@@ -78,7 +78,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_PerfectScenario)
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailure) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 1e10, 0.01};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 1e10, 0.01};
     double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -87,7 +87,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailu
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailure_2) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 2, 100};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 2, 100};
     double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -96,7 +96,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailu
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesAvailabilityEvaluator failing_evaluator{0, 0, 1e10, 0.1, 0, 0};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 1e10, 0.1, 0, 0};
     double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -105,7 +105,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure) 
     TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure_2) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesAvailabilityEvaluator failing_evaluator{0, 0, 2, 100, 0, 0};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 2, 100, 0, 0};
     double av = failing_evaluator.GetAvailability(1, 1, 4, 1, 0, 1, false);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -118,7 +118,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, Complex_MultiRegion_MultiAZ) {
     // az_fail = 0.1, mttr_az = 0.01 => p_az = 1 - exp(-0.001) = 0.000999500
     // reg_fail = 0.01, mttr_reg = 0.01 => p_reg = 1 - exp(-0.0001) = 0.000099995
 
-    DependentNodesAvailabilityEvaluator complex_eval{
+    DependentNodesRandomDataPlacementAvailabilityEvaluator complex_eval{
         1.0, 0.01,  // transient
         0.1, 0.01,  // AZ
         0.01, 0.01  // Region

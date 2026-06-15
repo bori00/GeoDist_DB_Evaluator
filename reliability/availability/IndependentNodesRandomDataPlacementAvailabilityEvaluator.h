@@ -10,9 +10,9 @@
 
 namespace reliability {
 
-class IndependentNodesAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
+class IndependentNodesRandomDataPlacementAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
 public:
-    IndependentNodesAvailabilityEvaluator(double failure_rate_years, double MTTR_years) :
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator(double failure_rate_years, double MTTR_years) :
         kFailureRateYears(failure_rate_years), kMTTRYears(MTTR_years) {}
 
     double GetProbNodeFailureWithinMTTR() const;

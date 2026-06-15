@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "IndependentNodesAvailabilityEvaluator.h"
+#include "IndependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 #include <cmath>
 
 namespace reliability {
@@ -8,18 +8,18 @@ class IndependentNodesAvailabilityEvaluatorTest : public ::testing::Test {
 protected:
     double failure_rate_years = 1.0; // 1 failure per node expected in a year
     double mttr_years = 0.01; // 1 year / 100 = ~ 3days
-    IndependentNodesAvailabilityEvaluator evaluator{failure_rate_years, mttr_years};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{failure_rate_years, mttr_years};
 };
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_NoLosableReplicas) {
-    IndependentNodesAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(1, 1, 1, 1, 0, 1, false);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_ZeroMTTR) {
-    IndependentNodesAvailabilityEvaluator perfect_evaluator{1.0, 0.0};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{1.0, 0.0};
     double av = perfect_evaluator.GetAvailability(1, 1, 1, 1, 0, 1, false);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
@@ -55,7 +55,7 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_SingleNode) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableReplicas) {
-    IndependentNodesAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(1, 1, 3, 2, 1, 3, true);
     EXPECT_DOUBLE_EQ(av, 1.0);
@@ -114,7 +114,7 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, Complex_SharedDevices) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_HigherFailureRate) {
-    IndependentNodesAvailabilityEvaluator evaluator{failure_rate_years * 10, mttr_years};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{failure_rate_years * 10, mttr_years};
 
     // 3 nodes, 3 shards, 1 max losable, 2 replicas, shared devices.
     // p_node_fail_within_MTTR = 1 - exp(-failure_rate * mttr) is a common approx,

@@ -2,7 +2,7 @@
 // Created by bori on 6/11/26.
 //
 
-#include "DependentNodesAvailabilityEvaluator.h"
+#include "DependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 
 #include <boost/math/distributions/poisson.hpp>
 #include <boost/math/distributions/binomial.hpp>
@@ -10,7 +10,7 @@
 
 namespace reliability {
 
-    double DependentNodesAvailabilityEvaluator::GetProbAZFailureWithinMTTR() const {
+    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbAZFailureWithinMTTR() const {
         /*
          * Note: an AZ recovery probably lasts much longer than a node recovery → the AZ is failed within an MTTR window
          * (where MTTR refers to a node recovery) if it failed at most MTTR_AZ - MTTR time ago compared to the start of
@@ -26,7 +26,7 @@ namespace reliability {
     }
 
     // TODO(bori00): unify these functions, for node, AZ and region
-    double DependentNodesAvailabilityEvaluator::GetProbRegionFailureWithinMTTR() const {
+    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbRegionFailureWithinMTTR() const {
         if (kRegionFailureRateYears == 0.0 || kMTTRRegionYears == 0.0) {
             return 0.0;
         }
@@ -36,7 +36,7 @@ namespace reliability {
         return p_region_fail_within_MTTR;
     }
 
-    double DependentNodesAvailabilityEvaluator::GetAvailability(int region_count, int AZ_per_region_count,
+    double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailability(int region_count, int AZ_per_region_count,
         int node_count, int shard_count, int max_losable_nodes_per_shard_count,
         int replicas_per_shard_count,  bool replicas_share_devices) const {
 
@@ -71,18 +71,18 @@ namespace reliability {
         } else {
             // TODO(bori00): what if can lose nodes, and replicas do not share devices??? Is still still ok?
 
-            return IndependentNodesAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(node_count, prob_of_f_failures_global_dist, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count);
+            return IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetAvailabilityBasedOnFailureCountPerMTTRDistribution(node_count, prob_of_f_failures_global_dist, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count);
         }
     }
 
-    void DependentNodesAvailabilityEvaluator::ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure) {
+    void DependentNodesRandomDataPlacementAvailabilityEvaluator::ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure) {
         for (int f = 0; f <= failure_count_distribution.size() - 1; f++) {
             failure_count_distribution[f] *= (1 - prob_global_failure);
         }
         failure_count_distribution.back() += prob_global_failure;
     }
 
-    std::vector<double> DependentNodesAvailabilityEvaluator::ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count) {
+    std::vector<double> DependentNodesRandomDataPlacementAvailabilityEvaluator::ConvoluteProbabilityDistributions(const std::vector<double>& distribution, int count) {
         size_t n = distribution.size() - 1;
 
         std::vector<double> p_current;

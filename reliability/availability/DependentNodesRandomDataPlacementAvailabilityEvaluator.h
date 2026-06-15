@@ -7,13 +7,13 @@
 #include <vector>
 
 #include "AbstractAvailabilityEvaluator.h"
-#include "IndependentNodesAvailabilityEvaluator.h"
+#include "IndependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 
 namespace reliability {
 
-class DependentNodesAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
+class DependentNodesRandomDataPlacementAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
 public:
-    DependentNodesAvailabilityEvaluator(double transient_failure_rate_years, double MTTR_years, double AZ_failure_rate_years, double MTTR_AZ_years, double region_failure_rate_years, double MTTR_region_years) :
+    DependentNodesRandomDataPlacementAvailabilityEvaluator(double transient_failure_rate_years, double MTTR_years, double AZ_failure_rate_years, double MTTR_AZ_years, double region_failure_rate_years, double MTTR_region_years) :
         kTransientFailureRateYears(transient_failure_rate_years), kMTTRYears(MTTR_years),
         kAZFailureRateYears(AZ_failure_rate_years), kMTTRAZYears(MTTR_AZ_years),
         kRegionFailureRateYears(region_failure_rate_years), kMTTRRegionYears(MTTR_region_years),
@@ -40,7 +40,7 @@ private:
     const double kRegionFailureRateYears;
     const double kMTTRRegionYears;
 
-    IndependentNodesAvailabilityEvaluator independent_nodes_availability_evaluator_;
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator independent_nodes_availability_evaluator_;
 };
 
 }

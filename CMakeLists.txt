@@ -13,16 +13,16 @@ include_directories(reliability/availability)
 add_library(reliability
         reliability/availability/AbstractAvailabilityEvaluator.cpp
         reliability/availability/AbstractAvailabilityEvaluator.h
-        reliability/availability/IndependentNodesAvailabilityEvaluator.cpp
-        reliability/availability/IndependentNodesAvailabilityEvaluator.h
-        reliability/availability/DependentNodesAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesAvailabilityEvaluator.h
+        reliability/availability/IndependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
+        reliability/availability/IndependentNodesRandomDataPlacementAvailabilityEvaluator.h
+        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
+        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp
-        reliability/availability/DependentNodesAvailabilityEvaluator.cpp)
+        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp)
 
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/environment_constants.json
