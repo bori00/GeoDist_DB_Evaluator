@@ -7,29 +7,29 @@ find_package(PkgConfig REQUIRED)
 find_package(Boost REQUIRED)
 pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 
-include_directories(reliability/availability)
+include_directories(reliability/mttr_success_prob)
 
-# Create a library for the availability logic
+# Create a library for the mttr_success_prob logic
 add_library(reliability
-        reliability/availability/AbstractAvailabilityEvaluator.cpp
-        reliability/availability/AbstractAvailabilityEvaluator.h
-        reliability/availability/IndependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
-        reliability/availability/IndependentNodesRandomDataPlacementAvailabilityEvaluator.h
-        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.h
-        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.cpp
-        reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.h
-        reliability/availability/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.cpp
-        reliability/availability/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.h
-        reliability/availability/AvailabilityEvaluatorFactory.cpp
-        reliability/availability/AvailabilityEvaluatorFactory.h
+        reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.cpp
+        reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.h
+        reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
+        reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h
+        reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
+        reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.h
+        reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.cpp
+        reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.h
+        reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.cpp
+        reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.h
+        reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.cpp
+        reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp
-        reliability/data_placement/DataPlacementStrategy.cpp
-        reliability/data_placement/DataPlacementStrategy.h)
+        reliability/data_placement/PlacementStrategy.cpp
+        reliability/data_placement/PlacementStrategy.h)
 
 configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/environment_constants.json
@@ -53,11 +53,11 @@ FetchContent_MakeAvailable(googletest)
 enable_testing()
 
 add_executable(reliability_tests
-        tests/IndependentNodesAvailabilityEvaluatorTest.cpp
-        tests/DependentNodesAvailabilityEvaluatorTest.cpp
-        tests/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest.cpp
-        tests/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculatorTest.cpp
-        tests/AvailabilityEvaluatorFactoryTest.cpp)
+        tests/IndepNodesMTTRSuccessProbEvaluatorTest.cpp
+        tests/DepNodesMTTRSuccessProbEvaluatorTest.cpp
+        tests/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
+        tests/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
+        tests/MTTRSuccessProbEvaluatorFactoryTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

@@ -8,15 +8,15 @@
 #include <boost/math/distributions/binomial.hpp>
 #include <boost/math/distributions/poisson.hpp>
 
-#include "AbstractAvailabilityEvaluator.h"
-#include "IndependentNodesRandomDataPlacementAvailabilityEvaluator.h"
+#include "AbstractMTTRSuccessProbEvaluator.h"
+#include "IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h"
 
 using namespace std;
 
 
 
 int main() {
-    std::cout << "This main will be used for comparing the availability of different architectures.;" << std::endl;
+    std::cout << "This main will be used for comparing the mttr_success_prob of different architectures.;" << std::endl;
 
     const std::string env_filename = "environment_constants.json";
     std::ifstream env_file(env_filename, std::ifstream::binary);
@@ -29,11 +29,11 @@ int main() {
 
     double EBS_fail_event_rate_years = env_json["EBS_fail_event_rate_years"].asDouble();
     double MTTR_years = env_json["MTTR_years"].asDouble();
-    double EC2_availability = env_json["EC2_availability"].asDouble();
+    double EC2_mttr_success_prob = env_json["EC2_mttr_success_prob"].asDouble();
 
-    reliability::IndependentNodesEnvironment env(EBS_fail_event_rate_years, MTTR_years);
-    std::unique_ptr<reliability::AbstractAvailabilityEvaluator> availability_evaluator = std::make_unique<reliability::IndependentNodesRandomDataPlacementAvailabilityEvaluator>(env);
+    reliability::IndepNodesEnvironment env(EBS_fail_event_rate_years, MTTR_years);
+    std::unique_ptr<reliability::AbstractMTTRSuccessProbEvaluator> mttr_success_prob_evaluator = std::make_unique<reliability::IndepNodesRandomPlacementMTTRSuccessProbEvaluator>(env);
 
-    std::cout << "Availability evaluator initialized." << std::endl;
+    std::cout << "MTTRSuccessProb evaluator initialized." << std::endl;
     return 0;
 }
