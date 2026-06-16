@@ -19,6 +19,8 @@ add_library(reliability
         reliability/availability/DependentNodesRandomDataPlacementAvailabilityEvaluator.h
         reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.cpp
         reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.h
+        reliability/availability/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.cpp
+        reliability/availability/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)

@@ -65,4 +65,23 @@ namespace data_placement {
         const int kReplicasInHomeRegionCount;
         const std::vector<int>& kShardsPerHomeRegionDist;
     };
+
+    class MultipleHomeRegionsPlacementStrategy : public DataPlacementStrategy {
+    public:
+        MultipleHomeRegionsPlacementStrategy(int region_count, int AZ_per_region_count, int node_count, int shard_count,
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, int home_regions_count)
+            : kRegionCount(region_count), kAZPerRegionCount(AZ_per_region_count), kNodeCount(node_count), kShardCount(shard_count),
+        kMaxLosableNodesPerShardCount(max_losable_nodes_per_shard_count),
+        kReplicasPerShardCount(replicas_per_shard_count), kHomeRegionsCount(home_regions_count) {}
+
+        std::string GetType() const override { return "MultipleHomeRegions"; }
+
+        const int kRegionCount;
+        const int kAZPerRegionCount;
+        const int kNodeCount;
+        const int kShardCount;
+        const int kMaxLosableNodesPerShardCount;
+        const int kReplicasPerShardCount;
+        const int kHomeRegionsCount;
+    };
 }

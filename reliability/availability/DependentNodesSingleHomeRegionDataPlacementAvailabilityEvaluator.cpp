@@ -30,7 +30,7 @@ namespace reliability {
 
        boost::math::binomial AZ_failure_count_binomial(home_region_strategy.kAZPerRegionCount, dependent_nodes_random_data_placement_availability_evaluator_.GetProbAZFailureWithinMTTR());
 
-       // Step 2: Consider all failure scenarios, given by the combinatio of:
+       // Step 2: Consider all failure scenarios, given by the combination of:
        // * the number of failed AZs
        // * the number of failed AZs with an extra replica
        // * and the number of transient failures in the other AZs.

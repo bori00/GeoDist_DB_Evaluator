@@ -21,6 +21,7 @@ struct Scenario {
 /*
  * Assumption: each shard has a designated home region, where most of its replicas are stored.
  *
+ * This is just an estimation, not an exact calculation.
  *
  * Details:
  * * Each shard has N replicas overall, out of which N1 are in the home region, and N - N1 in other regions
@@ -61,8 +62,6 @@ private:
     DependentNodesRandomDataPlacementAvailabilityEvaluator dependent_nodes_random_data_placement_availability_evaluator_;
     IndependentNodesRandomDataPlacementAvailabilityEvaluator marginal_independent_nodes_random_data_placement_availability_evaluator_;
     IndependentNodesRandomDataPlacementAvailabilityEvaluator transient_independent_nodes_random_data_placement_availability_evaluator_;
-
-private:
 
 };
 
