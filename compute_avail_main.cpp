@@ -10,6 +10,7 @@
 
 #include "AbstractMTTRSuccessProbEvaluator.h"
 #include "IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h"
+#include "Environment.h"
 
 using namespace std;
 
