@@ -5,17 +5,24 @@
 #include <assert.h>
 #include <string>
 #include <vector>
+#include <memory>
 
 #pragma once
 
-// TODO(bori00): 1. separate the failure model strategies as well. Maybe don't call it strategy, cause it's a passive object
-// TODO(bori00): 2. create a factory for getting the right mttr_success_prob evaluator
-
 namespace data_placement {
+
+    enum class PlacementType {
+        Random,
+        SingleRegion,
+        MultiRegions
+    };
+
     class PlacementStrategy {
     public:
         virtual ~PlacementStrategy() = default;
-        virtual std::string GetType() const = 0; // Or use a dynamic_cast/enum approach
+        virtual PlacementType GetType() const = 0;
+        virtual int GetReplicasPerShardCount() const = 0;
+        virtual std::unique_ptr<PlacementStrategy> CloneWithMaxLosable(int max_losable) const = 0;
     };
 
     /*
@@ -32,7 +39,12 @@ namespace data_placement {
         kMaxLosableNodesPerShardCount(max_losable_nodes_per_shard_count),
         kReplicasPerShardCount(replicas_per_shard_count), kShardsShareDevices(shards_share_devices) {}
 
-        std::string GetType() const override { return "Random"; }
+        PlacementType GetType() const override { return PlacementType::Random; }
+        int GetReplicasPerShardCount() const override { return kReplicasPerShardCount; }
+        std::unique_ptr<PlacementStrategy> CloneWithMaxLosable(int max_losable) const override {
+            return std::make_unique<RandomPlacementStrategy>(kRegionCount, kAZPerRegionCount, kNodeCount, kShardCount,
+                max_losable, kReplicasPerShardCount, kShardsShareDevices);
+        }
 
         const int kRegionCount;
         const int kAZPerRegionCount;
@@ -46,15 +58,20 @@ namespace data_placement {
     class RegionPlacementStrategy : public PlacementStrategy {
     public:
         RegionPlacementStrategy(int region_count, int AZ_per_region_count, int node_count, int shard_count,
-        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, int replicas_in_home_region_count, const std::vector<int>& shards_per_home_region_dist)
+        int max_losable_nodes_per_shard_count, int replicas_per_shard_count, int replicas_in_region_count, const std::vector<int>& shards_per_home_region_dist)
             : kRegionCount(region_count), kAZPerRegionCount(AZ_per_region_count), kNodeCount(node_count), kShardCount(shard_count),
         kMaxLosableNodesPerShardCount(max_losable_nodes_per_shard_count),
         kReplicasPerShardCount(replicas_per_shard_count),
-        kShardsPerRegionDist(shards_per_home_region_dist), kReplicasInRegionCount(replicas_in_home_region_count) {
+        kShardsPerRegionDist(shards_per_home_region_dist), kReplicasInRegionCount(replicas_in_region_count) {
             assert(kRegionCount == kShardsPerRegionDist.size());
         }
 
-        std::string GetType() const override { return "Region"; }
+        PlacementType GetType() const override { return PlacementType::SingleRegion; }
+        int GetReplicasPerShardCount() const override { return kReplicasPerShardCount; }
+        std::unique_ptr<PlacementStrategy> CloneWithMaxLosable(int max_losable) const override {
+            return std::make_unique<RegionPlacementStrategy>(kRegionCount, kAZPerRegionCount, kNodeCount, kShardCount,
+                max_losable, kReplicasPerShardCount, kReplicasInRegionCount, kShardsPerRegionDist);
+        }
 
         const int kRegionCount;
         const int kAZPerRegionCount;
@@ -74,7 +91,12 @@ namespace data_placement {
         kMaxLosableNodesPerShardCount(max_losable_nodes_per_shard_count),
         kReplicasPerShardCount(replicas_per_shard_count), kRegionsCount(home_regions_count) {}
 
-        std::string GetType() const override { return "MultiRegions"; }
+        PlacementType GetType() const override { return PlacementType::MultiRegions; }
+        int GetReplicasPerShardCount() const override { return kReplicasPerShardCount; }
+        std::unique_ptr<PlacementStrategy> CloneWithMaxLosable(int max_losable) const override {
+            return std::make_unique<MultiRegionsPlacementStrategy>(kRegionCount, kAZPerRegionCount, kNodeCount, kShardCount,
+                max_losable, kReplicasPerShardCount, kRegionsCount);
+        }
 
         const int kRegionCount;
         const int kAZPerRegionCount;

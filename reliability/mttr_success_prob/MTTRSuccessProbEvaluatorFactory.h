@@ -8,19 +8,9 @@
 #include <string>
 #include "AbstractMTTRSuccessProbEvaluator.h"
 #include "Environment.h"
+#include "../data_placement/PlacementStrategy.h"
 
 namespace reliability {
-
-enum class EnvironmentType {
-    IndepNodes,
-    DepNodes
-};
-
-enum class PlacementType {
-    Random,
-    SingleRegion,
-    MultiRegions
-};
 
 class MTTRSuccessProbEvaluatorFactory {
 public:
@@ -33,8 +23,7 @@ public:
      * @throws std::invalid_argument if the pairing of environment and placement type is not supported.
      */
     static std::unique_ptr<AbstractMTTRSuccessProbEvaluator> Create(
-        EnvironmentType env_type,
-        PlacementType placement_type,
+        data_placement::PlacementType placement_type,
         const AbstractEnvironment& environment);
 };
 

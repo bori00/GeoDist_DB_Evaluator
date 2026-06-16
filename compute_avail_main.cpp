@@ -29,7 +29,7 @@ int main() {
 
     double EBS_fail_event_rate_years = env_json["EBS_fail_event_rate_years"].asDouble();
     double MTTR_years = env_json["MTTR_years"].asDouble();
-    double EC2_mttr_success_prob = env_json["EC2_mttr_success_prob"].asDouble();
+    double EC2_MTTRSuccessProb = env_json["EC2_MTTRSuccessProb"].asDouble();
 
     reliability::IndepNodesEnvironment env(EBS_fail_event_rate_years, MTTR_years);
     std::unique_ptr<reliability::AbstractMTTRSuccessProbEvaluator> mttr_success_prob_evaluator = std::make_unique<reliability::IndepNodesRandomPlacementMTTRSuccessProbEvaluator>(env);

@@ -13,6 +13,8 @@ include_directories(reliability/mttr_success_prob)
 add_library(reliability
         reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.cpp
         reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.h
+        reliability/mttr_success_prob/Environment.h
+        reliability/mttr_success_prob/DataUsage.h
         reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
         reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h
         reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
@@ -23,6 +25,10 @@ add_library(reliability
         reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.h
         reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.cpp
         reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.h
+        reliability/mttr_success_prob/AvailabilityCalculator.cpp
+        reliability/mttr_success_prob/AvailabilityCalculator.h
+        reliability/mttr_success_prob/DurabilityCalculator.cpp
+        reliability/mttr_success_prob/DurabilityCalculator.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)
@@ -57,7 +63,9 @@ add_executable(reliability_tests
         tests/DepNodesMTTRSuccessProbEvaluatorTest.cpp
         tests/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
         tests/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
-        tests/MTTRSuccessProbEvaluatorFactoryTest.cpp)
+        tests/MTTRSuccessProbEvaluatorFactoryTest.cpp
+        tests/AvailabilityCalculatorTest.cpp
+        tests/DurabilityCalculatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

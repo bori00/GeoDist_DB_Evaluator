@@ -12,22 +12,23 @@
 namespace reliability {
 
 std::unique_ptr<AbstractMTTRSuccessProbEvaluator> MTTRSuccessProbEvaluatorFactory::Create(
-    EnvironmentType env_type,
-    PlacementType placement_type,
+    data_placement::PlacementType placement_type,
     const AbstractEnvironment& environment) {
 
+    EnvironmentType env_type = environment.GetType();
+
     if (env_type == EnvironmentType::IndepNodes) {
-        if (placement_type == PlacementType::Random) {
+        if (placement_type == data_placement::PlacementType::Random) {
             const auto& env = static_cast<const IndepNodesEnvironment&>(environment);
             return std::make_unique<IndepNodesRandomPlacementMTTRSuccessProbEvaluator>(env);
         }
     } else if (env_type == EnvironmentType::DepNodes) {
         const auto& env = static_cast<const DepNodesEnvironment&>(environment);
-        if (placement_type == PlacementType::Random) {
+        if (placement_type == data_placement::PlacementType::Random) {
             return std::make_unique<DepNodesRandomPlacementMTTRSuccessProbEvaluator>(env);
-        } else if (placement_type == PlacementType::SingleRegion) {
+        } else if (placement_type == data_placement::PlacementType::SingleRegion) {
             return std::make_unique<DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator>(env);
-        } else if (placement_type == PlacementType::MultiRegions) {
+        } else if (placement_type == data_placement::PlacementType::MultiRegions) {
             return std::make_unique<DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator>(env);
         }
     }

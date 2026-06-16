@@ -19,32 +19,28 @@ protected:
 
 TEST_F(MTTRSuccessProbEvaluatorFactoryTest, CreateIndepNodesRandom) {
     auto evaluator = MTTRSuccessProbEvaluatorFactory::Create(
-        EnvironmentType::IndepNodes,
-        PlacementType::Random,
+        data_placement::PlacementType::Random,
         independent_env);
     EXPECT_NE(dynamic_cast<IndepNodesRandomPlacementMTTRSuccessProbEvaluator*>(evaluator.get()), nullptr);
 }
 
 TEST_F(MTTRSuccessProbEvaluatorFactoryTest, CreateDepNodesRandom) {
     auto evaluator = MTTRSuccessProbEvaluatorFactory::Create(
-        EnvironmentType::DepNodes,
-        PlacementType::Random,
+        data_placement::PlacementType::Random,
         dependent_env);
     EXPECT_NE(dynamic_cast<DepNodesRandomPlacementMTTRSuccessProbEvaluator*>(evaluator.get()), nullptr);
 }
 
 TEST_F(MTTRSuccessProbEvaluatorFactoryTest, CreateDepNodesSingleRegion) {
     auto evaluator = MTTRSuccessProbEvaluatorFactory::Create(
-        EnvironmentType::DepNodes,
-        PlacementType::SingleRegion,
+        data_placement::PlacementType::SingleRegion,
         dependent_env);
     EXPECT_NE(dynamic_cast<DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator*>(evaluator.get()), nullptr);
 }
 
 TEST_F(MTTRSuccessProbEvaluatorFactoryTest, CreateDepNodesMultiRegions) {
     auto evaluator = MTTRSuccessProbEvaluatorFactory::Create(
-        EnvironmentType::DepNodes,
-        PlacementType::MultiRegions,
+        data_placement::PlacementType::MultiRegions,
         dependent_env);
     EXPECT_NE(dynamic_cast<DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator*>(evaluator.get()), nullptr);
 }
@@ -52,15 +48,13 @@ TEST_F(MTTRSuccessProbEvaluatorFactoryTest, CreateDepNodesMultiRegions) {
 TEST_F(MTTRSuccessProbEvaluatorFactoryTest, UnsupportedPairingThrows) {
     EXPECT_THROW(
         MTTRSuccessProbEvaluatorFactory::Create(
-            EnvironmentType::IndepNodes,
-            PlacementType::SingleRegion,
+            data_placement::PlacementType::SingleRegion,
             independent_env),
         std::invalid_argument);
 
     EXPECT_THROW(
         MTTRSuccessProbEvaluatorFactory::Create(
-            EnvironmentType::IndepNodes,
-            PlacementType::MultiRegions,
+            data_placement::PlacementType::MultiRegions,
             independent_env),
         std::invalid_argument);
 }
