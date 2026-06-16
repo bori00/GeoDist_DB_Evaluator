@@ -53,7 +53,8 @@ enable_testing()
 add_executable(reliability_tests
         tests/IndependentNodesAvailabilityEvaluatorTest.cpp
         tests/DependentNodesAvailabilityEvaluatorTest.cpp
-        tests/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest.cpp)
+        tests/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest.cpp
+        tests/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
