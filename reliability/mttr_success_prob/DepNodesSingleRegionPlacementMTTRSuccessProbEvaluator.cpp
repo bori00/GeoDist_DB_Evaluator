@@ -9,7 +9,7 @@
 
 namespace reliability {
 
-   std::vector<Scenario> DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator::GetFailureScenarios(const data_placement::RegionPlacementStrategy& home_region_strategy) const {
+   std::vector<Scenario> DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator::GetFailureScenarios(const data_placement::RegionPlacementStrategy& home_region_strategy, int max_losable_replicas) const {
        // We assume that each AZ has an equal number of nodes.
        assert(home_region_strategy.kNodeCount % (home_region_strategy.kRegionCount * home_region_strategy.kAZPerRegionCount) == 0);
        int nodes_per_AZ_count = home_region_strategy.kNodeCount / (home_region_strategy.kAZPerRegionCount * home_region_strategy.kRegionCount);
@@ -75,9 +75,9 @@ namespace reliability {
                           boost::math::binomial_coefficient<double>(nodes_surviving_AZ_failures_count - replicas_surviving_AZ_failures_count, f_node - f_replica)
                               / num_configs_f_node;
 
-                      int remaining_losable = home_region_strategy.kMaxLosableNodesPerShardCount - replicas_failed_in_AZ_failures_count - f_replica;
-                      if (remaining_losable >= 0) {
-                          p_given_shard_didnt_fail += p_f_replica * prob_of_at_most_f_replica_failures_in_outside_nodes_dist[std::min(remaining_losable, outside_nodes_count)];
+                      int remaining_losable_replicas = max_losable_replicas - replicas_failed_in_AZ_failures_count - f_replica;
+                      if (remaining_losable_replicas >= 0) {
+                          p_given_shard_didnt_fail += p_f_replica * prob_of_at_most_f_replica_failures_in_outside_nodes_dist[std::min(remaining_losable_replicas, outside_nodes_count)];
                       }
                   }
 
@@ -89,9 +89,9 @@ namespace reliability {
 
        // Add scenario for when the entire home region fails.
        double p_given_shard_didnt_fail_region_fail = 0.0;
-       int remaining_losable_region_fail = home_region_strategy.kMaxLosableNodesPerShardCount - home_region_strategy.kReplicasInRegionCount;
-       if (remaining_losable_region_fail >= 0) {
-           p_given_shard_didnt_fail_region_fail = prob_of_at_most_f_replica_failures_in_outside_nodes_dist[std::min(remaining_losable_region_fail, outside_nodes_count)];
+       int remaining_losable_replicas_region_fail = max_losable_replicas - home_region_strategy.kReplicasInRegionCount;
+       if (remaining_losable_replicas_region_fail >= 0) {
+           p_given_shard_didnt_fail_region_fail = prob_of_at_most_f_replica_failures_in_outside_nodes_dist[std::min(remaining_losable_replicas_region_fail, outside_nodes_count)];
        }
 
        failure_scenarios.push_back(Scenario{true, 0, 0, 0, p_home_region_failure, p_given_shard_didnt_fail_region_fail});
@@ -99,7 +99,7 @@ namespace reliability {
    }
 
 
-  double DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const {
+  double DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const {
       auto* home_region_strategy = dynamic_cast<const data_placement::RegionPlacementStrategy*>(&placement_strategy);
       if (home_region_strategy == nullptr) {
           throw std::invalid_argument("This evaluator only supports single-home/shard data placement strategies.");
@@ -110,7 +110,7 @@ namespace reliability {
       // * the number of failed AZs
       // * the number of failed AZs with an extra replica
       // * and the number of transient failures in the other AZs.
-      std::vector<Scenario> failure_scenarios = GetFailureScenarios(*home_region_strategy);
+      std::vector<Scenario> failure_scenarios = GetFailureScenarios(*home_region_strategy, max_losable_replicas);
 
 
       double p_no_shard_failure = 1.0;

@@ -20,7 +20,7 @@ public:
         independent_nodes_mttr_success_prob_evaluator_(IndepNodesEnvironment(environment.kTransientFailureRateYears, environment.kMTTRYears)){
     }
 
-    double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const override;
+    double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const override;
 
     double GetProbTransientNodeFailureWithinMTTR() const;
 

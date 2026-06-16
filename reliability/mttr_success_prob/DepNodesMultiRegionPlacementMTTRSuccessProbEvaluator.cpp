@@ -8,7 +8,7 @@
 
 namespace reliability {
 
-    double DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const {
+    double DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const {
         auto* strategy = dynamic_cast<const data_placement::MultiRegionsPlacementStrategy*>(&placement_strategy);
         if (strategy == nullptr) {
             throw std::invalid_argument("This evaluator only supports MultiRegionsPlacementStrategy");
@@ -49,7 +49,7 @@ namespace reliability {
                     scenario.failed_AZs_count = fAZ;
                     scenario.failed_nodes_count = fN;
 
-                    double p_shard_av = GetShardMTTRSuccessProbGivenScenario(*strategy, scenario);
+                    double p_shard_av = GetShardMTTRSuccessProbGivenScenario(*strategy, scenario, max_losable_replicas);
                     if (p_shard_av > 0) {
                         total_mttr_success_prob += prob_fR * prob_fAZ * prob_fN * std::pow(p_shard_av, strategy->kShardCount);
                     }
@@ -66,7 +66,8 @@ namespace reliability {
 
     double DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator::GetShardMTTRSuccessProbGivenScenario(
         const data_placement::MultiRegionsPlacementStrategy& placement_strategy,
-        GlobalFailureScenario global_scenario) const {
+        GlobalFailureScenario global_scenario,
+        int max_losable_replicas) const {
 
         // We assume that each AZ has an equal number of nodes.
         assert(placement_strategy.kNodeCount % (placement_strategy.kRegionCount * placement_strategy.kAZPerRegionCount) == 0);
@@ -112,13 +113,13 @@ namespace reliability {
                     int replicas_failed_in_AZ_failures_count = total_shard_failed_AZ_count * replicas_per_AZ_count + extra_AZ_failure_count;
                     int replicas_surviving_AZ_failures_count = placement_strategy.kReplicasPerShardCount - replicas_failed_in_AZ_failures_count;
 
-                    if (replicas_failed_in_AZ_failures_count > placement_strategy.kMaxLosableNodesPerShardCount) {
+                    if (replicas_failed_in_AZ_failures_count > max_losable_replicas) {
                         continue;
                     }
 
-                    int remaining_losable = placement_strategy.kMaxLosableNodesPerShardCount - replicas_failed_in_AZ_failures_count;
+                    int remaining_losable_replicas = max_losable_replicas - replicas_failed_in_AZ_failures_count;
 
-                    for (int f_replica_shard = 0; f_replica_shard <= std::min(remaining_losable, std::min(global_scenario.failed_nodes_count, replicas_surviving_AZ_failures_count)); f_replica_shard++) {
+                    for (int f_replica_shard = 0; f_replica_shard <= std::min(remaining_losable_replicas, std::min(global_scenario.failed_nodes_count, replicas_surviving_AZ_failures_count)); f_replica_shard++) {
                         double p_f_replica_shard = boost::math::binomial_coefficient<double>(replicas_surviving_AZ_failures_count, f_replica_shard) *
                             boost::math::binomial_coefficient<double>(nodes_surviving_global_AZ_failures_count - replicas_surviving_AZ_failures_count, global_scenario.failed_nodes_count - f_replica_shard)
                             / boost::math::binomial_coefficient<double>(nodes_surviving_global_AZ_failures_count, global_scenario.failed_nodes_count);

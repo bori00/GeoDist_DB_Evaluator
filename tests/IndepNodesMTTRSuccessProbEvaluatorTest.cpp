@@ -16,14 +16,14 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, PerfectMTTRSuccessProb_NoLosableR
     IndepNodesEnvironment perfect_env{0.0, 0.5};
     IndepNodesRandomPlacementMTTRSuccessProbEvaluator perfect_evaluator{perfect_env};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
-    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 0, 1, false));
+    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 1, false), 0);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
 TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, PerfectMTTRSuccessProb_ZeroMTTR) {
     IndepNodesEnvironment perfect_env{1.0, 0.0};
     IndepNodesRandomPlacementMTTRSuccessProbEvaluator perfect_evaluator{perfect_env};
-    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 0, 1, false));
+    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 1, false), 0);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -46,14 +46,14 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, HelperFunctions_Probabilities) {
 
 TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, EdgeCase_ZeroNodes) {
     // Although likely not a valid production scenario, checking for stability.
-    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 0, 0, 0, 0, false));
+    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 0, 0, 0, false), 0);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
 TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, SharedDevices_SingleNode) {
     // 1 node, 1 shard, 1 max losable, 1 replica, shared devices
-    // Should survive if 0 or 1 node fails. With 1 node, it always survives if max_losable=1.
-    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 1, 1, true));
+    // Should survive if 0 or 1 node fails. With 1 node, it always survives if max_losable_replicas=1.
+    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 1, true), 1);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -61,7 +61,7 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, PerfectMTTRSuccessProb_LosableRep
     IndepNodesEnvironment perfect_env{0.0, 0.5};
     IndepNodesRandomPlacementMTTRSuccessProbEvaluator perfect_evaluator{perfect_env};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
-    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 2, 1, 3, true));
+    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 2, 3, true), 1);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -71,7 +71,7 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, NoLosableNodes) {
     double p_fail_node = 1 - std::exp(-failure_rate_years * mttr_years);
     double av_node = 1 - p_fail_node;
     double expected = std::pow(av_node, node_count);
-    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, node_count, 1, 0, 1, false));
+    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, node_count, 1, 1, false), 0);
     EXPECT_NEAR(av, expected, 1e-9);
 }
 
@@ -87,7 +87,7 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, LosableNodes_OneShard) {
     double q = 1 - p_fail;
     double expected_av_shard = std::pow(q, 3) + 3 * p_fail * std::pow(q, 2);
     
-    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 1, 1, 3, false));
+    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 1, 3, false), 1);
     EXPECT_NEAR(av, expected_av_shard, 1e-4);
 }
 
@@ -98,7 +98,7 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, Complex_IndepReplicas) {
     // av_shard = (1-p_fail)^3 + 3 * p_fail * (1-p_fail)^2 = q^2 * (3 - 2q) where q = 1-p_fail = exp(-0.01)
     // av_shard = 0.9997049444458925
     // av_system = av_shard^shard_count = 0.9997049444458925^2 = 0.9994099926993356
-    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 6, 2, 1, 3, false));
+    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 6, 2, 3, false), 1);
     EXPECT_NEAR(av, 0.9994099926993356, 1e-12);
 }
 
@@ -113,7 +113,7 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, Complex_SharedDevices) {
     // f=3: 0.0
     // av_system = dist[0]*1^2 + dist[1]*1^2 + dist[2]*(2/3)^2 + dist[3]*0^2
     // av_system = 0.9704455335 + 0.0292594109 + 0.0002940547 * 4/9 = 0.9998356470688
-    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 2, 1, 2, true));
+    double av = evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 2, 2, true), 1);
     EXPECT_NEAR(av, 0.9998356470688, 1e-10);
 }
 
@@ -140,7 +140,7 @@ TEST_F(IndepNodesMTTRSuccessProbEvaluatorTest, SharedDevices_HigherFailureRate) 
 
     double expected_av = case_a_av_shard + case_b_av_shard;
 
-    double av = evaluator_high.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 3, 1, 2, true));
+    double av = evaluator_high.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 3, 3, 2, true), 1);
 
     EXPECT_NEAR(av, expected_av, 1e-2);
 }

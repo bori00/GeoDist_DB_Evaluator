@@ -9,7 +9,7 @@ namespace reliability {
 
 class AbstractMTTRSuccessProbEvaluator {
 public:
-    virtual double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const = 0;
+    virtual double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const = 0;
 
     static constexpr double kProbabilityThreshold = 1e-18;
 

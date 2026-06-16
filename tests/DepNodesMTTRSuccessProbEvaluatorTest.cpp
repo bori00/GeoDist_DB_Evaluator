@@ -73,7 +73,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, ApplyGlobalFailureRisk_TotalFailure
 TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, GetMTTRSuccessProb_PerfectScenario) {
     DepNodesRandomPlacementMTTRSuccessProbEvaluator perfect_evaluator{DepNodesEnvironment{0, 0, 0, 0, 0, 0}};
     // 1 region, 1 AZ, 4 nodes, 1 shard, 0 losable, 1 replica
-    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
+    double av = perfect_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 1, false), 0);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -81,7 +81,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, GetMTTRSuccessProb_TotalRegionFailu
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DepNodesRandomPlacementMTTRSuccessProbEvaluator failing_evaluator{DepNodesEnvironment{0, 0, 0, 0, 1e10, 0.01}};
-    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
+    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 1, false), 0);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -90,7 +90,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, GetMTTRSuccessProb_TotalRegionFailu
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DepNodesRandomPlacementMTTRSuccessProbEvaluator failing_evaluator{DepNodesEnvironment{0, 0, 0, 0, 2, 100}};
-    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
+    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 1, false), 0);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -99,7 +99,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, GetMTTRSuccessProb_TotalAZFailure) 
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DepNodesRandomPlacementMTTRSuccessProbEvaluator failing_evaluator{DepNodesEnvironment{0, 0, 1e10, 0.1, 0, 0}};
-    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
+    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 1, false), 0);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -108,7 +108,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, GetMTTRSuccessProb_TotalAZFailure) 
     // Extreme case: global failure is 100%
     // If region failure rate is very high
     DepNodesRandomPlacementMTTRSuccessProbEvaluator failing_evaluator{DepNodesEnvironment{0, 0, 2, 100, 0, 0}};
-    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
+    double av = failing_evaluator.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 1, false), 0);
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
@@ -150,7 +150,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, Complex_MultiRegion_MultiAZ) {
     // f=3: 2 * 0.02163807 * 0.00021966 = 0.00000951
     // f=4: 0.00021966^2 = 0.00000005
 
-    // 4. p_given_shard_didnt_fail(f) for n=4, r=2, max_losable=1:
+    // 4. p_given_shard_didnt_fail(f) for n=4, r=2, max_losable_replicas=1:
     // f=0: 1.0
     // f=1: 1.0 (at least 1 replica always survives)
     // f=2: (C(2,1)*C(2,1) + C(2,2)*C(2,0)) / C(4,2) = (4+1)/6 = 5/6 = 0.83333333
@@ -161,7 +161,7 @@ TEST_F(DepNodesMTTRSuccessProbEvaluatorTest, Complex_MultiRegion_MultiAZ) {
 
     // av = 0.95676251*1 + 0.04233008*1 + 0.00089794*(5/6) + 0.00000951*0.5
     // av = 0.95676251 + 0.04233008 + 0.00074828 + 0.00000476 = 0.99984563
-    double av = complex_eval.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(2, 2, 4, 1, 1, 2, true));
+    double av = complex_eval.GetMTTRSuccessProb(data_placement::RandomPlacementStrategy(2, 2, 4, 1, 2, true), 1);
     EXPECT_NEAR(av, 0.99984563, 1e-7);
 }
 

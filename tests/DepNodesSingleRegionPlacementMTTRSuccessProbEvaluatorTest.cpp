@@ -31,13 +31,12 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, PerfectMTTRSuc
         1,   // AZ_per_region_count
         1,   // node_count
         10,  // shard_count
-        0,   // max_losable
         1,   // replicas_per_shard
         1,   // replicas_in_home_region
         shards_dist
     );
 
-    double av = perfect_evaluator.GetMTTRSuccessProb(strategy);
+    double av = perfect_evaluator.GetMTTRSuccessProb(strategy, 0);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -46,9 +45,9 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, TotalRegionFai
     DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator failing_evaluator{DepNodesEnvironment{0, 0, 0, 0, 1e10, 0.01}};
     
     std::vector<int> shards_dist = {1}; 
-    data_placement::RegionPlacementStrategy strategy(1, 1, 1, 1, 0, 1, 1, shards_dist);
+    data_placement::RegionPlacementStrategy strategy(1, 1, 1, 1, 1, 1, shards_dist);
 
-    double av = failing_evaluator.GetMTTRSuccessProb(strategy);
+    double av = failing_evaluator.GetMTTRSuccessProb(strategy, 0);
     EXPECT_NEAR(av, 0.0, 1e-9);
 }
 
@@ -57,9 +56,9 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, MultiRegion_No
 };
     
     std::vector<int> shards_dist = {5, 5}; // 2 regions
-    data_placement::RegionPlacementStrategy strategy(2, 1, 2, 10, 0, 1, 1, shards_dist);
+    data_placement::RegionPlacementStrategy strategy(2, 1, 2, 10, 1, 1, shards_dist);
 
-    double av = perfect_evaluator.GetMTTRSuccessProb(strategy);
+    double av = perfect_evaluator.GetMTTRSuccessProb(strategy, 0);
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
@@ -67,7 +66,7 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, Complex_Scenar
     // 2 regions, 3 AZs/region, 2 nodes/AZ => 6 nodes/region => 12 nodes total
     // 3 replicas total, 2 in home region, 1 outside.
     // 10 shards total, 5 homed in each region.
-    // max_losable = 1.
+    // max_losable_replicas = 1.
     
     std::vector<int> shards_dist = {5, 5};
     data_placement::RegionPlacementStrategy strategy(
@@ -75,7 +74,6 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, Complex_Scenar
         3,  // AZ_per_region_count
         12, // node_count (6 per region)
         10, // shard_count
-        1,  // max_losable
         3,  // replicas_per_shard
         2,  // replicas_in_home_region
         shards_dist
@@ -91,7 +89,7 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, Complex_Scenar
         0.01, 0.01  // Region
     }};
 
-    double av = complex_eval.GetMTTRSuccessProb(strategy);
+    double av = complex_eval.GetMTTRSuccessProb(strategy, 1);
     // We expect high mttr_success_prob, slightly less than 1.0
     EXPECT_GT(av, 0.998);
     EXPECT_LT(av, 1.0);
@@ -106,13 +104,12 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, ScenarioProbab
         3,  // AZ_per_region_count
         6,  // node_count
         10, // shard_count
-        1,  // max_losable
         3,  // replicas_per_shard
         2,  // replicas_in_home_region
         shards_dist
     );
 
-    auto scenarios = evaluator.GetFailureScenarios(strategy);
+    auto scenarios = evaluator.GetFailureScenarios(strategy, 0);
     
     double total_prob = 0.0;
     for (const auto& s : scenarios) {
@@ -127,9 +124,9 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, ScenarioProbab
     // 1 region, 3 AZs, 3 nodes (1 per AZ)
     // 2 replicas in home region (so 1 AZ has 0, 2 AZs have 1)
     std::vector<int> shards_dist = {1};
-    data_placement::RegionPlacementStrategy strategy(1, 3, 3, 1, 1, 2, 2, shards_dist);
+    data_placement::RegionPlacementStrategy strategy(1, 3, 3, 1, 2, 2, shards_dist);
 
-    auto scenarios = evaluator.GetFailureScenarios(strategy);
+    auto scenarios = evaluator.GetFailureScenarios(strategy, 0);
 
     // Verify region failure scenario probability
     bool found_region_fail = false;
@@ -151,9 +148,9 @@ TEST_F(DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest, ScenarioProbab
     // 1 region, 3 AZs, 3 nodes (1 per AZ)
     // 2 replicas in home region
     std::vector<int> shards_dist = {1};
-    data_placement::RegionPlacementStrategy strategy(1, 3, 3, 1, 1, 2, 2, shards_dist);
+    data_placement::RegionPlacementStrategy strategy(1, 3, 3, 1, 2, 2, shards_dist);
 
-    auto scenarios = evaluator.GetFailureScenarios(strategy);
+    auto scenarios = evaluator.GetFailureScenarios(strategy, 0);
 
     // Target scenario: 
     // - home_region_failure = false

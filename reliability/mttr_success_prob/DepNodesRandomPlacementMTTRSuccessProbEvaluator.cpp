@@ -48,7 +48,7 @@ namespace reliability {
         return p_region_fail_within_MTTR;
     }
 
-    double DepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const {
+    double DepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const {
         auto* random_strategy = dynamic_cast<const data_placement::RandomPlacementStrategy*>(&placement_strategy);
         if (!random_strategy) {
             throw std::invalid_argument("This evaluator only supports RandomPlacementStrategy");
@@ -80,12 +80,12 @@ namespace reliability {
 
         assert(prob_of_f_failures_global_dist.size() == random_strategy->kNodeCount + 1);
 
-        if (random_strategy->kMaxLosableNodesPerShardCount == 0) {
+        if (max_losable_replicas == 0) {
             return prob_of_f_failures_global_dist[0];
         } else {
             // TODO(bori00): what if can lose nodes, and replicas do not share devices??? Is still still ok?
 
-            return IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProbBasedOnFailureCountPerMTTRDistribution(random_strategy->kNodeCount, prob_of_f_failures_global_dist, random_strategy->kShardCount, random_strategy->kMaxLosableNodesPerShardCount, random_strategy->kReplicasPerShardCount);
+            return IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProbBasedOnFailureCountPerMTTRDistribution(random_strategy->kNodeCount, prob_of_f_failures_global_dist, random_strategy->kShardCount, max_losable_replicas, random_strategy->kReplicasPerShardCount);
         }
     }
 

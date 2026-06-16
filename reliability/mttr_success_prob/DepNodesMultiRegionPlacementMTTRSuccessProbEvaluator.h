@@ -43,9 +43,9 @@ public:
         kEnvironment(environment) {
     }
 
-    double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const override;
+    double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const override;
 
-    double GetShardMTTRSuccessProbGivenScenario(const data_placement::MultiRegionsPlacementStrategy& placement_strategy, GlobalFailureScenario global_scenario) const;
+    double GetShardMTTRSuccessProbGivenScenario(const data_placement::MultiRegionsPlacementStrategy& placement_strategy, GlobalFailureScenario global_scenario, int max_losable_replicas) const;
 
 private:
     const DepNodesEnvironment kEnvironment;

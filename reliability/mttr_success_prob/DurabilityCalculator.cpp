@@ -15,19 +15,18 @@ DurabilityCalculator::DurabilityCalculator(const AbstractEnvironment& environmen
       evaluator_(MTTRSuccessProbEvaluatorFactory::Create(placement_type, environment)) {}
 
 double DurabilityCalculator::Calculate(const data_placement::PlacementStrategy& strategy, const DataUsage& usage) const {
-    int max_losable = 0;
+    int max_losable_replicas = 0;
     int N = strategy.GetReplicasPerShardCount();
     
     if (usage.model == ReplicationModel::Sync) {
-        max_losable = N - 1;
+        max_losable_replicas = N - 1;
     } else if (usage.model == ReplicationModel::Quorum) {
-        max_losable = N - usage.R;
+        max_losable_replicas = N - usage.R;
     } else {
         throw std::invalid_argument("Unknown replication model.");
     }
 
-    auto cloned_strategy = strategy.CloneWithMaxLosable(max_losable);
-    double prob_mttr = evaluator_->GetMTTRSuccessProb(*cloned_strategy);
+    double prob_mttr = evaluator_->GetMTTRSuccessProb(strategy, max_losable_replicas);
     return std::pow(prob_mttr, 1.0 / kEnvironment.GetMTTRYears());
 }
 

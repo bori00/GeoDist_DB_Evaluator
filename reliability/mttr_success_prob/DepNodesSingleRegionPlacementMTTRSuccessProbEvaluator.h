@@ -47,9 +47,9 @@ public:
         marginal_independent_nodes_random_data_placement_mttr_success_prob_evaluator_(IndepNodesEnvironment(dependent_nodes_random_data_placement_mttr_success_prob_evaluator_.GetProbMarginalNodeFailureWithinMTTR(), environment.kMTTRYears)) {
     }
 
-    double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const override;
+    double GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const override;
 
-    std::vector<Scenario> GetFailureScenarios(const data_placement::RegionPlacementStrategy& home_region_strategy) const;
+    std::vector<Scenario> GetFailureScenarios(const data_placement::RegionPlacementStrategy& home_region_strategy, int max_losable_replicas) const;
 
 private:
     const DepNodesEnvironment kEnvironment;

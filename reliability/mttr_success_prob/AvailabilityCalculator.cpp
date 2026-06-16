@@ -14,19 +14,18 @@ AvailabilityCalculator::AvailabilityCalculator(const AbstractEnvironment& enviro
       evaluator_(MTTRSuccessProbEvaluatorFactory::Create(placement_type, environment)) {}
 
 double AvailabilityCalculator::Calculate(const data_placement::PlacementStrategy& strategy, const DataUsage& usage) const {
-    int max_losable = 0;
+    int max_losable_replicas = 0;
     if (usage.model == ReplicationModel::Sync) {
-        max_losable = 0;
+        max_losable_replicas = 0;
     } else if (usage.model == ReplicationModel::Quorum) {
         int K = std::max(usage.R, usage.W);
         int N = strategy.GetReplicasPerShardCount();
-        max_losable = N - K;
+        max_losable_replicas = N - K;
     } else {
         throw std::invalid_argument("Unknown replication model.");
     }
 
-    auto cloned_strategy = strategy.CloneWithMaxLosable(max_losable);
-    return evaluator_->GetMTTRSuccessProb(*cloned_strategy);
+    return evaluator_->GetMTTRSuccessProb(strategy, max_losable_replicas);
 }
 
 }

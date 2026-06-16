@@ -36,10 +36,10 @@ namespace reliability {
     }
 
     double IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProbWithLosableNodes(int node_count, int shard_count,
-        int max_losable_nodes_per_shard_count, int replicas_per_shard_count,  bool replicas_share_devices) const {
+        int max_losable_replicas, int replicas_per_shard_count,  bool replicas_share_devices) const {
 
         if (!replicas_share_devices) {
-            double av_shard = GetProbAtMostKNodeFailuresWithinMTTR(replicas_per_shard_count, max_losable_nodes_per_shard_count);
+            double av_shard = GetProbAtMostKNodeFailuresWithinMTTR(replicas_per_shard_count, max_losable_replicas);
             double av_system = pow(av_shard, shard_count);
             return av_system;
         } else {
@@ -49,11 +49,11 @@ namespace reliability {
                 failure_count_dist[f] = GetProbKNodeFailuresWithinMTTR(node_count, f);
             }
 
-            return GetMTTRSuccessProbBasedOnFailureCountPerMTTRDistribution(node_count, failure_count_dist, shard_count, max_losable_nodes_per_shard_count, replicas_per_shard_count);
+            return GetMTTRSuccessProbBasedOnFailureCountPerMTTRDistribution(node_count, failure_count_dist, shard_count, max_losable_replicas, replicas_per_shard_count);
         }
     }
 
-     double IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProbBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_nodes_per_shard_count, int replicas_per_shard_count) {
+     double IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProbBasedOnFailureCountPerMTTRDistribution(int node_count, const std::vector<double>& failure_count_dist, int shard_count, int max_losable_replicas, int replicas_per_shard_count) {
         double av_system = 0;
 
         for (int f = 0; f <= node_count; f++) {
@@ -61,11 +61,11 @@ namespace reliability {
 
 
             double p_given_shard_didnt_fail = 0;
-            // A given shard didn't fail if at least i = replicas_per_shard_count - max_losable_nodes_per_shard_count replicas of it survived.
+            // A given shard didn't fail if at least i = replicas_per_shard_count - max_losable_replicas replicas of it survived.
             // We can select the surviving i replicas in boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) ways.
             // We can select the other surviving nodes (which do not hold this shard) in boost::math::binomial_coefficient<double>(node_count - replicas_per_shard_count, node_count - f - i).
             // The total number of ways the f failing nodes can be selected is boost::math::binomial_coefficient<>(node_count, f).
-            for (int i = replicas_per_shard_count - max_losable_nodes_per_shard_count; i <= replicas_per_shard_count; i++) {
+            for (int i = replicas_per_shard_count - max_losable_replicas; i <= replicas_per_shard_count; i++) {
                 // i = surviving nodes from the given shard
                 int surviving_nodes = node_count - f;
                 int other_nodes = node_count - replicas_per_shard_count;
@@ -86,19 +86,19 @@ namespace reliability {
         return av_system;
     }
 
-    double IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy) const {
+    double IndepNodesRandomPlacementMTTRSuccessProbEvaluator::GetMTTRSuccessProb(const data_placement::PlacementStrategy& placement_strategy, int max_losable_replicas) const {
         auto* random_strategy = dynamic_cast<const data_placement::RandomPlacementStrategy*>(&placement_strategy);
         if (!random_strategy) {
             throw std::invalid_argument("This evaluator only supports RandomPlacementStrategy");
         }
 
-        if (random_strategy->kMaxLosableNodesPerShardCount == 0) {
+        if (max_losable_replicas == 0) {
             return GetMTTRSuccessProbWithNoLosableNodes(random_strategy->kNodeCount);
         }
         else {
             return GetMTTRSuccessProbWithLosableNodes(random_strategy->kNodeCount,
                 random_strategy->kShardCount,
-                random_strategy->kMaxLosableNodesPerShardCount, random_strategy->kReplicasPerShardCount, random_strategy->kShardsShareDevices);
+                max_losable_replicas, random_strategy->kReplicasPerShardCount, random_strategy->kShardsShareDevices);
         }
     }
 }
