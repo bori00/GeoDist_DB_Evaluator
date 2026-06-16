@@ -13,16 +13,16 @@ protected:
 };
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_NoLosableReplicas) {
-    IndependentNodesEnvironment env{0.0, 0.5};
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{env};
+    IndependentNodesEnvironment perfect_env{0.0, 0.5};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{perfect_env};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 0, 1, false));
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_ZeroMTTR) {
-    IndependentNodesEnvironment env{1.0, 0.0};
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{env};
+    IndependentNodesEnvironment perfect_env{1.0, 0.0};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{perfect_env};
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 0, 1, false));
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
@@ -58,8 +58,8 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_SingleNode) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableReplicas) {
-    IndependentNodesEnvironment env{0.0, 0.5};
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{env};
+    IndependentNodesEnvironment perfect_env{0.0, 0.5};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{perfect_env};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 3, 2, 1, 3, true));
     EXPECT_DOUBLE_EQ(av, 1.0);
@@ -118,8 +118,8 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, Complex_SharedDevices) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_HigherFailureRate) {
-    IndependentNodesEnvironment env_high{failure_rate_years * 10, mttr_years};
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator_high{env_high};
+    IndependentNodesEnvironment high_env{failure_rate_years * 10, mttr_years};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator_high{high_env};
 
     // 3 nodes, 3 shards, 1 max losable, 2 replicas, shared devices.
     // p_node_fail_within_MTTR = 1 - exp(-failure_rate * mttr) is a common approx,

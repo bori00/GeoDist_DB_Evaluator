@@ -21,6 +21,8 @@ add_library(reliability
         reliability/availability/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator.h
         reliability/availability/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.cpp
         reliability/availability/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.h
+        reliability/availability/AvailabilityEvaluatorFactory.cpp
+        reliability/availability/AvailabilityEvaluatorFactory.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)
@@ -54,7 +56,8 @@ add_executable(reliability_tests
         tests/IndependentNodesAvailabilityEvaluatorTest.cpp
         tests/DependentNodesAvailabilityEvaluatorTest.cpp
         tests/DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest.cpp
-        tests/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculatorTest.cpp)
+        tests/DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculatorTest.cpp
+        tests/AvailabilityEvaluatorFactoryTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
