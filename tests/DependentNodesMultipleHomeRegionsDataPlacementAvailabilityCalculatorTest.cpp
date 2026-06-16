@@ -121,4 +121,88 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_MultiReplicaMixedAZ)
     EXPECT_NEAR(evaluator.GetAvailability(strategy), 0.5, 1e-9);
 }
 
+TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_ComplexMultiRegion) {
+    // 3 regions, 1 AZ/region, 3 nodes total.
+    // 2 home regions per shard, 2 replicas total (1 per home region).
+    // 2 shards total, max losable = 0.
+    // p_region = 0.1.
+    double lambda_r = -std::log(0.9);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_r, 1.0);
+    data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 1, 3, 2, 0, 2, 2);
+
+    // Scenarios for fR (total regions = 3, p = 0.1):
+    // fR=0: p = 0.9^3 = 0.729. Shards survive. P(system survives | fR=0) = 1.0.
+    // fR=1: p = 3 * 0.9^2 * 0.1 = 0.243.
+    //   A shard has 2/3 chance of having the failed region as one of its 2 home regions.
+    //   If it does (2/3): shard fails.
+    //   If it doesn't (1/3): shard survives.
+    //   P(shard survives | fR=1) = 1/3.
+    //   P(system survives | fR=1) = (1/3)^2 = 1/9.
+    // fR=2: p = 3 * 0.9 * 0.1^2 = 0.027.
+    //   A shard survives only if both its home regions are the one surviving region. 
+    //   Impossible since replicas are distributed among home regions (1 each).
+    //   P(shard survives | fR=2) = 0.
+    // fR=3: p = 0.1^3 = 0.001. All fail.
+
+    // Total = 0.729 * 1.0 + 0.243 * (1/9) + 0 + 0 = 0.729 + 0.027 = 0.756.
+    
+    EXPECT_NEAR(evaluator.GetAvailability(strategy), 0.756, 1e-9);
+}
+
+TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_ComplexWithFaultTolerance) {
+    // 3 regions, 1 AZ/region, 3 nodes total.
+    // 2 home regions per shard, 3 replicas total.
+    // Placement: Home1 has 2 replicas, Home2 has 1 replica.
+    // 1 shard total, max losable = 1.
+    // p_region = 0.1.
+    double lambda_r = -std::log(0.9);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_r, 1.0);
+    data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 1, 3, 1, 1, 3, 2);
+
+    // Scenarios for fR (total regions = 3, p = 0.1):
+    // fR=0: p = 0.729. Shard survives.
+    // fR=1: p = 0.243.
+    //   Home regions are H1, H2. Other is O.
+    //   Possible home sets (C(3,2)=3): {H1,H2}, {H1,O}, {H2,O}.
+    //   If the failed region is:
+    //   - H1 (1/3 prob): 2 replicas fail. 2 > 1. Shard fails.
+    //   - H2 (1/3 prob): 1 replica fails. 1 <= 1. Shard survives.
+    //   - O  (1/3 prob): 0 replicas fail. 0 <= 1. Shard survives.
+    //   P(shard survives | fR=1) = 1/3 + 1/3 = 2/3.
+    // fR=2: p = 0.027.
+    //   - If H1 and H2 both fail: 3 failed. Fail.
+    //   - If H1 and O fail: 2 failed. Fail.
+    //   - If H2 and O fail: 1 failed. Survive!
+    //   Wait, let's re-calculate P(survive | fR=2):
+    //   Combinations of 2 failed regions (C(3,2)=3): {H1,H2}, {H1,O}, {H2,O}.
+    //   Only {H2,O} failing allows survival (1 replica failed).
+    //   P(shard survives | fR=2) = 1/3.
+    // fR=3: p = 0.001. All fail.
+
+    // Total = 0.729 * 1.0 + 0.243 * (2/3) + 0.027 * (1/3) = 0.729 + 0.162 + 0.009 = 0.900.
+    
+    EXPECT_NEAR(evaluator.GetAvailability(strategy), 0.9, 1e-9);
+}
+
+TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_ComplexWithFaultToleranceTwoShards) {
+    // Same as GetAvailability_ComplexWithFaultTolerance but with 2 shards.
+    // 3 regions, 1 AZ/region, 3 nodes total.
+    // 2 home regions per shard, 3 replicas total.
+    // 2 shards total, max losable = 1.
+    // p_region = 0.1.
+    double lambda_r = -std::log(0.9);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_r, 1.0);
+    data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 1, 3, 2, 1, 3, 2);
+
+    // Scenarios for fR (total regions = 3, p = 0.1):
+    // fR=0: p = 0.729. Both survive (1.0^2).
+    // fR=1: p = 0.243. P(shard survive) = 2/3. P(both survive) = (2/3)^2 = 4/9.
+    // fR=2: p = 0.027. P(shard survive) = 1/3. P(both survive) = (1/3)^2 = 1/9.
+    // fR=3: p = 0.001. Fail.
+
+    // Total = 0.729 * 1.0 + 0.243 * (4/9) + 0.027 * (1/9) = 0.729 + 0.108 + 0.003 = 0.840.
+    
+    EXPECT_NEAR(evaluator.GetAvailability(strategy), 0.84, 1e-9);
+}
+
 }
