@@ -14,16 +14,16 @@ protected:
     double region_failure_rate = 0.01;
     double mttr_region = 0.2;
 
-    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator evaluator{
+    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator evaluator{DependentNodesEnvironment{
         transient_failure_rate, mttr,
         az_failure_rate, mttr_az,
         region_failure_rate, mttr_region
-    };
+    }};
 };
 
 TEST_F(DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest, PerfectAvailability) {
     // 0 failure rates
-    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator perfect_evaluator{0, 0, 0, 0, 0, 0};
+    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator perfect_evaluator{DependentNodesEnvironment{0, 0, 0, 0, 0, 0}};
     
     std::vector<int> shards_dist = {10}; // 10 shards in region 0
     data_placement::HomeRegionPlacementStrategy strategy(
@@ -43,7 +43,7 @@ TEST_F(DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest, Per
 
 TEST_F(DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest, TotalRegionFailure) {
     // Very high region failure rate
-    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 1e10, 0.01};
+    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator failing_evaluator{DependentNodesEnvironment{0, 0, 0, 0, 1e10, 0.01}};
     
     std::vector<int> shards_dist = {1}; 
     data_placement::HomeRegionPlacementStrategy strategy(1, 1, 1, 1, 0, 1, 1, shards_dist);
@@ -53,7 +53,8 @@ TEST_F(DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest, Tot
 }
 
 TEST_F(DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest, MultiRegion_NoFailures) {
-    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator perfect_evaluator{0, 0, 0, 0, 0, 0};
+    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator perfect_evaluator{DependentNodesEnvironment{0, 0, 0, 0, 0, 0}
+};
     
     std::vector<int> shards_dist = {5, 5}; // 2 regions
     data_placement::HomeRegionPlacementStrategy strategy(2, 1, 2, 10, 0, 1, 1, shards_dist);
@@ -84,11 +85,11 @@ TEST_F(DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluatorTest, Com
     // az_fail = 0.1, mttr_az = 0.01 => p_az = 1 - exp(-0.001) = 0.000999500
     // reg_fail = 0.01, mttr_reg = 0.01 => p_reg = 1 - exp(-0.0001) = 0.000099995
 
-    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator complex_eval{
+    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator complex_eval{DependentNodesEnvironment{
         1.0, 0.01,  // transient
         0.1, 0.01,  // AZ
         0.01, 0.01  // Region
-    };
+    }};
 
     double av = complex_eval.GetAvailability(strategy);
     // We expect high availability, slightly less than 1.0

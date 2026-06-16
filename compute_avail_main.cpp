@@ -31,7 +31,8 @@ int main() {
     double MTTR_years = env_json["MTTR_years"].asDouble();
     double EC2_availability = env_json["EC2_availability"].asDouble();
 
-    std::unique_ptr<reliability::AbstractAvailabilityEvaluator> availability_evaluator = std::make_unique<reliability::IndependentNodesRandomDataPlacementAvailabilityEvaluator>(EBS_fail_event_rate_years, MTTR_years);
+    reliability::IndependentNodesEnvironment env(EBS_fail_event_rate_years, MTTR_years);
+    std::unique_ptr<reliability::AbstractAvailabilityEvaluator> availability_evaluator = std::make_unique<reliability::IndependentNodesRandomDataPlacementAvailabilityEvaluator>(env);
 
     std::cout << "Availability evaluator initialized." << std::endl;
     return 0;

@@ -8,18 +8,21 @@ class IndependentNodesAvailabilityEvaluatorTest : public ::testing::Test {
 protected:
     double failure_rate_years = 1.0; // 1 failure per node expected in a year
     double mttr_years = 0.01; // 1 year / 100 = ~ 3days
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{failure_rate_years, mttr_years};
+    IndependentNodesEnvironment env{failure_rate_years, mttr_years};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{env};
 };
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_NoLosableReplicas) {
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
+    IndependentNodesEnvironment env{0.0, 0.5};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{env};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 0, 1, false));
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_ZeroMTTR) {
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{1.0, 0.0};
+    IndependentNodesEnvironment env{1.0, 0.0};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{env};
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 1, 1, 0, 1, false));
     EXPECT_DOUBLE_EQ(av, 1.0);
 }
@@ -55,7 +58,8 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_SingleNode) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, PerfectAvailability_LosableReplicas) {
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0.0, 0.5};
+    IndependentNodesEnvironment env{0.0, 0.5};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{env};
     // 1 region, 1 AZ, 1 node, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 3, 2, 1, 3, true));
     EXPECT_DOUBLE_EQ(av, 1.0);
@@ -114,7 +118,8 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, Complex_SharedDevices) {
 }
 
 TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_HigherFailureRate) {
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{failure_rate_years * 10, mttr_years};
+    IndependentNodesEnvironment env_high{failure_rate_years * 10, mttr_years};
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator evaluator_high{env_high};
 
     // 3 nodes, 3 shards, 1 max losable, 2 replicas, shared devices.
     // p_node_fail_within_MTTR = 1 - exp(-failure_rate * mttr) is a common approx,
@@ -135,7 +140,7 @@ TEST_F(IndependentNodesAvailabilityEvaluatorTest, SharedDevices_HigherFailureRat
 
     double expected_av = case_a_av_shard + case_b_av_shard;
 
-    double av = evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 3, 3, 1, 2, true));
+    double av = evaluator_high.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 3, 3, 1, 2, true));
 
     EXPECT_NEAR(av, expected_av, 1e-2);
 }

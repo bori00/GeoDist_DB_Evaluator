@@ -28,10 +28,10 @@ namespace reliability {
          * (where MTTR refers to a node recovery) if it failed at most MTTR_AZ - MTTR time ago compared to the start of
          * the MTTR window, i.e. MTTR_AZ time ago compared to the end of the MTTR window
          */
-        if (kAZFailureRateYears == 0.0 || kMTTRAZYears == 0.0) {
+        if (kEnvironment.kAZFailureRateYears == 0.0 || kEnvironment.kMTTRAZYears == 0.0) {
             return 0.0;
         }
-        double failure_rate_per_MTTR = kAZFailureRateYears * kMTTRAZYears; // The expected number of failures per AZ MTTR.
+        double failure_rate_per_MTTR = kEnvironment.kAZFailureRateYears * kEnvironment.kMTTRAZYears; // The expected number of failures per AZ MTTR.
         boost::math::poisson poisson_per_AZ_MTTR(failure_rate_per_MTTR);
         double p_AZ_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_AZ_MTTR, 0);
         return p_AZ_fail_within_MTTR;
@@ -39,10 +39,10 @@ namespace reliability {
 
     // TODO(bori00): unify these functions, for node, AZ and region
     double DependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbRegionFailureWithinMTTR() const {
-        if (kRegionFailureRateYears == 0.0 || kMTTRRegionYears == 0.0) {
+        if (kEnvironment.kRegionFailureRateYears == 0.0 || kEnvironment.kMTTRRegionYears == 0.0) {
             return 0.0;
         }
-        double failure_rate_per_MTTR = kRegionFailureRateYears * kMTTRRegionYears; // The expected number of failures per AZ MTTR.
+        double failure_rate_per_MTTR = kEnvironment.kRegionFailureRateYears * kEnvironment.kMTTRRegionYears; // The expected number of failures per AZ MTTR.
         boost::math::poisson poisson_per_region_MTTR(failure_rate_per_MTTR);
         double p_region_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_region_MTTR, 0);
         return p_region_fail_within_MTTR;

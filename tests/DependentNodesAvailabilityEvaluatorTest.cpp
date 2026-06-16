@@ -14,10 +14,12 @@ protected:
     double region_failure_rate = 0.01;
     double mttr_region = 0.2;
 
-    DependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{
-        transient_failure_rate, mttr,
+    DependentNodesEnvironment environment_{transient_failure_rate, mttr,
         az_failure_rate, mttr_az,
-        region_failure_rate, mttr_region
+        region_failure_rate, mttr_region};
+
+    DependentNodesRandomDataPlacementAvailabilityEvaluator evaluator{
+        environment_
     };
 };
 
@@ -69,7 +71,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, ApplyGlobalFailureRisk_TotalFail
 }
 
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_PerfectScenario) {
-    DependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{0, 0, 0, 0, 0, 0};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator perfect_evaluator{DependentNodesEnvironment{0, 0, 0, 0, 0, 0}};
     // 1 region, 1 AZ, 4 nodes, 1 shard, 0 losable, 1 replica
     double av = perfect_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     EXPECT_DOUBLE_EQ(av, 1.0);
@@ -78,7 +80,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_PerfectScenario)
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailure) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 1e10, 0.01};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{DependentNodesEnvironment{0, 0, 0, 0, 1e10, 0.01}};
     double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -87,7 +89,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailu
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailure_2) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 0, 0, 2, 100};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{DependentNodesEnvironment{0, 0, 0, 0, 2, 100}};
     double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -96,7 +98,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalRegionFailu
 TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 1e10, 0.1, 0, 0};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{DependentNodesEnvironment{0, 0, 1e10, 0.1, 0, 0}};
     double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -105,7 +107,7 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure) 
     TEST_F(DependentNodesAvailabilityEvaluatorTest, GetAvailability_TotalAZFailure_2) {
     // Extreme case: global failure is 100%
     // If region failure rate is very high
-    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{0, 0, 2, 100, 0, 0};
+    DependentNodesRandomDataPlacementAvailabilityEvaluator failing_evaluator{DependentNodesEnvironment{0, 0, 2, 100, 0, 0}};
     double av = failing_evaluator.GetAvailability(data_placement::RandomPlacementStrategy(1, 1, 4, 1, 0, 1, false));
     // Should be 0.0 (or very close to it)
     EXPECT_NEAR(av, 0.0, 1e-9);
@@ -118,11 +120,11 @@ TEST_F(DependentNodesAvailabilityEvaluatorTest, Complex_MultiRegion_MultiAZ) {
     // az_fail = 0.1, mttr_az = 0.01 => p_az = 1 - exp(-0.001) = 0.000999500
     // reg_fail = 0.01, mttr_reg = 0.01 => p_reg = 1 - exp(-0.0001) = 0.000099995
 
-    DependentNodesRandomDataPlacementAvailabilityEvaluator complex_eval{
+    DependentNodesRandomDataPlacementAvailabilityEvaluator complex_eval{DependentNodesEnvironment{
         1.0, 0.01,  // transient
         0.1, 0.01,  // AZ
         0.01, 0.01  // Region
-    };
+    }};
 
     // 1. Per AZ (1 node):
     // dist_az_orig = {0.990049834, 0.009950166}

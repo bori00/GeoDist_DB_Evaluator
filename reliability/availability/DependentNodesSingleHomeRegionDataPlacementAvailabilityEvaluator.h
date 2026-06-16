@@ -6,6 +6,7 @@
 #include "AbstractAvailabilityEvaluator.h"
 
 #include "DependentNodesRandomDataPlacementAvailabilityEvaluator.h"
+#include "Environment.h"
 
 namespace reliability {
 
@@ -39,13 +40,11 @@ struct Scenario {
  */
 class DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
 public:
-    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator(double transient_failure_rate_years, double MTTR_years, double AZ_failure_rate_years, double MTTR_AZ_years, double region_failure_rate_years, double MTTR_region_years) :
-        kTransientFailureRateYears(transient_failure_rate_years), kMTTRYears(MTTR_years),
-        kAZFailureRateYears(AZ_failure_rate_years), kMTTRAZYears(MTTR_AZ_years),
-        kRegionFailureRateYears(region_failure_rate_years), kMTTRRegionYears(MTTR_region_years),
-        dependent_nodes_random_data_placement_availability_evaluator_(transient_failure_rate_years, MTTR_years, AZ_failure_rate_years, MTTR_AZ_years, region_failure_rate_years, MTTR_region_years),
-        transient_independent_nodes_random_data_placement_availability_evaluator_(transient_failure_rate_years, MTTR_years),
-        marginal_independent_nodes_random_data_placement_availability_evaluator_(dependent_nodes_random_data_placement_availability_evaluator_.GetProbMarginalNodeFailureWithinMTTR(), MTTR_years) {
+    DependentNodesSingleHomeRegionDataPlacementAvailabilityEvaluator(const DependentNodesEnvironment& environment) :
+        kEnvironment(environment),
+        dependent_nodes_random_data_placement_availability_evaluator_(environment),
+        transient_independent_nodes_random_data_placement_availability_evaluator_(IndependentNodesEnvironment(environment.kTransientFailureRateYears, environment.kMTTRYears)),
+        marginal_independent_nodes_random_data_placement_availability_evaluator_(IndependentNodesEnvironment(dependent_nodes_random_data_placement_availability_evaluator_.GetProbMarginalNodeFailureWithinMTTR(), environment.kMTTRYears)) {
     }
 
     double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const override;
@@ -53,12 +52,7 @@ public:
     std::vector<Scenario> GetFailureScenarios(const data_placement::HomeRegionPlacementStrategy& home_region_strategy) const;
 
 private:
-    const double kTransientFailureRateYears; // The node-level failure rate (per node), with a unit time of 1 year <=> The expected number of transient node failures per year (per node).
-    const double kMTTRYears; // The mean time to recovery after a node failure, assuming active recovery, with a unit time of 1 year.
-    const double kAZFailureRateYears;
-    const double kMTTRAZYears;
-    const double kRegionFailureRateYears;
-    const double kMTTRRegionYears;
+    const DependentNodesEnvironment kEnvironment;
     DependentNodesRandomDataPlacementAvailabilityEvaluator dependent_nodes_random_data_placement_availability_evaluator_;
     IndependentNodesRandomDataPlacementAvailabilityEvaluator marginal_independent_nodes_random_data_placement_availability_evaluator_;
     IndependentNodesRandomDataPlacementAvailabilityEvaluator transient_independent_nodes_random_data_placement_availability_evaluator_;
@@ -66,5 +60,3 @@ private:
 };
 
 }
-
-

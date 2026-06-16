@@ -5,7 +5,8 @@
 namespace reliability {
 
 TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_Basic) {
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, 0, 0);
+    DependentNodesEnvironment env(0, 0, 0, 0, 0, 0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     
     // 3 regions, 3 AZs/region, 100 nodes per AZ (900 total)
     // 3 home regions, 10 replicas total.
@@ -23,7 +24,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_Ba
 }
 
 TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_HighLosable) {
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, 0, 0);
+    DependentNodesEnvironment env(0, 0, 0, 0, 0, 0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     // R=10, max_losable=4, need 6.
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 3, 900, 100, 4, 10, 3);
     
@@ -38,7 +40,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_Hi
 }
 
 TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_ExtraAZ) {
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, 0, 0);
+    DependentNodesEnvironment env(0, 0, 0, 0, 0, 0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     // R=2, max_losable=0, need 2. H=1, A=2.
     // One AZ has 1, another has 1.
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(1, 2, 200, 100, 0, 2, 1);
@@ -54,7 +57,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_Ex
 }
 
 TEST(DependentNodesMultipleHomeRegionsTest, GetShardAvailabilityGivenScenario_ExtraAZ_2) {
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, 0, 0);
+    DependentNodesEnvironment env(0, 0, 0, 0, 0, 0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     // R=3, max_losable=1, need 2. H=1, A=2.
     // AZ1 has 2, AZ2 has 1.
     // If AZ1 fails: 2 failed. (2 > 1, fail)
@@ -77,7 +81,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_Simple) {
     // 1 home region, 1 replica total, max losable = 0, shard count = 1.
     // Set lambda such that p_region = 0.1 exactly.
     double lambda_mttr = -std::log(0.9);
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_mttr, 1.0);
+    DependentNodesEnvironment env(0, 0, 0, 0, lambda_mttr, 1.0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(2, 1, 2, 1, 0, 1, 1);
     
     // Scenarios:
@@ -89,14 +94,16 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_Simple) {
 }
 
 TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_PerfectAvailability) {
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, 0, 0);
+    DependentNodesEnvironment env(0, 0, 0, 0, 0, 0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 3, 900, 100, 1, 10, 3);
     EXPECT_DOUBLE_EQ(evaluator.GetAvailability(strategy), 1.0);
 }
 
 TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_TotalFailure) {
     // Set lambda such that p_region approx 1.0.
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, 100, 1.0);
+    DependentNodesEnvironment env(0, 0, 0, 0, 100, 1.0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 3, 900, 100, 1, 10, 3);
     EXPECT_NEAR(evaluator.GetAvailability(strategy), 0.0, 1e-9);
 }
@@ -107,7 +114,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_MultiReplicaMixedAZ)
     // AZ1 has 2 replicas, AZ2 has 1 replica.
     // p_az = 0.5 (lambda = -log(0.5)).
     double lambda_az = -std::log(0.5);
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, lambda_az, 1.0, 0, 0);
+    DependentNodesEnvironment env(0, 0, lambda_az, 1.0, 0, 0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(1, 2, 4, 1, 1, 3, 1);
 
     // Scenarios:
@@ -127,7 +135,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_ComplexMultiRegion) 
     // 2 shards total, max losable = 0.
     // p_region = 0.1.
     double lambda_r = -std::log(0.9);
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_r, 1.0);
+    DependentNodesEnvironment env(0, 0, 0, 0, lambda_r, 1.0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 1, 3, 2, 0, 2, 2);
 
     // Scenarios for fR (total regions = 3, p = 0.1):
@@ -156,7 +165,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_ComplexWithFaultTole
     // 1 shard total, max losable = 1.
     // p_region = 0.1.
     double lambda_r = -std::log(0.9);
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_r, 1.0);
+    DependentNodesEnvironment env(0, 0, 0, 0, lambda_r, 1.0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 1, 3, 1, 1, 3, 2);
 
     // Scenarios for fR (total regions = 3, p = 0.1):
@@ -191,7 +201,8 @@ TEST(DependentNodesMultipleHomeRegionsTest, GetAvailability_ComplexWithFaultTole
     // 2 shards total, max losable = 1.
     // p_region = 0.1.
     double lambda_r = -std::log(0.9);
-    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(0, 0, 0, 0, lambda_r, 1.0);
+    DependentNodesEnvironment env(0, 0, 0, 0, lambda_r, 1.0);
+    DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator evaluator(env);
     data_placement::MultipleHomeRegionsPlacementStrategy strategy(3, 1, 3, 2, 1, 3, 2);
 
     // Scenarios for fR (total regions = 3, p = 0.1):

@@ -10,10 +10,10 @@
 
 namespace reliability {
     double IndependentNodesRandomDataPlacementAvailabilityEvaluator::GetProbNodeFailureWithinMTTR() const {
-        if (kFailureRateYears == 0.0 || kMTTRYears == 0.0) {
+        if (kEnvironment.kTransientFailureRateYears == 0.0 || kEnvironment.kMTTRYears == 0.0) {
             return 0.0;
         }
-        double failure_rate_per_MTTR = kFailureRateYears * kMTTRYears; // The expected number of failrues per MTTR.
+        double failure_rate_per_MTTR = kEnvironment.kTransientFailureRateYears * kEnvironment.kMTTRYears; // The expected number of failrues per MTTR.
         boost::math::poisson poisson_per_node_MTTR(failure_rate_per_MTTR);
         double p_node_fail_within_MTTR = 1 - boost::math::pdf(poisson_per_node_MTTR, 0);
         return p_node_fail_within_MTTR;

@@ -14,10 +14,7 @@ namespace reliability {
             throw std::invalid_argument("This evaluator only supports MultipleHomeRegionsPlacementStrategy");
         }
 
-        DependentNodesRandomDataPlacementAvailabilityEvaluator helper_evaluator(
-            kTransientFailureRateYears, kMTTRYears,
-            kAZFailureRateYears, kMTTRAZYears,
-            kRegionFailureRateYears, kMTTRRegionYears);
+        DependentNodesRandomDataPlacementAvailabilityEvaluator helper_evaluator(kEnvironment);
 
         double p_node = helper_evaluator.GetProbTransientNodeFailureWithinMTTR();
         double p_az = helper_evaluator.GetProbAZFailureWithinMTTR();

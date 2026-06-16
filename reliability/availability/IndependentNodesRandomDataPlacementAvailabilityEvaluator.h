@@ -8,12 +8,14 @@
 
 #include "AbstractAvailabilityEvaluator.h"
 
+#include "Environment.h"
+
 namespace reliability {
 
 class IndependentNodesRandomDataPlacementAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
 public:
-    IndependentNodesRandomDataPlacementAvailabilityEvaluator(double failure_rate_years, double MTTR_years) :
-        kFailureRateYears(failure_rate_years), kMTTRYears(MTTR_years) {}
+    IndependentNodesRandomDataPlacementAvailabilityEvaluator(const IndependentNodesEnvironment& environment) :
+        kEnvironment(environment) {}
 
     double GetProbNodeFailureWithinMTTR() const;
 
@@ -31,8 +33,7 @@ private:
     double GetAvailabilityWithLosableNodes(int node_count, int shard_count,
         int max_losable_nodes_per_shard_count, int replicas_per_shard_count, bool replicas_share_devices) const;
 
-    const double kFailureRateYears; // The failure rate *per node*, with a unit time of 1 year <=> The expected number of failures per year.
-    const double kMTTRYears; // The mean time to recovery after a node failure, assuming active recovery, with a unit time of 1 year.
+    const IndependentNodesEnvironment kEnvironment;
 };
 
 }

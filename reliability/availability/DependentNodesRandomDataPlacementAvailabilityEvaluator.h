@@ -9,15 +9,15 @@
 #include "AbstractAvailabilityEvaluator.h"
 #include "IndependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 
+#include "Environment.h"
+
 namespace reliability {
 
 class DependentNodesRandomDataPlacementAvailabilityEvaluator : public AbstractAvailabilityEvaluator {
 public:
-    DependentNodesRandomDataPlacementAvailabilityEvaluator(double transient_failure_rate_years, double MTTR_years, double AZ_failure_rate_years, double MTTR_AZ_years, double region_failure_rate_years, double MTTR_region_years) :
-        kTransientFailureRateYears(transient_failure_rate_years), kMTTRYears(MTTR_years),
-        kAZFailureRateYears(AZ_failure_rate_years), kMTTRAZYears(MTTR_AZ_years),
-        kRegionFailureRateYears(region_failure_rate_years), kMTTRRegionYears(MTTR_region_years),
-        independent_nodes_availability_evaluator_(transient_failure_rate_years, MTTR_years){
+    DependentNodesRandomDataPlacementAvailabilityEvaluator(const DependentNodesEnvironment& environment) :
+        kEnvironment(environment),
+        independent_nodes_availability_evaluator_(IndependentNodesEnvironment(environment.kTransientFailureRateYears, environment.kMTTRYears)){
     }
 
     double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const override;
@@ -36,12 +36,7 @@ public:
     static void ApplyGlobalFailureRisk(std::vector<double>& failure_count_distribution, double prob_global_failure);
 
 private:
-    const double kTransientFailureRateYears; // The node-level failure rate (per node), with a unit time of 1 year <=> The expected number of transient node failures per year (per node).
-    const double kMTTRYears; // The mean time to recovery after a node failure, assuming active recovery, with a unit time of 1 year.
-    const double kAZFailureRateYears;
-    const double kMTTRAZYears;
-    const double kRegionFailureRateYears;
-    const double kMTTRRegionYears;
+    const DependentNodesEnvironment kEnvironment;
 
     IndependentNodesRandomDataPlacementAvailabilityEvaluator independent_nodes_availability_evaluator_;
 };
