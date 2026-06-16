@@ -11,6 +11,8 @@ class AbstractAvailabilityEvaluator {
 public:
     virtual double GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const = 0;
 
+    static constexpr double kProbabilityThreshold = 1e-18;
+
 protected:
     AbstractAvailabilityEvaluator() {};
 };

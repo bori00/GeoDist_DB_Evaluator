@@ -3,12 +3,68 @@
 //
 
 #include "DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator.h"
+#include "DependentNodesRandomDataPlacementAvailabilityEvaluator.h"
 #include <boost/math/distributions/binomial.hpp>
 
 namespace reliability {
 
     double DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator::GetAvailability(const data_placement::DataPlacementStrategy& placement_strategy) const {
-        throw std::runtime_error("GetAvailability not implemented for MultipleHomeRegions yet.");
+        auto* strategy = dynamic_cast<const data_placement::MultipleHomeRegionsPlacementStrategy*>(&placement_strategy);
+        if (strategy == nullptr) {
+            throw std::invalid_argument("This evaluator only supports MultipleHomeRegionsPlacementStrategy");
+        }
+
+        DependentNodesRandomDataPlacementAvailabilityEvaluator helper_evaluator(
+            kTransientFailureRateYears, kMTTRYears,
+            kAZFailureRateYears, kMTTRAZYears,
+            kRegionFailureRateYears, kMTTRRegionYears);
+
+        double p_node = helper_evaluator.GetProbTransientNodeFailureWithinMTTR();
+        double p_az = helper_evaluator.GetProbAZFailureWithinMTTR();
+        double p_region = helper_evaluator.GetProbRegionFailureWithinMTTR();
+
+        double total_availability = 0.0;
+
+        boost::math::binomial dist_R(strategy->kRegionCount, p_region);
+        for (int fR = 0; fR <= strategy->kRegionCount; ++fR) {
+            double prob_fR = boost::math::pdf(dist_R, fR);
+            if (prob_fR < AbstractAvailabilityEvaluator::kProbabilityThreshold) continue;
+
+            int surviving_regions = strategy->kRegionCount - fR;
+            int total_surviving_AZs = surviving_regions * strategy->kAZPerRegionCount;
+
+            boost::math::binomial dist_AZ(total_surviving_AZs, p_az);
+            for (int fAZ = 0; fAZ <= total_surviving_AZs; ++fAZ) {
+                double prob_fAZ = boost::math::pdf(dist_AZ, fAZ);
+                if (prob_fAZ < AbstractAvailabilityEvaluator::kProbabilityThreshold) continue;
+
+                int nodes_per_AZ = strategy->kNodeCount / (strategy->kRegionCount * strategy->kAZPerRegionCount);
+                int surviving_AZs = total_surviving_AZs - fAZ;
+                int total_surviving_nodes = surviving_AZs * nodes_per_AZ;
+
+                boost::math::binomial dist_N(total_surviving_nodes, p_node);
+                for (int fN = 0; fN <= total_surviving_nodes; ++fN) {
+                    double prob_fN = boost::math::pdf(dist_N, fN);
+                    if (prob_fN < AbstractAvailabilityEvaluator::kProbabilityThreshold) continue;
+
+                    GlobalFailureScenario scenario;
+                    scenario.failed_regions_count = fR;
+                    scenario.failed_AZs_count = fAZ;
+                    scenario.failed_nodes_count = fN;
+
+                    double p_shard_av = GetShardAvailabilityGivenScenario(*strategy, scenario);
+                    if (p_shard_av > 0) {
+                        total_availability += prob_fR * prob_fAZ * prob_fN * std::pow(p_shard_av, strategy->kShardCount);
+                    }
+
+                    if (p_node == 0.0) break;
+                }
+                if (p_az == 0.0) break;
+            }
+            if (p_region == 0.0) break;
+        }
+
+        return total_availability;
     }
 
     double DependentNodesMultipleHomeRegionsDataPlacementAvailabilityCalculator::GetShardAvailabilityGivenScenario(
