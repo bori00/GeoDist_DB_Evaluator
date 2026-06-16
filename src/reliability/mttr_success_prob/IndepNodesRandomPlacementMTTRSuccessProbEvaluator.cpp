@@ -62,8 +62,8 @@ namespace reliability {
 
             double p_given_shard_didnt_fail = 0;
             // A given shard didn't fail if at least i = replicas_per_shard_count - max_losable_replicas replicas of it survived.
-            // We can select the surviving i replicas in boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) ways.
-            // We can select the other surviving nodes (which do not hold this shard) in boost::math::binomial_coefficient<double>(node_count - replicas_per_shard_count, node_count - f - i).
+            // We can select the surviving i replicas in AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(replicas_per_shard_count, i) ways.
+            // We can select the other surviving nodes (which do not hold this shard) in AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(node_count - replicas_per_shard_count, node_count - f - i).
             // The total number of ways the f failing nodes can be selected is boost::math::binomial_coefficient<>(node_count, f).
             for (int i = replicas_per_shard_count - max_losable_replicas; i <= replicas_per_shard_count; i++) {
                 // i = surviving nodes from the given shard
@@ -72,11 +72,11 @@ namespace reliability {
                 int other_surviving_needed = surviving_nodes - i;
 
                 if (other_surviving_needed >= 0 && other_surviving_needed <= other_nodes) {
-                    p_given_shard_didnt_fail += boost::math::binomial_coefficient<double>(replicas_per_shard_count, i) *
-                        boost::math::binomial_coefficient<double>(other_nodes, other_surviving_needed);
+                    p_given_shard_didnt_fail += AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(replicas_per_shard_count, i) *
+                        AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(other_nodes, other_surviving_needed);
                 }
             }
-            p_given_shard_didnt_fail /= boost::math::binomial_coefficient<double>(node_count, f);
+            p_given_shard_didnt_fail /= AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(node_count, f);
 
             double p_no_shard_failed = pow(p_given_shard_didnt_fail, shard_count);
 

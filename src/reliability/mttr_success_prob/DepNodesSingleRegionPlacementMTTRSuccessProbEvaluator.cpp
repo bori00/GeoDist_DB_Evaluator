@@ -42,15 +42,15 @@ namespace reliability {
        for (int AZ_failure_count = 0; AZ_failure_count <= home_region_strategy.kAZPerRegionCount; AZ_failure_count++) {
 
           double p_AZ_failure_count = boost::math::pdf(AZ_failure_count_binomial, AZ_failure_count);
-          double configs_count = boost::math::binomial_coefficient<double>(home_region_strategy.kAZPerRegionCount, AZ_failure_count);
+          double configs_count = AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(home_region_strategy.kAZPerRegionCount, AZ_failure_count);
 
           // Step 2.2 consider all cases in terms of whether AZs with a base number or an extra number of replicas dies.
           int min_extra_AZ_failure = std::max(0, AZ_failure_count - (home_region_strategy.kAZPerRegionCount - num_AZs_with_extra_replica));
           int max_extra_AZ_failure = std::min(AZ_failure_count, num_AZs_with_extra_replica);
           for (int extra_AZ_failure_count = min_extra_AZ_failure; extra_AZ_failure_count <= max_extra_AZ_failure; extra_AZ_failure_count++) {
-              double p_extra_AZ_failure_count = boost::math::binomial_coefficient<double>(
+              double p_extra_AZ_failure_count = AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(
                   home_region_strategy.kAZPerRegionCount - num_AZs_with_extra_replica,
-                  AZ_failure_count - extra_AZ_failure_count) * boost::math::binomial_coefficient<double>(num_AZs_with_extra_replica, extra_AZ_failure_count)
+                  AZ_failure_count - extra_AZ_failure_count) * AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(num_AZs_with_extra_replica, extra_AZ_failure_count)
                   / configs_count;
 
               int nodes_surviving_AZ_failures_count = (home_region_strategy.kAZPerRegionCount - AZ_failure_count) * nodes_per_AZ_count;
@@ -68,11 +68,11 @@ namespace reliability {
 
                   // Step 2.3.1: compute the probability that a given shard didn't fail in this scenario.
                   double p_given_shard_didnt_fail = 0.0;
-                  double num_configs_f_node = boost::math::binomial_coefficient<double>(nodes_surviving_AZ_failures_count, f_node);
+                  double num_configs_f_node = AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(nodes_surviving_AZ_failures_count, f_node);
                   for (int f_replica = std::max(0, f_node - (nodes_surviving_AZ_failures_count - replicas_surviving_AZ_failures_count));
                            f_replica <= std::min(f_node, replicas_surviving_AZ_failures_count); f_replica++) {
-                      double p_f_replica = boost::math::binomial_coefficient<double>(replicas_surviving_AZ_failures_count, f_replica) *
-                          boost::math::binomial_coefficient<double>(nodes_surviving_AZ_failures_count - replicas_surviving_AZ_failures_count, f_node - f_replica)
+                      double p_f_replica = AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(replicas_surviving_AZ_failures_count, f_replica) *
+                          AbstractMTTRSuccessProbEvaluator::SafeBinomialCoefficient(nodes_surviving_AZ_failures_count - replicas_surviving_AZ_failures_count, f_node - f_replica)
                               / num_configs_f_node;
 
                       int remaining_losable_replicas = max_losable_replicas - replicas_failed_in_AZ_failures_count - f_replica;
