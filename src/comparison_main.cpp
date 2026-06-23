@@ -9,6 +9,8 @@
 #include <iomanip>
 #include <chrono>
 #include <format>
+#include <limits>
+#include <sstream>
 
 #include "Environment.h"
 #include "PlacementStrategy.h"
@@ -42,9 +44,103 @@ struct TimeResult {
     double total_time_ms;
 };
 
+// Validates if a placement strategy is physically and mathematically possible 
+// given the constraints of the cluster topology.
+bool is_strategy_valid(const PlacementStrategy& strategy) {
+    // 1. Random Placement Strategy Validation
+    if (auto* s = dynamic_cast<const RandomPlacementStrategy*>(&strategy)) {
+        // The number of replicas per shard cannot exceed the total number of nodes in the cluster,
+        // since we assume at most one replica of a shard per node.
+        return s->kReplicasPerShardCount <= s->kNodeCount;
+    }
+    
+    // 2. Single Region Placement Strategy Validation
+    if (auto* s = dynamic_cast<const RegionPlacementStrategy*>(&strategy)) {
+        // Total replicas per shard cannot exceed total nodes in the cluster.
+        if (s->kReplicasPerShardCount > s->kNodeCount) {
+            return false;
+        }
+        
+        // Ensure nodes can be distributed evenly across AZs.
+        int total_AZs = s->kRegionCount * s->kAZPerRegionCount;
+        if (s->kNodeCount % total_AZs != 0) {
+            return false;
+        }
+        
+        // The maximum number of replicas in any single AZ within the home region (base + possible extra
+        // due to uneven distribution) cannot exceed the total number of nodes available in that AZ.
+        int nodes_per_AZ = s->kNodeCount / total_AZs;
+        int base_replicas_per_AZ = s->kReplicasInRegionCount / s->kAZPerRegionCount;
+        int extra_replicas_AZ = (s->kReplicasInRegionCount % s->kAZPerRegionCount > 0) ? 1 : 0;
+        if (base_replicas_per_AZ + extra_replicas_AZ > nodes_per_AZ) {
+            return false;
+        }
+        return true;
+    }
+    
+    // 3. Multi-Region Placement Strategy Validation
+    if (auto* s = dynamic_cast<const MultiRegionsPlacementStrategy*>(&strategy)) {
+        // Total replicas per shard cannot exceed total nodes in the cluster.
+        if (s->kReplicasPerShardCount > s->kNodeCount) {
+            return false;
+        }
+        
+        // Ensure nodes can be distributed evenly across AZs.
+        int total_AZs = s->kRegionCount * s->kAZPerRegionCount;
+        if (s->kNodeCount % total_AZs != 0) {
+            return false;
+        }
+        
+        // The maximum number of replicas in any single AZ across the home regions (base + possible extra
+        // due to uneven distribution) cannot exceed the total number of nodes available in that AZ.
+        int nodes_per_AZ = s->kNodeCount / total_AZs;
+        int total_home_AZs = s->kRegionsCount * s->kAZPerRegionCount;
+        int base_replicas_per_AZ = s->kReplicasPerShardCount / total_home_AZs;
+        int extra_replicas_AZ = (s->kReplicasPerShardCount % total_home_AZs > 0) ? 1 : 0;
+        if (base_replicas_per_AZ + extra_replicas_AZ > nodes_per_AZ) {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+std::string format_double(double val, int precision) {
+    if (std::isnan(val)) {
+        return "NaN";
+    }
+    std::ostringstream ss;
+    ss << std::fixed << std::setprecision(precision) << val;
+    return ss.str();
+}
+
 void run_evaluation(std::vector<Result>& results, std::vector<TimeResult>& time_results,
                     const AbstractEnvironment& env, const std::string& env_label, 
                     PlacementType p_type, const PlacementStrategy& strategy, const std::string& p_label) {
+    
+    if (!is_strategy_valid(strategy)) {
+        double nan_val = std::numeric_limits<double>::quiet_NaN();
+        results.push_back({
+            env_label,
+            p_label,
+            strategy.GetReplicasPerShardCount(),
+            nan_val,
+            nan_val,
+            nan_val,
+            nan_val
+        });
+        time_results.push_back({
+            env_label,
+            p_label,
+            strategy.GetReplicasPerShardCount(),
+            nan_val,
+            nan_val,
+            nan_val,
+            nan_val,
+            nan_val
+        });
+        return;
+    }
     
     auto start_total = std::chrono::high_resolution_clock::now();
 
@@ -123,7 +219,7 @@ int main() {
     // 2. System Configuration
     int region_count = 5;
     int az_per_region = 3;
-    int total_nodes = 30;
+    int total_nodes = 90;
     int shard_count = 90;
     bool shards_share_devices = true;
 
@@ -158,10 +254,10 @@ int main() {
     csv_file << "Env,Placement,Replicas,Avail_Sync,Avail_Quorum,Dur_Sync,Dur_Quorum\n";
     for (const auto& r : results) {
         csv_file << r.env_type << "," << r.placement_name << "," << r.replicas << ","
-                 << std::fixed << std::setprecision(12) << r.availability_sync << ","
-                 << r.availability_quorum << ","
-                 << r.durability_sync << ","
-                 << r.durability_quorum << "\n";
+                 << format_double(r.availability_sync, 12) << ","
+                 << format_double(r.availability_quorum, 12) << ","
+                 << format_double(r.durability_sync, 12) << ","
+                 << format_double(r.durability_quorum, 12) << "\n";
     }
     csv_file.close();
 
@@ -170,11 +266,11 @@ int main() {
     times_csv_file << "Env,Placement,Replicas,Avail_Sync_Time_ms,Avail_Quorum_Time_ms,Dur_Sync_Time_ms,Dur_Quorum_Time_ms,Total_Time_ms\n";
     for (const auto& t : time_results) {
         times_csv_file << t.env_type << "," << t.placement_name << "," << t.replicas << ","
-                       << std::fixed << std::setprecision(6) << t.availability_sync_time_ms << ","
-                       << t.availability_quorum_time_ms << ","
-                       << t.durability_sync_time_ms << ","
-                       << t.durability_quorum_time_ms << ","
-                       << t.total_time_ms << "\n";
+                       << format_double(t.availability_sync_time_ms, 6) << ","
+                       << format_double(t.availability_quorum_time_ms, 6) << ","
+                       << format_double(t.durability_sync_time_ms, 6) << ","
+                       << format_double(t.durability_quorum_time_ms, 6) << ","
+                       << format_double(t.total_time_ms, 6) << "\n";
     }
     times_csv_file.close();
 
