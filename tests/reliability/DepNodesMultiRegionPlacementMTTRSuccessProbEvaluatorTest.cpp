@@ -159,7 +159,7 @@ TEST(DepNodesMultiRegionsTest, GetMTTRSuccessProb_ComplexMultiRegion) {
 }
 
 TEST(DepNodesMultiRegionsTest, GetMTTRSuccessProb_ComplexWithFaultTolerance) {
-    // 3 regions, 1 AZ/region, 3 nodes total.
+    // 3 regions, 1 AZ/region, 6 nodes total (2 nodes per region).
     // 2 home regions per shard, 3 replicas total.
     // Placement: Home1 has 2 replicas, Home2 has 1 replica.
     // 1 shard total, max losable = 1.
@@ -167,7 +167,7 @@ TEST(DepNodesMultiRegionsTest, GetMTTRSuccessProb_ComplexWithFaultTolerance) {
     double lambda_r = -std::log(0.9);
     DepNodesEnvironment env(0, 0, 0, 0, lambda_r, 1.0);
     DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator evaluator(env);
-    data_placement::MultiRegionsPlacementStrategy strategy(3, 1, 3, 1, 3, 2);
+    data_placement::MultiRegionsPlacementStrategy strategy(3, 1, 6, 1, 3, 2);
 
     // Scenarios for fR (total regions = 3, p = 0.1):
     // fR=0: p = 0.729. Shard survives.
@@ -196,14 +196,14 @@ TEST(DepNodesMultiRegionsTest, GetMTTRSuccessProb_ComplexWithFaultTolerance) {
 
 TEST(DepNodesMultiRegionsTest, GetMTTRSuccessProb_ComplexWithFaultToleranceTwoShards) {
     // Same as GetMTTRSuccessProb_ComplexWithFaultTolerance but with 2 shards.
-    // 3 regions, 1 AZ/region, 3 nodes total.
+    // 3 regions, 1 AZ/region, 6 nodes total (2 nodes per region).
     // 2 home regions per shard, 3 replicas total.
     // 2 shards total, max losable = 1.
     // p_region = 0.1.
     double lambda_r = -std::log(0.9);
     DepNodesEnvironment env(0, 0, 0, 0, lambda_r, 1.0);
     DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator evaluator(env);
-    data_placement::MultiRegionsPlacementStrategy strategy(3, 1, 3, 2, 3, 2);
+    data_placement::MultiRegionsPlacementStrategy strategy(3, 1, 6, 2, 3, 2);
 
     // Scenarios for fR (total regions = 3, p = 0.1):
     // fR=0: p = 0.729. Both survive (1.0^2).
