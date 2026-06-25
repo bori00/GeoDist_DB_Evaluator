@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.14)
+project(GeoDist_DB_Evaluator)
+
+set(CMAKE_CXX_STANDARD 20)
+
+find_package(PkgConfig REQUIRED)
+find_package(Boost REQUIRED)
+pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
+
+# Add include directories for the new structure
+include_directories(
+    src/reliability/config
+    src/reliability/mttr_success_prob
+    src/reliability/api
+)
+
+# Create a library for the reliability logic
+add_library(reliability
+        src/reliability/config/PlacementStrategy.h
+        src/reliability/config/DataUsage.h
+        src/reliability/config/Environment.h
+        src/reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.h
+        src/reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
+        src/reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h
+        src/reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
+        src/reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.h
+        src/reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.cpp
+        src/reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.h
+        src/reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.cpp
+        src/reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.h
+        src/reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.cpp
+        src/reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.h
+        src/reliability/api/AvailabilityCalculator.cpp
+        src/reliability/api/AvailabilityCalculator.h
+        src/reliability/api/DurabilityCalculator.cpp
+        src/reliability/api/DurabilityCalculator.h
+)
+
+target_link_libraries(reliability PRIVATE Boost::boost)
+
+add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp)
+
+configure_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/environment_constants.json
+        ${CMAKE_CURRENT_BINARY_DIR}/environment_constants.json
+        COPYONLY
+)
+
+target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability PkgConfig::JSONCPP Boost::boost)
+
+add_executable(comparison_tool src/comparison_main.cpp)
+target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
+
+# Google Test Integration
+include(FetchContent)
+FetchContent_Declare(
+  googletest
+  URL https://github.com/google/googletest/archive/refs/heads/main.zip
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+# For Windows: prevent overriding the parent project's compiler/linker settings
+set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+add_executable(reliability_tests
+        tests/reliability/IndepNodesMTTRSuccessProbEvaluatorTest.cpp
+        tests/reliability/DepNodesMTTRSuccessProbEvaluatorTest.cpp
+        tests/reliability/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
+        tests/reliability/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
+        tests/reliability/MTTRSuccessProbEvaluatorFactoryTest.cpp
+        tests/reliability/AvailabilityCalculatorTest.cpp
+        tests/reliability/DurabilityCalculatorTest.cpp)
+
+target_link_libraries(reliability_tests
+        reliability
+        GTest::gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(reliability_tests)
