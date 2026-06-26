@@ -1,35 +1,234 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include "ConflictProbEvaluator.h"
+#include "RegionalConflictProbEvaluator.h"
 #include "TxnDataAccessPattern.h"
 #include "DBSize.h"
 
 namespace performance {
+
+class ConflictProbEvaluatorTest : public ::testing::Test {
+protected:
+    static double GetOverlapProbability(int total_region_count, int blocker_home_count, int blocker_remote_count,
+                                        int blocked_home_count, int blocked_remote_count,
+                                        int home_home_overlap_count, int home_remote_overlap_count,
+                                        int remote_home_overlap_count, int remote_remote_overlap_count) {
+        return ConflictProbEvaluator::GetOverlapProbability(
+            total_region_count, blocker_home_count, blocker_remote_count,
+            blocked_home_count, blocked_remote_count,
+            home_home_overlap_count, home_remote_overlap_count,
+            remote_home_overlap_count, remote_remote_overlap_count
+        );
+    }
+};
 
 class DummyDataAccessPattern : public AbstractTxnDataAccessPattern {
 public:
     virtual ~DummyDataAccessPattern() = default;
 };
 
-TEST(ConflictProbEvaluatorTest, SupportsTxnHomeRemoteRegionDataAccessPattern) {
-    FixedUniformTxnRegionalDataAccessPattern home_pattern(1, 1);
-    FixedUniformTxnRegionalDataAccessPattern remote_pattern(1, 0);
-    
-    TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, home_pattern, remote_pattern);
-    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, home_pattern, remote_pattern);
-    
-    DBSize db_size{100, 10};
+// ==========================================
+// 1. Scenario Probability Evaluation Tests
+// ==========================================
 
-    // Both are TxnHomeRemoteRegionDataAccessPattern
-    EXPECT_NO_THROW({
-        ConflictProbability prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
-        EXPECT_DOUBLE_EQ(prob.prob_rw, 0.0);
-        EXPECT_DOUBLE_EQ(prob.prob_wr, 0.0);
-        EXPECT_DOUBLE_EQ(prob.prob_ww, 0.0);
-    });
+TEST_F(ConflictProbEvaluatorTest, ScenarioProb_ZeroRegions) {
+    // 0 regions, no blocker/blocked home or remote regions.
+    // The only possible scenario is (0, 0, 0, 0) which must happen with 1.0 probability.
+    double prob = GetOverlapProbability(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    EXPECT_DOUBLE_EQ(prob, 1.0);
 }
 
-TEST(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
+TEST_F(ConflictProbEvaluatorTest, ScenarioProb_SingleRegion_PerfectOverlap) {
+    // 1 region, blocker and blocked have 1 home region and 0 remote.
+    // They must overlap on the home region, so (1, 0, 0, 0) has 1.0 probability.
+    double prob = GetOverlapProbability(1, 1, 0, 1, 0, 1, 0, 0, 0);
+    EXPECT_DOUBLE_EQ(prob, 1.0);
+}
+
+TEST_F(ConflictProbEvaluatorTest, ScenarioProb_SingleRegion_NoOverlapExpected) {
+    // 1 region, blocker and blocked have 1 home region.
+    // The probability of them NOT overlapping (0, 0, 0, 0) is 0.0 because there is only 1 region.
+    double prob = GetOverlapProbability(1, 1, 0, 1, 0, 0, 0, 0, 0);
+    EXPECT_DOUBLE_EQ(prob, 0.0);
+}
+
+TEST_F(ConflictProbEvaluatorTest, ScenarioProb_FiveRegions_HomeHomeRemoteRemote) {
+    // The database has 5 regions.
+    // Transaction A has 1 home region and 1 remote region (disjoint, chosen uniformly at random).
+    // Let's assume A's assignment is fixed (e.g. Region 1 is home, Region 2 is remote).
+    // Transaction B also has 1 home region and 1 remote region (disjoint, chosen uniformly at random).
+    // We want the probability of the scenario (1, 0, 0, 1) overlap:
+    // - B's home region is exactly A's home region (overlap count = 1).
+    // - B's remote region is exactly A's remote region (overlap count = 1).
+    // To compute this in real life:
+    // B chooses its home region from the 5 regions (5 choices), and then its remote region
+    // from the remaining 4 regions (4 choices), resulting in 5 * 4 = 20 total possible disjoint assignments.
+    // Only 1 of these 20 assignments will have B's home match A's home and B's remote match A's remote.
+    // Hence, the probability is 1 / 20 = 0.05.
+    double prob = GetOverlapProbability(5, 1, 1, 1, 1, 1, 0, 0, 1);
+    EXPECT_DOUBLE_EQ(prob, 0.05);
+}
+
+TEST_F(ConflictProbEvaluatorTest, ScenarioProb_FiveRegions_NoOverlap) {
+    // The database has 5 regions.
+    // Transaction A has 1 home region (e.g. Region 1) and 1 remote region (e.g. Region 2).
+    // Transaction B also has 1 home region and 1 remote region (disjoint, chosen uniformly at random).
+    // We want the probability that B's regions do not overlap at all with A's.
+    // To compute this in real life:
+    // B must choose its home and remote regions from the 3 regions not accessed by A.
+    // B can choose its home region from these 3 regions (3 choices), and its remote region
+    // from the remaining 2 regions (2 choices). This gives 3 * 2 = 6 valid configurations.
+    // The total possible disjoint assignments for B is 5 * 4 = 20.
+    // Hence, the probability of zero overlap is 6 / 20 = 0.3.
+    double prob = GetOverlapProbability(5, 1, 1, 1, 1, 0, 0, 0, 0);
+    EXPECT_DOUBLE_EQ(prob, 0.3);
+}
+
+TEST_F(ConflictProbEvaluatorTest, ScenarioProb_InvalidOverlapCounts) {
+    // Asking for home-home overlap count (2) larger than blocker home count (1).
+    double prob = GetOverlapProbability(5, 1, 1, 1, 1, 2, 0, 0, 0);
+    EXPECT_DOUBLE_EQ(prob, 0.0);
+}
+
+
+// ==========================================
+// 2. Overall Conflict Evaluation Tests
+// ==========================================
+
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroKeys) {
+    // If blocker and blocked transactions do not read or write any keys (0 keys accessed),
+    // then regardless of which regions they are assigned to, they cannot conflict because there are no
+    // keys to conflict on.
+    // Therefore, the overall conflict probability must be exactly 0.0 under all conditions.
+    // Since home and remote regions are disjoint, the scenarios iterated in the evaluation loop
+    // cover the complete space of all possible assignments (probabilities sum to exactly 1.0).
+    // Thus, the conflict probability is 1.0 - 1.0 = 0.0.
+    FixedUniformTxnRegionalDataAccessPattern empty_pattern(0, 0);
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, empty_pattern, empty_pattern);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, empty_pattern, empty_pattern);
+    DBSize db_size{5, 10};
+
+    ConflictProbability prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+    EXPECT_DOUBLE_EQ(prob.prob_rw, 0.0);
+    EXPECT_DOUBLE_EQ(prob.prob_wr, 0.0);
+    EXPECT_DOUBLE_EQ(prob.prob_ww, 0.0);
+}
+
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroRegions) {
+    // blocker and blocked have 0 home and 0 remote regions. There should be 0 conflict.
+    FixedUniformTxnRegionalDataAccessPattern pattern(2, 2);
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(0, 0, pattern, pattern);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(0, 0, pattern, pattern);
+    DBSize db_size{5, 10};
+
+    ConflictProbability prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+    EXPECT_DOUBLE_EQ(prob.prob_rw, 0.0);
+    EXPECT_DOUBLE_EQ(prob.prob_wr, 0.0);
+    EXPECT_DOUBLE_EQ(prob.prob_ww, 0.0);
+}
+
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_SingleRegion_Equivalence) {
+    // The database has 1 region with 3 keys.
+    // Both Transaction A (blocker) and Transaction B (blocked) have 1 home region and 0 remote regions.
+    // Because there is only 1 region, they must both assign their home region to this single region.
+    // So the overall conflict probability is exactly the regional conflict probability within this single region.
+    // Let's compute the regional conflict probabilities manually from first principles:
+    // - Blocker A reads 2 keys, writes 1 keys.
+    // - Blocked B reads 1 key, writes 2 keys.
+    //
+    // 1. Read-Write Conflict (prob_rw):
+    //    Blocker reads 2 keys. Blocked writes 2 keys.
+    //    Total ways to choose 2 write keys from 3 is 3.
+    //    Ways to choose 2 write keys that do not overlap with the 2 read keys of Blocker is 0.
+    //    Probability of no overlap = 0.
+    //    Probability of overlap = 1.
+    //
+    // 2. Write-Read Conflict (prob_wr):
+    //    Blocker writes 1 keys. Blocked reads 1 key.
+    //    Probability of overlap = 1/3.
+    //
+    // 3. Write-Write Conflict (prob_ww):
+    //    Blocker writes 1 keys. Blocked writes 2 keys.
+    //    Probability of overlap = 2/3.
+    
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_reg(2, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_reg(1, 2);
+    
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_reg, pattern_a_reg);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 0, pattern_b_reg, pattern_b_reg);
+    
+    DBSize db_size{1, 3}; // 1 region, 3 keys
+
+    ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+
+    EXPECT_NEAR(overall_prob.prob_rw, 1.0, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_wr, 1./3., 1e-9);
+    EXPECT_NEAR(overall_prob.prob_ww, 2./3., 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability) {
+    // 2 regions total. Blocker and blocked each have 1 home region.
+    // They overlap with probability 0.5.
+    // Conflict probability should be exactly 0.5 * RegionalConflictProbability.
+
+    // Regional probabilities, if we assume the home regions overlap:
+    // RW: 1/10
+    // WR: 1/10
+    // WW: 1/10
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_reg(1, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_reg(1, 1);
+    
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_reg, pattern_a_reg);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 0, pattern_b_reg, pattern_b_reg);
+    
+    DBSize db_size{2, 10}; // 2 regions, 10 keys
+
+    ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+    ConflictProbability regional_prob = RegionalConflictProbEvaluator::Evaluate(pattern_a_reg, pattern_b_reg, 10);
+
+    EXPECT_NEAR(overall_prob.prob_rw, 0.5 * 0.1, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_wr, 0.5 * 0.1, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_ww, 0.5 * 0.1, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability2) {
+    // 2 regions total. Blocker has 1 home region. Blocked has a home and a remote region.
+    // With 50% chance we have a home-home overlap.
+    // With 50% chance we have a home-remote overlap.
+
+    // Home-home overlap:
+    // RW: 0
+    // WR: 0
+    // WW: 1
+
+    // Home-remote overlap:
+    // RW: 0
+    // WR: 0.5
+    // WW: 0.5
+
+    // Overall:
+    // RW: 0.5 * (0 + 0) = 0
+    // WR: 0.5 * (0 + 0.5) = 0.25
+    // WW: 0.5 * (1 + 0.5) = 0.75
+
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_home(0, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_home(0, 2);
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_remote(2, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_remote(1, 1);
+
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_home, pattern_a_remote);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
+
+    DBSize db_size{2, 2}; // 2 regions, 2 keys per region
+
+    ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+
+    EXPECT_NEAR(overall_prob.prob_rw, 0.0, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_wr, 0.25, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_ww, 0.75, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
     FixedUniformTxnRegionalDataAccessPattern home_pattern(1, 1);
     FixedUniformTxnRegionalDataAccessPattern remote_pattern(1, 0);
     
