@@ -228,6 +228,85 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability
     EXPECT_NEAR(overall_prob.prob_ww, 0.75, 1e-9);
 }
 
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_HomeRemoteDisjointOverlap) {
+    // In real life, a database has 2 regions with 10 keys per region.
+    // Blocker A: 1 home region, 1 remote region (accessing R=1, W=1 on home; R=0, W=0 on remote).
+    // Blocked B: 1 home region, 1 remote region (accessing R=0, W=0 on home; R=1, W=1 on remote).
+    //
+    // There are 2 possible disjoint assignments for B relative to A:
+    // - Scenario 1 (Prob 0.5): H_B = H_A, R_B = R_A.
+    //   Overlaps: k1=1 (home-home), k4=1 (remote-remote).
+    //   Conflict only happens if there's overlap in accessed keys.
+    //   Since B's home has 0 keys and B's remote has R=1, W=1 (but A's remote has 0 keys),
+    //   there are no overlapping accessed keys in either region.
+    //   So Scenario 1 conflict probability is 0.0 (no-conflict prob = 1.0).
+    //
+    // - Scenario 2 (Prob 0.5): H_B = R_A, R_B = H_A.
+    //   Overlaps: k2=1 (home-remote), k3=1 (remote-home).
+    //   A's home (H_A) overlaps with B's remote (R_B).
+    //   H_A accesses R=1, W=1; R_B accesses R=1, W=1.
+    //   The regional conflict probability for 10 keys is:
+    //   prob_rw = 1 - C(9, 1)/C(10, 1) = 0.1.
+    //   prob_wr = 1 - C(9, 1)/C(10, 1) = 0.1.
+    //   prob_ww = 1 - C(9, 1)/C(10, 1) = 0.1.
+    //   A's remote (R_A) overlaps with B's home (H_B), which has 0 keys (no conflict).
+    //   So Scenario 2 no-conflict probability is:
+    //   conflict_rw = 0.1
+    //   conflict_wr = 0.1
+    //   conflict_ww = 0.1
+    //
+    // Combine scenarios:
+    // overall_conflict = 0.1 * 0.5 = 0.05.
+    
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_home(1, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_remote(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_home(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_remote(1, 1);
+
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, pattern_a_home, pattern_a_remote);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
+
+    DBSize db_size{2, 10}; // 2 regions, 10 keys per region
+
+    ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+
+    EXPECT_NEAR(overall_prob.prob_rw, 0.05, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_wr, 0.05, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_ww, 0.05, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, OverallConflict_ThreeRegions_HomeRemoteDisjointOverlap) {
+    // The database has 3 regions with 10 keys per region.
+    // Blocker A: 2 home regions, 1 remote region (accessing R=1, W=1 on home; R=0, W=0 on remote).
+    // Blocked B: 1 home region, 1 remote region (accessing R=1, W=1 on home; R=0, W=0 on remote).
+    //
+    // Conflict can only occur in a region if both A and B access home keys in it.
+    // The probability of the home regions overlapping is 2/3.
+    // If this happens, then the probability of conflicts is
+    // RW: 1/10
+    // WR: 1/10
+    // WW: 1/10
+    //
+    // So overall, the probability of conflicts is:
+    // RW: WR: WW: 0.1 * 2/3 = 2 / 30 = 1 / 15
+
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_home(1, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_a_remote(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_home(1, 1);
+    FixedUniformTxnRegionalDataAccessPattern pattern_b_remote(0, 0);
+
+    TxnHomeRemoteRegionDataAccessPattern pattern_a(2, 1, pattern_a_home, pattern_a_remote);
+    TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
+
+    DBSize db_size{3, 10}; // 3 regions, 10 keys per region
+
+    ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
+
+    EXPECT_NEAR(overall_prob.prob_rw, 1.0 / 15.0, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_wr, 1.0 / 15.0, 1e-9);
+    EXPECT_NEAR(overall_prob.prob_ww, 1.0 / 15.0, 1e-9);
+}
+
 TEST_F(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
     FixedUniformTxnRegionalDataAccessPattern home_pattern(1, 1);
     FixedUniformTxnRegionalDataAccessPattern remote_pattern(1, 0);
