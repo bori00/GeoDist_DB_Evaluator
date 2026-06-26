@@ -90,16 +90,16 @@ namespace performance {
         int home_home_overlap_count, int home_remote_overlap_count,
         int remote_home_overlap_count, int remote_remote_overlap_count) {
 
-        double blocker_home_ways = GetBinomial(blocker_home_count, home_home_overlap_count) *
+        double blocked_home_ways = GetBinomial(blocker_home_count, home_home_overlap_count) *
             GetBinomial(blocker_remote_count, remote_home_overlap_count) *
             GetBinomial(total_region_count - blocker_home_count - blocker_remote_count, blocked_home_count - home_home_overlap_count - remote_home_overlap_count);
-        double blocker_remote_ways = GetBinomial(blocker_home_count, home_remote_overlap_count) *
+        double blocked_remote_ways = GetBinomial(blocker_home_count, home_remote_overlap_count) *
             GetBinomial(blocker_remote_count, remote_remote_overlap_count) *
             GetBinomial(total_region_count - blocker_home_count - blocker_remote_count - (blocked_home_count - home_home_overlap_count - remote_remote_overlap_count)
                 , blocked_remote_count - home_remote_overlap_count - remote_remote_overlap_count);
 
-        double total_ways = GetBinomial(total_region_count, blocked_home_count) * GetBinomial(total_region_count, blocked_remote_count);
+        double total_ways = GetBinomial(total_region_count, blocked_home_count) * GetBinomial(total_region_count - blocked_home_count, blocked_remote_count);
 
-        return blocker_home_ways * blocker_remote_ways / total_ways;
+        return blocked_home_ways * blocked_remote_ways / total_ways;
     }
 }
