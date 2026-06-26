@@ -30,7 +30,7 @@ private:
                                                    const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
                                                    DBSize db_size);
 
-    static ConflictProbability GetHomeToHome(const TxnReg &txn_blocker,
+    static ConflictProbability GetHomeToHome(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
                                                    const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
                                                    DBSize db_size);
     static ConflictProbability GetRemoteToRemote(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
