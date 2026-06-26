@@ -17,7 +17,7 @@ public:
  */
 class FixedUniformTxnRegionalDataAccessPattern : public AbstractTxnRegionalDataAccessPattern {
 public:
-    FixedUniformTxnRegionalDataAccessPattern(int k_read_key_count, int k_write_key_count, int k_read_write_key_count)
+    FixedUniformTxnRegionalDataAccessPattern(int k_read_key_count, int k_write_key_count)
            : kReadKeyCount(k_read_key_count),
              kWriteKeyCount(k_write_key_count){
     }

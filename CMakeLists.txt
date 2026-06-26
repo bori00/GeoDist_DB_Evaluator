@@ -88,7 +88,8 @@ add_executable(reliability_tests
         tests/reliability/MTTRSuccessProbEvaluatorFactoryTest.cpp
         tests/reliability/AvailabilityCalculatorTest.cpp
         tests/reliability/DurabilityCalculatorTest.cpp
-        tests/performance/ConflictProbEvaluatorTest.cpp)
+        tests/performance/ConflictProbEvaluatorTest.cpp
+        tests/performance/RegionalConflictProbEvaluatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

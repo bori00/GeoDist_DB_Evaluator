@@ -38,6 +38,11 @@ ConflictProbability RegionalConflictProbEvaluator::GetFixedUniform(
 
 // TODO(bori00): verify overflow risk?
 double RegionalConflictProbEvaluator::GetProbOfKeyOverlap(int total_key_count, int key_set_1_count, int key_set_2_count) {
+    assert(total_key_count >= key_set_1_count);
+    assert(total_key_count >= key_set_2_count);
+    if (total_key_count - key_set_1_count < key_set_2_count) {
+        return 1.0;
+    }
     double no_overlap_combinations = boost::math::binomial_coefficient<double>(total_key_count - key_set_1_count, key_set_2_count);
     double total_combinations = boost::math::binomial_coefficient<double>(total_key_count, key_set_2_count);
 
