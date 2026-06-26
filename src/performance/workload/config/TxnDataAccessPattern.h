@@ -25,8 +25,8 @@ public:
 
     const int kHomeRegionCount;
     const int kRemoteRegionCount;
-    const AbstractTxnRegionalDataAccessPattern kHomeRegionDataAccessPattern;
-    const AbstractTxnRegionalDataAccessPattern kRemoteRegionDataAccessPattern;
+    const AbstractTxnRegionalDataAccessPattern &kHomeRegionDataAccessPattern;
+    const AbstractTxnRegionalDataAccessPattern &kRemoteRegionDataAccessPattern;
 };
 
 
