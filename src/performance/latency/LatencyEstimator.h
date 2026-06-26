@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
+#include <stdexcept>
 
 namespace performance {
 
@@ -13,6 +14,8 @@ template <typename T>
 struct ValueAndProb {
     T value;
     double prob;
+
+    ValueAndProb(T v, double p) : value(v), prob(p) {}
 
     ValueAndProb(const ValueAndProb &other)
         : value(other.value),
@@ -47,6 +50,7 @@ struct ValueAndProb {
 };
 
 class Latency {
+public:
     virtual ~Latency() = default;
 };
 
@@ -61,26 +65,51 @@ public:
 
 class DistributionOfLatency : public Latency {
 public:
-    DistributionOfLatency(const std::vector<ValueAndProb<double>> values_and_probs) :
+    explicit DistributionOfLatency(const std::vector<ValueAndProb<double>>& values_and_probs) :
         kIncSortedValuesAndProbs(GetSortedValuesAndProbs(values_and_probs)),
-        percentiles()
-        {
+        kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {
     }
 
+    double GetPercentile(double boundary) const {
+        auto it = kPercentiles.find(boundary);
+        if (it != kPercentiles.end()) {
+            return it->second;
+        }
+        throw std::invalid_argument("Requested percentile boundary not found in precalculated boundaries");
+    }
+
+    const std::unordered_map<double, double>& GetPercentiles() const {
+        return kPercentiles;
+    }
 
 private:
-    static const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};
+    static inline const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};
     const std::vector<ValueAndProb<double>> kIncSortedValuesAndProbs;
     const std::unordered_map<double, double> kPercentiles;
 
     static std::vector<ValueAndProb<double>> GetSortedValuesAndProbs(const std::vector<ValueAndProb<double>>& values_and_probs) {
         std::vector<ValueAndProb<double>> sortedValuesAndProbs(values_and_probs);
-        sort(sortedValuesAndProbs.begin(), sortedValuesAndProbs.end());
+        std::sort(sortedValuesAndProbs.begin(), sortedValuesAndProbs.end());
         return sortedValuesAndProbs;
     }
 
-    static std::vector<double> GetPercentiles(const std::vector<ValueAndProb<double>>& values_and_probs) {
+    static std::unordered_map<double, double> GetPercentiles(const std::vector<ValueAndProb<double>>& sorted_values_and_probs) {
+        std::unordered_map<double, double> percentiles;
+        if (sorted_values_and_probs.empty()) {
+            return percentiles;
+        }
 
+        double cum_prob = 0.0;
+        size_t idx = 0;
+        for (double boundary : kPercentileBoundaries) {
+            while (idx < sorted_values_and_probs.size() - 1 && cum_prob + sorted_values_and_probs[idx].prob < boundary - 1e-9) {
+                cum_prob += sorted_values_and_probs[idx].prob;
+                idx++;
+            }
+            percentiles[boundary] = sorted_values_and_probs[idx].value;
+        }
+
+        return percentiles;
     }
 };
 

@@ -14,6 +14,7 @@ include_directories(
     src/reliability/api
     src/performance/workload/config
     src/performance/workload/contention
+    src/performance/latency
 )
 
 # Create a library for the reliability logic
@@ -52,6 +53,7 @@ add_library(performance
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
         src/performance/workload/config/Workload.h
+        src/performance/latency/LatencyEstimator.h
 )
 
 target_link_libraries(reliability PRIVATE Boost::boost)
@@ -94,7 +96,8 @@ add_executable(reliability_tests
         tests/reliability/DurabilityCalculatorTest.cpp
         tests/performance/ConflictProbEvaluatorTest.cpp
         tests/performance/RegionalConflictProbEvaluatorTest.cpp
-        tests/performance/ConcurrentTransactionCountEstimatorTest.cpp)
+        tests/performance/ConcurrentTransactionCountEstimatorTest.cpp
+        tests/performance/DistributionOfLatencyTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
