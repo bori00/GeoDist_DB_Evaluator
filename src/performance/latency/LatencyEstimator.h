@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "Workload.h"
+#include "DBSize.h"
+
 namespace performance {
 
 template <typename T>
@@ -115,7 +118,15 @@ private:
 
 
 class LatencyEstimator {
+public:
+    LatencyEstimator(const DBSize& db_size, const Workload& workload) :
+        kDBSize(db_size), kWorkload(workload) {}
 
+    virtual std::vector<Latency> GetLatencyForTransactionTypes();
+
+private:
+    const DBSize kDBSize;
+    const Workload kWorkload;
 };
 
 }
