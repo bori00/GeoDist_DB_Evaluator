@@ -14,9 +14,10 @@ namespace performance {
                 txn_type_and_data.kProportion * workload.kTxnPerSecond,
                 timespan_ms));
         }
+        return result;
     }
 
-    int GetNrTransactionsDispatchedInTimespan(int txn_per_second, int timespan_ms) {
+    int ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(int txn_per_second, int timespan_ms) {
         return ((double) txn_per_second / 1000.) * ((double) timespan_ms);
     }
 }

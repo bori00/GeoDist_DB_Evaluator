@@ -92,7 +92,8 @@ add_executable(reliability_tests
         tests/reliability/AvailabilityCalculatorTest.cpp
         tests/reliability/DurabilityCalculatorTest.cpp
         tests/performance/ConflictProbEvaluatorTest.cpp
-        tests/performance/RegionalConflictProbEvaluatorTest.cpp)
+        tests/performance/RegionalConflictProbEvaluatorTest.cpp
+        tests/performance/ConcurrentTransactionCountEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

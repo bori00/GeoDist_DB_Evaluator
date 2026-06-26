@@ -4,6 +4,7 @@
 
 #pragma once
 #include <vector>
+#include "TxnType.h"
 
 namespace performance {
 
