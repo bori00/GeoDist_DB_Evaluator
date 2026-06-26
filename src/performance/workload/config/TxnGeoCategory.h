@@ -60,7 +60,7 @@ public:
     {
         Home, // At least one of the accessed shards is local
         Remote, // No accessed shard is local
-      };
+    };
 
     TransactionLocality() = default;
     constexpr TransactionLocality(Value replication) : value(replication) { }
@@ -79,7 +79,7 @@ private:
 class TxnGeoCategory {
 public:
     TxnGeoCategory(TxnDataDistribution k_distribution, TransactionLocality k_locality, TransactionDataReplication k_data_replication) :
-        kDistribution(distribution), kLocality(locality), kDataReplication(data_replication) { }
+        kDistribution(k_distribution), kLocality(k_locality), kDataReplication(k_data_replication) { }
 
     const TxnDataDistribution kDistribution;
     const TransactionDataReplication kDataReplication;

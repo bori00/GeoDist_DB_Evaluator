@@ -7,11 +7,14 @@
 
 namespace performance {
 
-class AbstractTxnDataAccessPattern {};
-
-class TxnDataAccessPattern : public AbstractTxnDataAccessPattern {
+class AbstractTxnDataAccessPattern {
 public:
-    TxnDataAccessPattern(int k_home_region_count, int k_remote_region_count,
+    virtual ~AbstractTxnDataAccessPattern() = default;
+};
+
+class TxnHomeRemoteRegionDataAccessPattern : public AbstractTxnDataAccessPattern {
+public:
+    TxnHomeRemoteRegionDataAccessPattern(int k_home_region_count, int k_remote_region_count,
         const AbstractTxnRegionalDataAccessPattern &k_home_region_data_access_pattern,
         const AbstractTxnRegionalDataAccessPattern &k_remote_region_data_access_pattern)
         : kHomeRegionCount(k_home_region_count),

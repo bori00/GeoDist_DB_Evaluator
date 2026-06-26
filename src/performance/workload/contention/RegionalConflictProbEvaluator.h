@@ -1,0 +1,18 @@
+//
+// Created by bori on 6/26/26.
+//
+
+#pragma once
+#include <ConflictProbEvaluator.h>
+
+namespace performance {
+
+class RegionalConflictProbEvaluator {
+
+public:
+    static ConflictProbability Evaluate(const AbstractTxnRegionalDataAccessPattern &txn_pattern_blocker,
+                                         const AbstractTxnRegionalDataAccessPattern &txn_pattern_blocked,
+                                         int keys_per_region_count);
+};
+
+}

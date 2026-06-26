@@ -12,6 +12,8 @@ include_directories(
     src/reliability/config
     src/reliability/mttr_success_prob
     src/reliability/api
+    src/performance/workload/config
+    src/performance/workload/contention
 )
 
 # Create a library for the reliability logic
@@ -36,6 +38,19 @@ add_library(reliability
         src/reliability/api/DurabilityCalculator.h
 )
 
+# Create a library for the performance logic
+add_library(performance
+        src/performance/workload/config/DBSize.h
+        src/performance/workload/config/TxnDataAccessPattern.h
+        src/performance/workload/config/TxnGeoCategory.h
+        src/performance/workload/config/TxnRegionalDataAccessPattern.h
+        src/performance/workload/config/TxnType.h
+        src/performance/workload/contention/ConflictProbEvaluator.h
+        src/performance/workload/contention/ConflictProbEvaluator.cpp
+        src/performance/workload/contention/RegionalConflictProbEvaluator.cpp
+        src/performance/workload/contention/RegionalConflictProbEvaluator.h
+)
+
 target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp)
@@ -46,9 +61,10 @@ configure_file(
         COPYONLY
 )
 
-target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability PkgConfig::JSONCPP Boost::boost)
+target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 add_executable(comparison_tool src/comparison_main.cpp)
+
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
 
 # Google Test Integration
@@ -71,10 +87,12 @@ add_executable(reliability_tests
         tests/reliability/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
         tests/reliability/MTTRSuccessProbEvaluatorFactoryTest.cpp
         tests/reliability/AvailabilityCalculatorTest.cpp
-        tests/reliability/DurabilityCalculatorTest.cpp)
+        tests/reliability/DurabilityCalculatorTest.cpp
+        tests/performance/ConflictProbEvaluatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
+        performance
         GTest::gtest_main)
 
 include(GoogleTest)

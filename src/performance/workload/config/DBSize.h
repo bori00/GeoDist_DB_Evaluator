@@ -7,6 +7,7 @@
 namespace performance {
 
 class DBSize {
+public:
     DBSize(int k_region_count, int k_keys_per_region_count) :
         kRegionCount(k_region_count),
         kKeysPerRegionCount(k_keys_per_region_count),

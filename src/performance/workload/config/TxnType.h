@@ -10,29 +10,33 @@
 #include <stdexcept>
 
 
+
 namespace performance {
 
 class TxnType {
 public:
-    TxnType(TxnGeoCategory &k_txn_category, const TxnDataAccessPattern &k_txn_data_access_pattern)
-        : kTxnGeoCategory(k_txn_category),
+    TxnType(TxnGeoCategory &k_txn_geo_category, const AbstractTxnDataAccessPattern &k_txn_data_access_pattern)
+        : kTxnGeoCategory(k_txn_geo_category),
           kTxnDataAccessPattern(k_txn_data_access_pattern) {
 
-        // Validation
-        switch (kTxnGeoCategory.kDistribution) {
-            case (TxnDataDistribution::Value::SR):
-                assert(kTxnDataAccessPattern.kHomeRegionCount + kTxnDataAccessPattern.kRemoteRegionCount == 1);
-                break;
-            case (TxnDataDistribution::Value::MR):
-                assert(kTxnDataAccessPattern.kHomeRegionCount + kTxnDataAccessPattern.kRemoteRegionCount > 1);
-                break;
-            default:
-                throw std::invalid_argument("Unknown data distribution type");
+        auto* home_remote_access_pattern = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&k_txn_data_access_pattern);
+        if (home_remote_access_pattern) {
+            // Validation
+            switch (kTxnGeoCategory.kDistribution) {
+                case (TxnDataDistribution::Value::SR):
+                    assert(home_remote_access_pattern->kHomeRegionCount + home_remote_access_pattern->kRemoteRegionCount == 1);
+                    break;
+                case (TxnDataDistribution::Value::MR):
+                    assert(home_remote_access_pattern->kHomeRegionCount + home_remote_access_pattern->kRemoteRegionCount > 1);
+                    break;
+                default:
+                    throw std::invalid_argument("Unknown data distribution type");
+            }
         }
     }
 
     const TxnGeoCategory kTxnGeoCategory;
-    const TxnDataAccessPattern kTxnDataAccessPattern;
+    const AbstractTxnDataAccessPattern kTxnDataAccessPattern;
 };
 
 }
