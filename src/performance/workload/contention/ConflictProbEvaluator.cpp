@@ -49,9 +49,9 @@ namespace performance {
         double total_no_conflict_ww = 0.0;
 
         for (int home_home_overlap_count = 0; home_home_overlap_count <= std::min(blocker_home_count, blocked_home_count); ++home_home_overlap_count) {
-            for (int home_remote_overlap_count = 0; home_remote_overlap_count <= std::min(blocker_remote_count, blocked_home_count - home_home_overlap_count); ++home_remote_overlap_count) {
-                for (int remote_home_overlap_count = 0; remote_home_overlap_count <= std::min(blocker_home_count - home_home_overlap_count, blocked_remote_count); ++remote_home_overlap_count) {
-                    for (int remote_remote_overlap_count = 0; remote_remote_overlap_count <= std::min(blocker_remote_count - home_remote_overlap_count, blocked_remote_count - remote_home_overlap_count); ++remote_remote_overlap_count) {// The p_k = the probability of the overlap scenario (k1, k2, k3, k4) happening
+            for (int remote_home_overlap_count = 0; remote_home_overlap_count <= std::min(blocker_remote_count, blocked_home_count - home_home_overlap_count); ++remote_home_overlap_count) {
+                for (int home_remote_overlap_count = 0; home_remote_overlap_count <= std::min(blocker_home_count - home_home_overlap_count, blocked_remote_count); ++home_remote_overlap_count) {
+                    for (int remote_remote_overlap_count = 0; remote_remote_overlap_count <= std::min(blocker_remote_count - remote_home_overlap_count, blocked_remote_count - home_remote_overlap_count); ++remote_remote_overlap_count) {
 
                         double p_scenario = GetOverlapProbability(total_region_count, blocker_home_count, blocker_remote_count, blocked_home_count, blocked_remote_count, home_home_overlap_count, home_remote_overlap_count, remote_home_overlap_count, remote_remote_overlap_count);
                         if (p_scenario <= 0.0) continue;
@@ -95,7 +95,8 @@ namespace performance {
             GetBinomial(total_region_count - blocker_home_count - blocker_remote_count, blocked_home_count - home_home_overlap_count - remote_home_overlap_count);
         double blocker_remote_ways = GetBinomial(blocker_home_count, home_remote_overlap_count) *
             GetBinomial(blocker_remote_count, remote_remote_overlap_count) *
-            GetBinomial(total_region_count - blocker_home_count - blocker_remote_count, blocked_remote_count - home_remote_overlap_count - remote_remote_overlap_count);
+            GetBinomial(total_region_count - blocker_home_count - blocker_remote_count - (blocked_home_count - home_home_overlap_count - remote_remote_overlap_count)
+                , blocked_remote_count - home_remote_overlap_count - remote_remote_overlap_count);
 
         double total_ways = GetBinomial(total_region_count, blocked_home_count) * GetBinomial(total_region_count, blocked_remote_count);
 

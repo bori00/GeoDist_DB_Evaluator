@@ -20,6 +20,7 @@ struct ConflictProbability {
 };
 
 class ConflictProbEvaluator {
+    friend class ConflictProbEvaluatorTest;
 public:
     static ConflictProbability Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
                                          const AbstractTxnDataAccessPattern &txn_pattern_blocked,
