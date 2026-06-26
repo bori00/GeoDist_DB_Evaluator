@@ -66,7 +66,8 @@ configure_file(
 
 target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
-add_executable(comparison_tool src/comparison_main.cpp)
+add_executable(comparison_tool src/comparison_main.cpp
+        src/performance/latency/LatencyEstimator.h)
 
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
 
