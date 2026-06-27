@@ -60,7 +60,7 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
-double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {
+double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double /* */, double txn_per_second) const {
     return 0.0;
 }
 

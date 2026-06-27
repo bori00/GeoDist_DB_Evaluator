@@ -77,7 +77,7 @@ struct SpannerNetworkingOnlyLatencyCategory {
 
     bool Matches(const TxnType& txn_type) const;
     void CalculateLatencies() const;
-    double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
+    double GetAbortProbability(double /* */, double txn_per_second) const;
 };
 
 class SpannerNetworkingOnlyLatencyEstimator : public CachingCategoricalLatencyEstimator<SpannerNetworkingOnlyLatencyCategory> {
