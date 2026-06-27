@@ -64,4 +64,9 @@ double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double prob_ww_
     return 0.0;
 }
 
+SpannerNetworkingOnlyLatencyEstimator::SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload)
+    : CachingCategoricalLatencyEstimator<SpannerNetworkingOnlyLatencyCategory>(db_size, workload) {
+    PopulateCache();
+}
+
 }

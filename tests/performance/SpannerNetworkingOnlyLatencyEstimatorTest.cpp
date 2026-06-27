@@ -1,0 +1,225 @@
+#include <gtest/gtest.h>
+#include "SpannerNetworkingOnlyLatencyEstimator.h"
+#include "Workload.h"
+#include "TxnType.h"
+#include <cmath>
+#include <memory>
+
+namespace performance {
+
+// 1. Verify Matches() method of SpannerNetworkingOnlyLatencyCategory matches correctly
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, CategoryMatching) {
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_c(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_d(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, access_pattern_sr);
+    TxnType txn_b(geo_b, access_pattern_sr);
+    TxnType txn_c(geo_c, access_pattern_sr);
+    TxnType txn_d(geo_d, access_pattern_mr);
+
+    SpannerNetworkingOnlyLatencyCategory category_a(txn_a);
+    SpannerNetworkingOnlyLatencyCategory category_c(txn_c);
+
+    // category_a matches txn_a but
+    // not txn_b because data replication differs (SRR vs MRR), and
+    // not txn_c because locality differs
+    // not txn_d because data distribution differs
+    EXPECT_TRUE(category_a.Matches(txn_a));
+    EXPECT_FALSE(category_a.Matches(txn_b));
+    EXPECT_FALSE(category_a.Matches(txn_c));
+    EXPECT_FALSE(category_a.Matches(txn_d));
+
+    // category_c matches txn_c
+    EXPECT_TRUE(category_c.Matches(txn_c));
+}
+
+// 2. Verify that invalid category combinations throw std::invalid_argument when calculated.
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, InvalidCategoryThrows) {
+    TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnType invalid_txn(invalid_geo, access_pattern);
+
+    SpannerNetworkingOnlyLatencyCategory invalid_category(invalid_txn);
+    EXPECT_THROW({
+        invalid_category.CalculateLatencies();
+    }, std::invalid_argument);
+}
+
+// 3. Verify the math for calculated latency metrics in SpannerNetworkingOnlyLatencyCategory
+//
+// Math Explanations:
+// Base constants from performance::environment:
+// - kInRegionTxnReadTimeMs = 6.0 ms (base_read_time_ms)
+// - kComputeTimeMs = 6.0 ms (compute_time_ms)
+// - kWRTTMs = 200.0 ms (WRTT)
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, PrecomputedCategoryLatencies) {
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    // Case 1: SRR - SR - Home
+    // Phases (p1, p2, p3, p4) = (0.0, 0.0, 0.0, 0.0) -> (6.0, 6.0, 6.0, 0.0)
+    // success = 6 + 6 + 6 + 0 = 18.0 ms
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_sr);
+    SpannerNetworkingOnlyLatencyCategory category_a(txn_a);
+    category_a.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(category_a.success_latency_ms, 18.0);
+    EXPECT_DOUBLE_EQ(category_a.abort_latency_ms, 18.0);
+
+    // Case 2: MRR - MR - Remote
+    // Phases (p1, p2, p3, p4) = (0.5, 1.0, 3.0, 0.0) -> (100.0, 206.0, 600.0, 0.0)
+    // success = 100.0 + 206.0 + 600.0 + 0.0 = 906.0 ms
+    TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnType txn_c(geo_c, access_pattern_mr);
+    SpannerNetworkingOnlyLatencyCategory category_c(txn_c);
+    category_c.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(category_c.success_latency_ms, 906.0);
+    EXPECT_DOUBLE_EQ(category_c.abort_latency_ms, 906.0);
+}
+
+// 4. Verify GetAbortProbability is constant zero
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, GetAbortProbabilityConstantZero) {
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_sr);
+    SpannerNetworkingOnlyLatencyCategory category_a(txn_a);
+    category_a.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(category_a.GetAbortProbability(0.05, 10.0), 0.0);
+}
+
+// 5. Verify the estimator correctly precomputes, caches, and retrieves correct latencies.
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
+    DBSize db_size(3, 100);
+
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+
+    TxnType txn_type_a(geo_a, access_pattern_sr);
+    TxnType txn_type_b(geo_b, access_pattern_sr);
+    TxnType txn_type_c(geo_c, access_pattern_mr);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_type_a, 0.3},
+        {txn_type_b, 0.3},
+        {txn_type_c, 0.4}
+    };
+    Workload workload(100, txn_types);
+
+    SpannerNetworkingOnlyLatencyEstimator estimator(db_size, workload);
+
+    auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
+    auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
+
+    ASSERT_EQ(success_latencies.size(), 3);
+    ASSERT_EQ(abort_latencies.size(), 3);
+
+    // Verify caching: txn_type_a and txn_type_b must share the exact same precomputed latency pointer
+    EXPECT_EQ(success_latencies[0], success_latencies[1]);
+    EXPECT_EQ(abort_latencies[0], abort_latencies[1]);
+
+    // Verify different categories: txn_type_c (MR, Remote, MRR) must have a different latency pointer.
+    EXPECT_NE(success_latencies[0], success_latencies[2]);
+    EXPECT_NE(abort_latencies[0], abort_latencies[2]);
+
+    // Verify retrieved latency values
+    auto const_lat_succ_a = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[0]);
+    auto const_lat_succ_c = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[2]);
+
+    ASSERT_NE(const_lat_succ_a, nullptr);
+    ASSERT_NE(const_lat_succ_c, nullptr);
+
+    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 18.0);
+    EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 906.0);
+}
+
+// 6. Verify that read-only, write-only, and read-write flags are correctly parsed from data access patterns.
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, AccessPatternParsing) {
+    FixedUniformTxnRegionalDataAccessPattern read_only_pattern(2, 0);
+    FixedUniformTxnRegionalDataAccessPattern write_only_pattern(0, 3);
+    FixedUniformTxnRegionalDataAccessPattern read_write_pattern(2, 3);
+
+    TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+
+    // Case 1: Read-only transaction
+    auto read_only_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, read_only_pattern, read_only_pattern);
+    TxnType read_only_txn(geo_sr, read_only_access);
+    SpannerNetworkingOnlyLatencyCategory cat_ro(read_only_txn);
+    EXPECT_EQ(cat_ro.access_type, TxnAccessType::RO);
+
+    // Case 2: Write-only transaction
+    auto write_only_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, write_only_pattern, write_only_pattern);
+    TxnType write_only_txn(geo_sr, write_only_access);
+    SpannerNetworkingOnlyLatencyCategory cat_wo(write_only_txn);
+    EXPECT_EQ(cat_wo.access_type, TxnAccessType::WO);
+
+    // Case 3: Read-write transaction
+    auto read_write_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, read_write_pattern, read_write_pattern);
+    TxnType read_write_txn(geo_sr, read_write_access);
+    SpannerNetworkingOnlyLatencyCategory cat_rw(read_write_txn);
+    EXPECT_EQ(cat_rw.access_type, TxnAccessType::RW);
+}
+
+// 7. Verify that all RO transactions are considered equivalent regardless of distribution, locality, replication
+TEST(SpannerNetworkingOnlyLatencyEstimatorTest, ROTransactionsLatencyAndOrdering) {
+    FixedUniformTxnRegionalDataAccessPattern ro_pattern(2, 0); // RO
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, ro_pattern, ro_pattern);
+
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_c(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, access_pattern_sr);
+    TxnType txn_b(geo_b, access_pattern_mr);
+    TxnType txn_c(geo_c, access_pattern_sr);
+
+    SpannerNetworkingOnlyLatencyCategory cat_a(txn_a);
+    SpannerNetworkingOnlyLatencyCategory cat_b(txn_b);
+    SpannerNetworkingOnlyLatencyCategory cat_c(txn_c);
+    cat_a.CalculateLatencies();
+    cat_b.CalculateLatencies();
+    cat_c.CalculateLatencies();
+
+    // SR, Home -> 0 WRTT: Latency = 12.0 ms
+    EXPECT_DOUBLE_EQ(cat_a.success_latency_ms, 12.0);
+    EXPECT_DOUBLE_EQ(cat_a.abort_latency_ms, 0.0);
+
+    // MR, Remote -> 1 WRTT: Latency = 212.0 ms
+    EXPECT_DOUBLE_EQ(cat_b.success_latency_ms, 212.0);
+    EXPECT_DOUBLE_EQ(cat_b.abort_latency_ms, 0.0);
+
+    // SR, Remote -> 1 WRTT: Latency = 212.0 ms
+    EXPECT_DOUBLE_EQ(cat_c.success_latency_ms, 212.0);
+    EXPECT_DOUBLE_EQ(cat_c.abort_latency_ms, 0.0);
+
+    // Verify GetAbortProbability returns 0.0
+    EXPECT_DOUBLE_EQ(cat_a.GetAbortProbability(0.05, 10.0), 0.0);
+    EXPECT_DOUBLE_EQ(cat_b.GetAbortProbability(0.05, 10.0), 0.0);
+    EXPECT_DOUBLE_EQ(cat_c.GetAbortProbability(0.05, 10.0), 0.0);
+
+    // Should not be equivalent because their geo-properties differ
+    EXPECT_FALSE(cat_a == cat_b);
+    EXPECT_TRUE(cat_a < cat_b); // SR (0) < MR (1)
+    EXPECT_FALSE(cat_b < cat_a);
+    EXPECT_FALSE(cat_a.Matches(txn_b));
+    EXPECT_TRUE(cat_a.Matches(txn_a));
+}
+
+}
