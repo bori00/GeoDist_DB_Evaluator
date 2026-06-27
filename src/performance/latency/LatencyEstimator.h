@@ -7,6 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include <stdexcept>
+#include <memory>
 
 #include "Workload.h"
 #include "DBSize.h"
@@ -124,11 +125,11 @@ public:
 
     virtual ~LatencyEstimator() = default;
 
-    virtual std::vector<Latency> GetSuccessLatencyForTransactionTypes();
+    virtual std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() = 0;
 
-    virtual std::vector<Latency> GetAbortLatencyForTransactionTypes();
+    virtual std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() = 0;
 
-private:
+protected:
     const DBSize kDBSize;
     const Workload kWorkload;
 };
