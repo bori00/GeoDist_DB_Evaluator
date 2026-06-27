@@ -36,9 +36,11 @@ inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerPhaseLatenci
     {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 3.0, 0.0}}
 };
 
+/**
+ * This model assumes no conflicts between transactions.
+ * Consequently stall time is not modelled, and the abort rate is 0.0.
+ */
 struct SpannerNetworkingOnlyLatencyCategory {
-    static constexpr double kBaseLatencyWrttPerPhase = 0.1;
-
     TxnAccessType access_type;
     TxnDataDistribution distribution;
     TransactionLocality locality;
@@ -46,7 +48,6 @@ struct SpannerNetworkingOnlyLatencyCategory {
 
     mutable double success_latency_ms = 0.0;
     mutable double abort_latency_ms = 0.0;
-    mutable double overlap_time_ms = 0.0;
 
     // Precomputed latency objects
     mutable std::shared_ptr<Latency> success_latency_ptr;

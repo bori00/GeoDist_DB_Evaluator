@@ -34,7 +34,6 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         }
         success_latency_ms = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs + wrtt_count * environment::kWRTTMs;
         abort_latency_ms = 0.0;
-        overlap_time_ms = 0.0;
     } else {
         SpannerGeoKey key{replication, distribution, locality};
         auto it = kSpannerPhaseLatenciesMap.find(key);
@@ -54,10 +53,7 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         double total_latency_wrtts = no_locks_phase_1 + only_read_locks + read_write_locks + no_locks_phase_2;
 
         success_latency_ms = total_latency_wrtts;
-        // TODO(bori00): abort latency modelling
         abort_latency_ms = total_latency_wrtts;
-        // TODO(bori00): remove overlap time
-        overlap_time_ms = total_latency_wrtts;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
@@ -65,12 +61,7 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 }
 
 double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {
-    if (access_type == TxnAccessType::RO) {
-        return 0.0;
-    }
-    double overlap_time_seconds = overlap_time_ms / 1000.0;
-    double abort_rate = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
-    return abort_rate;
+    return 0.0;
 }
 
 SpannerNetworkingOnlyLatencyEstimator::SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload)
