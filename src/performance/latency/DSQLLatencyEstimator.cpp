@@ -11,7 +11,9 @@ namespace performance {
 DSQLLatencyEstimator::DSQLLatencyEstimator(const DBSize& db_size, const Workload& workload)
     : LatencyEstimator(db_size, workload) {
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        categories_cache.insert(DSQLLatencyCategory(txn_type_data.kTxnType));
+        DSQLLatencyCategory category(txn_type_data.kTxnType);
+        category.CalculateLatencies();
+        categories_cache.insert(category);
     }
 }
 
@@ -48,39 +50,7 @@ std::vector<std::shared_ptr<Latency>> DSQLLatencyEstimator::GetAbortLatencyForTr
 DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
-      base_read_time_ms(environment::kInRegionTxnReadTimeMs),
-      compute_time_ms(environment::kComputeTimeMs),
       access_type(txn_type.kTxnDataAccessPattern->kAccessType) {
-
-    if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Home)) {
-        t_adjudicator_decide_wrtt_count = 0.0;
-        t_adjudicator_aggregate_wrtt_count = 0.0;
-        t_durable_wrtt_count = 1.0;
-        t_ack_wrtt_count = 0.0;
-        t_reject_wrtt_count = 0.0;
-    } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Home)) {
-        t_adjudicator_decide_wrtt_count = 0.5;
-        t_adjudicator_aggregate_wrtt_count = 0.5;
-        t_durable_wrtt_count = 1.0;
-        t_ack_wrtt_count = 0.0;
-        t_reject_wrtt_count = 0.0;
-    } else if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Remote)) {
-        t_adjudicator_decide_wrtt_count = 0.5;
-        t_adjudicator_aggregate_wrtt_count = 0.0;
-        t_durable_wrtt_count = 1.0;
-        t_ack_wrtt_count = 0.5;
-        t_reject_wrtt_count = 0.5;
-    } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Remote)) {
-        t_adjudicator_decide_wrtt_count = 0.5;
-        t_adjudicator_aggregate_wrtt_count = 0.5;
-        t_durable_wrtt_count = 1.0;
-        t_ack_wrtt_count = 0.5;
-        t_reject_wrtt_count = 0.5;
-    } else {
-        throw std::invalid_argument("Unknown transaction category combination");
-    }
-
-    CalculateLatencies();
 }
 
 bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
@@ -89,11 +59,48 @@ bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
 }
 
 void DSQLLatencyCategory::CalculateLatencies() const {
+    double base_read_time_ms = environment::kInRegionTxnReadTimeMs;
+    double compute_time_ms = environment::kComputeTimeMs;
+
     if (access_type == TxnAccessType::RO) {
         success_latency_ms = base_read_time_ms + compute_time_ms;
         abort_latency_ms = 0.0;
         overlap_time_ms = 0.0;
     } else {
+        double t_adjudicator_decide_wrtt_count = 0.0;
+        double t_adjudicator_aggregate_wrtt_count = 0.0;
+        double t_durable_wrtt_count = 0.0;
+        double t_ack_wrtt_count = 0.0;
+        double t_reject_wrtt_count = 0.0;
+
+        if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Home)) {
+            t_adjudicator_decide_wrtt_count = 0.0;
+            t_adjudicator_aggregate_wrtt_count = 0.0;
+            t_durable_wrtt_count = 1.0;
+            t_ack_wrtt_count = 0.0;
+            t_reject_wrtt_count = 0.0;
+        } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Home)) {
+            t_adjudicator_decide_wrtt_count = 0.5;
+            t_adjudicator_aggregate_wrtt_count = 0.5;
+            t_durable_wrtt_count = 1.0;
+            t_ack_wrtt_count = 0.0;
+            t_reject_wrtt_count = 0.0;
+        } else if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Remote)) {
+            t_adjudicator_decide_wrtt_count = 0.5;
+            t_adjudicator_aggregate_wrtt_count = 0.0;
+            t_durable_wrtt_count = 1.0;
+            t_ack_wrtt_count = 0.5;
+            t_reject_wrtt_count = 0.5;
+        } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Remote)) {
+            t_adjudicator_decide_wrtt_count = 0.5;
+            t_adjudicator_aggregate_wrtt_count = 0.5;
+            t_durable_wrtt_count = 1.0;
+            t_ack_wrtt_count = 0.5;
+            t_reject_wrtt_count = 0.5;
+        } else {
+            throw std::invalid_argument("Unknown transaction category combination");
+        }
+
         success_latency_ms = base_read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_durable_wrtt_count + t_ack_wrtt_count) * environment::kWRTTMs;
@@ -111,12 +118,14 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 }
 
 double DSQLLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {
+    double prob_abort;
     if (access_type == TxnAccessType::RO) {
-        return 0.0;
+        prob_abort = 0.0;
+    } else {
+        double overlap_time_seconds = overlap_time_ms / 1000.0;
+        prob_abort = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
     }
-    double overlap_time_seconds = overlap_time_ms / 1000.0;
-    double abort_rate = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
-    return abort_rate;
+    return prob_abort;
 }
 
 std::shared_ptr<Latency> DSQLLatencyEstimator::ComputeSuccessLatency(const DSQLLatencyCategory& category) {

@@ -21,14 +21,6 @@ struct DSQLLatencyCategory {
     TxnDataDistribution distribution;
     TransactionLocality locality;
 
-    double base_read_time_ms;
-    double compute_time_ms;
-
-    double t_adjudicator_decide_wrtt_count;
-    double t_adjudicator_aggregate_wrtt_count;
-    double t_durable_wrtt_count;
-    double t_ack_wrtt_count;
-    double t_reject_wrtt_count;
 
     mutable double success_latency_ms = 0.0;
     mutable double abort_latency_ms = 0.0;
