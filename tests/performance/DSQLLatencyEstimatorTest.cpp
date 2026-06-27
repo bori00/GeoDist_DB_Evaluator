@@ -3,33 +3,27 @@
 #include "Workload.h"
 #include "TxnType.h"
 #include <cmath>
+#include <memory>
 
 namespace performance {
-
-// Helper to set up test TxnTypes and categories
-struct DSQLLatencyTestHelper {
-    static TxnType CreateTxnType(TxnDataDistribution::Value dist, TransactionLocality::Value loc, TransactionDataReplication::Value rep) {
-        TxnGeoCategory geo(dist, loc, rep);
-        FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
-        if (dist == TxnDataDistribution::SR) {
-            TxnHomeRemoteRegionDataAccessPattern access_pattern(1, 0, reg_pattern, reg_pattern);
-            return TxnType(geo, access_pattern);
-        } else {
-            TxnHomeRemoteRegionDataAccessPattern access_pattern(1, 1, reg_pattern, reg_pattern);
-            return TxnType(geo, access_pattern);
-        }
-    }
-};
 
 // 1. Verify Matches() method of DSQLLatencyCategory matches correctly on distribution and locality,
 // ignoring TransactionDataReplication.
 TEST(DSQLLatencyEstimatorTest, CategoryMatching) {
-    TxnType txn_a = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnType txn_b = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
-    TxnType txn_c = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
-    DSQLLatencyCategory category_a(txn_a.kTxnGeoCategory);
-    DSQLLatencyCategory category_c(txn_c.kTxnGeoCategory);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, access_pattern_sr);
+    TxnType txn_b(geo_b, access_pattern_sr);
+    TxnType txn_c(geo_c, access_pattern_mr);
+
+    DSQLLatencyCategory category_a(txn_a);
+    DSQLLatencyCategory category_c(txn_c);
 
     // category_a matches both txn_a and txn_b because they share distribution (SR) and locality (Home)
     EXPECT_TRUE(category_a.Matches(txn_a));
@@ -42,9 +36,13 @@ TEST(DSQLLatencyEstimatorTest, CategoryMatching) {
 
 // 2. Verify that constructor throws on unknown/invalid category combinations.
 TEST(DSQLLatencyEstimatorTest, InvalidCategoryThrows) {
-    TxnGeoCategory invalid_geo(static_cast<TxnDataDistribution::Value>(99), static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
+    TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnType invalid_txn(invalid_geo, access_pattern);
+
     EXPECT_THROW({
-        DSQLLatencyCategory invalid_category(invalid_geo);
+        DSQLLatencyCategory invalid_category(invalid_txn);
     }, std::invalid_argument);
 }
 
@@ -67,13 +65,18 @@ TEST(DSQLLatencyEstimatorTest, InvalidCategoryThrows) {
 // Overlap Time Formula:
 // overlap_time = base_read_time_ms + compute_time_ms + (t_adjudicator_decide_wrtt_count * kWRTTMs)
 TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
     // Case 1: SR - Home (Single-Region Home)
     // Timing multipliers: decide=0.0, aggregate=0.0, durable=1.0, ack=0.0, reject=0.0
     // success = 6 + 6 + (0.0 + 0.0 + 1.0 + 0.0) * 200 = 12 + 200 = 212.0 ms
     // abort   = 6 + 6 + (0.0 + 0.0 + 0.0) * 200 = 12.0 ms
     // overlap = 6 + 6 + (0.0 * 200) = 12.0 ms
-    TxnType txn_a = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    DSQLLatencyCategory category_a(txn_a.kTxnGeoCategory);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_sr);
+    DSQLLatencyCategory category_a(txn_a);
 
     EXPECT_DOUBLE_EQ(category_a.success_latency_ms, 212.0);
     EXPECT_DOUBLE_EQ(category_a.abort_latency_ms, 12.0);
@@ -84,8 +87,9 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     // success = 6 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 12 + 2.5 * 200 = 512.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5 + 0.5) * 200 = 12 + 1.5 * 200 = 312.0 ms
     // overlap = 6 + 6 + (0.5 * 200) = 12 + 100 = 112.0 ms
-    TxnType txn_c = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
-    DSQLLatencyCategory category_c(txn_c.kTxnGeoCategory);
+    TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnType txn_c(geo_c, access_pattern_mr);
+    DSQLLatencyCategory category_c(txn_c);
 
     EXPECT_DOUBLE_EQ(category_c.success_latency_ms, 512.0);
     EXPECT_DOUBLE_EQ(category_c.abort_latency_ms, 312.0);
@@ -100,13 +104,15 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
 //
 // For SR - Home (category_a):
 // - overlap_time_ms = 12.0 ms -> overlap_time_seconds = 0.012
-// - prob-ww_conflict = 0.05
-// - txn_per_second = 10.0
-// - txns committed since this transactions started: 0.012 * 10 = 0.12
-// abort_rate = 1.0 - (1.0 - 0.05)^12 = 1.0 - 0.95^0.12
+// - Pcon = 0.05
+// - THR = 10.0
+// abort_rate = 1.0 - (1.0 - 0.05)^(0.012 * 10.0) = 1.0 - 0.95^0.12
 TEST(DSQLLatencyEstimatorTest, GetAbortProbabilityMath) {
-    TxnType txn_a = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    DSQLLatencyCategory category_a(txn_a.kTxnGeoCategory);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_sr);
+    DSQLLatencyCategory category_a(txn_a);
 
     double expected_abort_rate = 1.0 - std::pow(0.95, 0.12);
     EXPECT_NEAR(category_a.GetAbortProbability(0.05, 10.0), expected_abort_rate, 1e-6);
@@ -116,9 +122,17 @@ TEST(DSQLLatencyEstimatorTest, GetAbortProbabilityMath) {
 TEST(DSQLLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
     DBSize db_size(3, 100);
 
-    TxnType txn_type_a = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnType txn_type_b = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
-    TxnType txn_type_c = DSQLLatencyTestHelper::CreateTxnType(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_type_a(geo_a, access_pattern_sr);
+    TxnType txn_type_b(geo_b, access_pattern_sr);
+    TxnType txn_type_c(geo_c, access_pattern_mr);
 
     std::vector<TxnTypeAndData> txn_types = {
         {txn_type_a, 0.3},
@@ -159,6 +173,33 @@ TEST(DSQLLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
     EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 512.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_a->kLatencyMs, 12.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_c->kLatencyMs, 312.0);
+}
+
+// 6. Verify that read-only, write-only, and read-write flags are correctly parsed from data access patterns.
+TEST(DSQLLatencyEstimatorTest, AccessPatternParsing) {
+    FixedUniformTxnRegionalDataAccessPattern read_only_pattern(2, 0);
+    FixedUniformTxnRegionalDataAccessPattern write_only_pattern(0, 3);
+    FixedUniformTxnRegionalDataAccessPattern read_write_pattern(2, 3);
+
+    TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+
+    // Case 1: Read-only transaction
+    auto read_only_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, read_only_pattern, read_only_pattern);
+    TxnType read_only_txn(geo_sr, read_only_access);
+    DSQLLatencyCategory cat_ro(read_only_txn);
+    EXPECT_EQ(cat_ro.access_type, TxnAccessType::RO);
+
+    // Case 2: Write-only transaction
+    auto write_only_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, write_only_pattern, write_only_pattern);
+    TxnType write_only_txn(geo_sr, write_only_access);
+    DSQLLatencyCategory cat_wo(write_only_txn);
+    EXPECT_EQ(cat_wo.access_type, TxnAccessType::WO);
+
+    // Case 3: Read-write transaction
+    auto read_write_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, read_write_pattern, read_write_pattern);
+    TxnType read_write_txn(geo_sr, read_write_access);
+    DSQLLatencyCategory cat_rw(read_write_txn);
+    EXPECT_EQ(cat_rw.access_type, TxnAccessType::RW);
 }
 
 }

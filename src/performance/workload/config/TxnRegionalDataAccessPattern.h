@@ -6,9 +6,22 @@
 
 namespace performance {
 
+enum class TxnAccessType {
+    RO,
+    WO,
+    RW
+};
+
 class AbstractTxnRegionalDataAccessPattern {
 public:
     virtual ~AbstractTxnRegionalDataAccessPattern() = default;
+
+    AbstractTxnRegionalDataAccessPattern() : kAccessType(TxnAccessType::RO) {}
+
+    explicit AbstractTxnRegionalDataAccessPattern(TxnAccessType access_type)
+        : kAccessType(access_type) {}
+
+    const TxnAccessType kAccessType;
 };
 
 /**
@@ -18,7 +31,11 @@ public:
 class FixedUniformTxnRegionalDataAccessPattern : public AbstractTxnRegionalDataAccessPattern {
 public:
     FixedUniformTxnRegionalDataAccessPattern(int k_read_key_count, int k_write_key_count)
-           : kReadKeyCount(k_read_key_count),
+           : AbstractTxnRegionalDataAccessPattern(
+                 (k_read_key_count > 0 && k_write_key_count > 0) ? TxnAccessType::RW :
+                 (k_write_key_count > 0) ? TxnAccessType::WO : TxnAccessType::RO
+             ),
+             kReadKeyCount(k_read_key_count),
              kWriteKeyCount(k_write_key_count){
     }
 

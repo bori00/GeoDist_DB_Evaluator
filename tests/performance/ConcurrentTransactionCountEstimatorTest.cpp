@@ -2,6 +2,7 @@
 #include "ConcurrentTransactionCountEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
+#include <memory>
 
 namespace performance {
 
@@ -24,7 +25,7 @@ TEST(ConcurrentTransactionCountEstimatorTest, GetNrTransactionsDispatchedInTimes
     // Create necessary components for Workload
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
-    TxnHomeRemoteRegionDataAccessPattern access_pattern(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
 
     TxnType txn_type_a(geo, access_pattern);
     TxnType txn_type_b(geo, access_pattern);

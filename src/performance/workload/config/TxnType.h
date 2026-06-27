@@ -8,18 +8,17 @@
 #include "TxnDataAccessPattern.h"
 #include "assert.h"
 #include <stdexcept>
-
-
+#include <memory>
 
 namespace performance {
 
 class TxnType {
 public:
-    TxnType(TxnGeoCategory &k_txn_geo_category, const AbstractTxnDataAccessPattern &k_txn_data_access_pattern)
+    TxnType(const TxnGeoCategory &k_txn_geo_category, std::shared_ptr<const AbstractTxnDataAccessPattern> k_txn_data_access_pattern)
         : kTxnGeoCategory(k_txn_geo_category),
-          kTxnDataAccessPattern(k_txn_data_access_pattern) {
+          kTxnDataAccessPattern(std::move(k_txn_data_access_pattern)) {
 
-        auto* home_remote_access_pattern = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&k_txn_data_access_pattern);
+        auto* home_remote_access_pattern = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(kTxnDataAccessPattern.get());
         if (home_remote_access_pattern) {
             // Validation
             switch (kTxnGeoCategory.kDistribution) {
@@ -36,7 +35,7 @@ public:
     }
 
     const TxnGeoCategory kTxnGeoCategory;
-    const AbstractTxnDataAccessPattern kTxnDataAccessPattern;
+    const std::shared_ptr<const AbstractTxnDataAccessPattern> kTxnDataAccessPattern;
 };
 
 }
