@@ -58,7 +58,7 @@ class TransactionLocality
 public:
     enum Value : uint8_t
     {
-        Home, // At least one of the accessed shards is local
+        Home, // At least one of the accessed shards is local. Local <=> the leader/adjudicator/... is in the "local" region.
         Remote, // No accessed shard is local
     };
 

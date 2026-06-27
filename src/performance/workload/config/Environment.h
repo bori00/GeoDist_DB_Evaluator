@@ -18,6 +18,8 @@ namespace environment {
  */
 const int kInRegionTxnReadTimeMs = 6;
 
+const int kInRegionTxnWriteTimeMs = 6;
+
 /**
  * Simplification: independently from the complexity of the transaction, we assume a constant
  * compute time - the time between acquiring the read set and computing the write set.

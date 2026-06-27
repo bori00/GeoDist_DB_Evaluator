@@ -56,6 +56,8 @@ add_library(performance
         src/performance/latency/LatencyEstimator.h
         src/performance/latency/DSQLLatencyEstimator.cpp
         src/performance/latency/DSQLLatencyEstimator.h
+        src/performance/latency/SpannerNetworkingOnlyLatencyEstimator.cpp
+        src/performance/latency/SpannerNetworkingOnlyLatencyEstimator.h
         src/performance/workload/config/Environment.h
 )
 
@@ -102,7 +104,8 @@ add_executable(reliability_tests
         tests/performance/RegionalConflictProbEvaluatorTest.cpp
         tests/performance/ConcurrentTransactionCountEstimatorTest.cpp
         tests/performance/DistributionOfLatencyTest.cpp
-        tests/performance/DSQLLatencyEstimatorTest.cpp)
+        tests/performance/DSQLLatencyEstimatorTest.cpp
+        tests/performance/SpannerNetworkingOnlyLatencyEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

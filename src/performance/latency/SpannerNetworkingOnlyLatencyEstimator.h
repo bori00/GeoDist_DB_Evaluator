@@ -1,0 +1,93 @@
+//
+// Created by bori on 6/27/26.
+//
+
+#pragma once
+
+#include "LatencyEstimator.h"
+#include "TxnType.h"
+#include <map>
+#include <set>
+#include <memory>
+#include <cmath>
+#include <limits>
+#include <tuple>
+#include "../workload/config/Environment.h"
+
+namespace performance {
+
+struct SpannerPhaseLatencies {
+    double no_locks_phase_1;
+    double only_read_locks;
+    double read_write_locks;
+    double no_locks_phase_2;
+};
+
+using SpannerGeoKey = std::tuple<TransactionDataReplication::Value, TxnDataDistribution::Value, TransactionLocality::Value>;
+
+inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerPhaseLatenciesMap = {
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 0.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 1.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 2.5, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 3.0, 0.0}}
+};
+
+struct SpannerNetworkingOnlyLatencyCategory {
+    static constexpr double kBaseLatencyWrttPerPhase = 0.1;
+
+    TxnAccessType access_type;
+    TxnDataDistribution distribution;
+    TransactionLocality locality;
+    TransactionDataReplication replication;
+
+    mutable double success_latency_ms = 0.0;
+    mutable double abort_latency_ms = 0.0;
+    mutable double overlap_time_ms = 0.0;
+
+    // Precomputed latency objects
+    mutable std::shared_ptr<Latency> success_latency_ptr;
+    mutable std::shared_ptr<Latency> abort_latency_ptr;
+
+    explicit SpannerNetworkingOnlyLatencyCategory(const TxnType& txn_type);
+
+    bool operator==(const SpannerNetworkingOnlyLatencyCategory& other) const {
+        return access_type == other.access_type &&
+               distribution == other.distribution &&
+               locality == other.locality &&
+               replication == other.replication;
+    }
+
+    bool operator<(const SpannerNetworkingOnlyLatencyCategory& other) const {
+        if (access_type != other.access_type) {
+            return static_cast<int>(access_type) < static_cast<int>(other.access_type);
+        }
+        if (distribution != other.distribution) {
+            return static_cast<int>(distribution) < static_cast<int>(other.distribution);
+        }
+        if (locality != other.locality) {
+            return static_cast<int>(locality) < static_cast<int>(other.locality);
+        }
+        return static_cast<int>(replication) < static_cast<int>(other.replication);
+    }
+
+    bool Matches(const TxnType& txn_type) const;
+    void CalculateLatencies() const;
+    double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
+};
+
+class SpannerNetworkingOnlyLatencyEstimator : public LatencyEstimator {
+public:
+    SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload);
+
+    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override;
+    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override;
+
+private:
+    std::set<SpannerNetworkingOnlyLatencyCategory> categories_cache;
+};
+
+}
