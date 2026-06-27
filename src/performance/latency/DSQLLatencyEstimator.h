@@ -60,7 +60,7 @@ struct DSQLLatencyCategory {
     }
 
     void CalculateLatencies() const;
-    double GetAbortProbability(double Pcon, double THR) const;
+    double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
 };
 
 class DSQLLatencyEstimator : public LatencyEstimator {

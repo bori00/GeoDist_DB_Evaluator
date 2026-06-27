@@ -97,9 +97,9 @@ void DSQLLatencyCategory::CalculateLatencies() const {
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
-double DSQLLatencyCategory::GetAbortProbability(double Pcon, double THR) const {
+double DSQLLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {
     double overlap_time_seconds = overlap_time_ms / 1000.0;
-    double abort_rate = 1.0 - std::pow(1.0 - Pcon, overlap_time_seconds * THR);
+    double abort_rate = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
     return abort_rate;
 }
 
