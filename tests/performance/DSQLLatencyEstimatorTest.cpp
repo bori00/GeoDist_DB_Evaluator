@@ -41,8 +41,9 @@ TEST(DSQLLatencyEstimatorTest, InvalidCategoryThrows) {
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     TxnType invalid_txn(invalid_geo, access_pattern);
 
+    DSQLLatencyCategory invalid_category(invalid_txn);
     EXPECT_THROW({
-        DSQLLatencyCategory invalid_category(invalid_txn);
+        invalid_category.CalculateLatencies();
     }, std::invalid_argument);
 }
 
@@ -77,6 +78,7 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_a(geo_a, access_pattern_sr);
     DSQLLatencyCategory category_a(txn_a);
+    category_a.CalculateLatencies();
 
     EXPECT_DOUBLE_EQ(category_a.success_latency_ms, 212.0);
     EXPECT_DOUBLE_EQ(category_a.abort_latency_ms, 12.0);
@@ -90,6 +92,7 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
     TxnType txn_c(geo_c, access_pattern_mr);
     DSQLLatencyCategory category_c(txn_c);
+    category_c.CalculateLatencies();
 
     EXPECT_DOUBLE_EQ(category_c.success_latency_ms, 512.0);
     EXPECT_DOUBLE_EQ(category_c.abort_latency_ms, 312.0);
@@ -113,6 +116,7 @@ TEST(DSQLLatencyEstimatorTest, GetAbortProbabilityMath) {
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_a(geo_a, access_pattern_sr);
     DSQLLatencyCategory category_a(txn_a);
+    category_a.CalculateLatencies();
 
     double expected_abort_rate = 1.0 - std::pow(0.95, 0.12);
     EXPECT_NEAR(category_a.GetAbortProbability(0.05, 10.0), expected_abort_rate, 1e-6);
@@ -216,6 +220,8 @@ TEST(DSQLLatencyEstimatorTest, ROTransactionsEquivalence) {
 
     DSQLLatencyCategory cat_a(txn_a);
     DSQLLatencyCategory cat_b(txn_b);
+    cat_a.CalculateLatencies();
+    cat_b.CalculateLatencies();
 
     // Latency should only include read time (6.0 ms) and compute time (6.0 ms)
     EXPECT_DOUBLE_EQ(cat_a.success_latency_ms, 12.0);

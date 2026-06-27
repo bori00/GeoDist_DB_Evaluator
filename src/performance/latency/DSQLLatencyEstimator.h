@@ -21,7 +21,6 @@ struct DSQLLatencyCategory {
     TxnDataDistribution distribution;
     TransactionLocality locality;
 
-
     mutable double success_latency_ms = 0.0;
     mutable double abort_latency_ms = 0.0;
 
