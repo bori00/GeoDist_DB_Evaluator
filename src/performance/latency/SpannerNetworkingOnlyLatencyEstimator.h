@@ -80,15 +80,9 @@ struct SpannerNetworkingOnlyLatencyCategory {
     double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
 };
 
-class SpannerNetworkingOnlyLatencyEstimator : public LatencyEstimator {
+class SpannerNetworkingOnlyLatencyEstimator : public CachingCategoricalLatencyEstimator<SpannerNetworkingOnlyLatencyCategory> {
 public:
     SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload);
-
-    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override;
-    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override;
-
-private:
-    std::set<SpannerNetworkingOnlyLatencyCategory> categories_cache;
 };
 
 }

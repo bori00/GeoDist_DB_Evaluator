@@ -64,43 +64,4 @@ double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double prob_ww_
     return 0.0;
 }
 
-SpannerNetworkingOnlyLatencyEstimator::SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload)
-    : LatencyEstimator(db_size, workload) {
-    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        SpannerNetworkingOnlyLatencyCategory category(txn_type_data.kTxnType);
-        category.CalculateLatencies();
-        categories_cache.insert(category);
-    }
-}
-
-std::vector<std::shared_ptr<Latency>> SpannerNetworkingOnlyLatencyEstimator::GetSuccessLatencyForTransactionTypes() {
-    std::vector<std::shared_ptr<Latency>> results;
-    results.reserve(kWorkload.kTxnTypes.size());
-    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        SpannerNetworkingOnlyLatencyCategory relevant_geo(txn_type_data.kTxnType);
-        auto it = categories_cache.find(relevant_geo);
-        if (it != categories_cache.end()) {
-            results.push_back(it->success_latency_ptr);
-        } else {
-            throw std::invalid_argument("Transaction category not found in cache");
-        }
-    }
-    return results;
-}
-
-std::vector<std::shared_ptr<Latency>> SpannerNetworkingOnlyLatencyEstimator::GetAbortLatencyForTransactionTypes() {
-    std::vector<std::shared_ptr<Latency>> results;
-    results.reserve(kWorkload.kTxnTypes.size());
-    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        SpannerNetworkingOnlyLatencyCategory relevant_geo(txn_type_data.kTxnType);
-        auto it = categories_cache.find(relevant_geo);
-        if (it != categories_cache.end()) {
-            results.push_back(it->abort_latency_ptr);
-        } else {
-            throw std::invalid_argument("Transaction category not found in cache");
-        }
-    }
-    return results;
-}
-
 }

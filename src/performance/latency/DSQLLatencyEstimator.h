@@ -64,18 +64,9 @@ struct DSQLLatencyCategory {
     double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
 };
 
-class DSQLLatencyEstimator : public LatencyEstimator {
+class DSQLLatencyEstimator : public CachingCategoricalLatencyEstimator<DSQLLatencyCategory> {
 public:
     DSQLLatencyEstimator(const DBSize& db_size, const Workload& workload);
-
-    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override;
-    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override;
-
-private:
-    static std::shared_ptr<Latency> ComputeSuccessLatency(const DSQLLatencyCategory& category);
-    static std::shared_ptr<Latency> ComputeAbortLatency(const DSQLLatencyCategory& category);
-
-    std::set<DSQLLatencyCategory> categories_cache;
 };
 
 }

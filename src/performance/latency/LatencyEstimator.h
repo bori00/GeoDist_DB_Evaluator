@@ -5,6 +5,7 @@
 #pragma once
 #include <unordered_map>
 #include <vector>
+#include <set>
 #include <algorithm>
 #include <stdexcept>
 #include <memory>
@@ -132,6 +133,55 @@ public:
 protected:
     const DBSize kDBSize;
     const Workload kWorkload;
+};
+
+template <typename CategoryT>
+class CachingCategoricalLatencyEstimator : public LatencyEstimator {
+public:
+    CachingCategoricalLatencyEstimator(const DBSize& db_size, const Workload& workload)
+        : LatencyEstimator(db_size, workload) {
+    }
+
+    void PopulateCache() {
+        for (const auto& txn_type_data : kWorkload.kTxnTypes) {
+            CategoryT category(txn_type_data.kTxnType);
+            category.CalculateLatencies();
+            categories_cache.insert(category);
+        }
+    }
+
+    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override {
+        std::vector<std::shared_ptr<Latency>> results;
+        results.reserve(kWorkload.kTxnTypes.size());
+        for (const auto& txn_type_data : kWorkload.kTxnTypes) {
+            CategoryT relevant_geo(txn_type_data.kTxnType);
+            auto it = categories_cache.find(relevant_geo);
+            if (it != categories_cache.end()) {
+                results.push_back(it->success_latency_ptr);
+            } else {
+                throw std::invalid_argument("Transaction category not found in cache");
+            }
+        }
+        return results;
+    }
+
+    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override {
+        std::vector<std::shared_ptr<Latency>> results;
+        results.reserve(kWorkload.kTxnTypes.size());
+        for (const auto& txn_type_data : kWorkload.kTxnTypes) {
+            CategoryT relevant_geo(txn_type_data.kTxnType);
+            auto it = categories_cache.find(relevant_geo);
+            if (it != categories_cache.end()) {
+                results.push_back(it->abort_latency_ptr);
+            } else {
+                throw std::invalid_argument("Transaction category not found in cache");
+            }
+        }
+        return results;
+    }
+
+protected:
+    std::set<CategoryT> categories_cache;
 };
 
 }
