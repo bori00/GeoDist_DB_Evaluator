@@ -122,7 +122,11 @@ public:
     LatencyEstimator(const DBSize& db_size, const Workload& workload) :
         kDBSize(db_size), kWorkload(workload) {}
 
-    virtual std::vector<Latency> GetLatencyForTransactionTypes();
+    virtual ~LatencyEstimator() = default;
+
+    virtual std::vector<Latency> GetSuccessLatencyForTransactionTypes();
+
+    virtual std::vector<Latency> GetAbortLatencyForTransactionTypes();
 
 private:
     const DBSize kDBSize;
