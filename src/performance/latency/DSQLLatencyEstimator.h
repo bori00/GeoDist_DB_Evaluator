@@ -17,6 +17,7 @@ namespace performance {
 
 // Represents the subset of TxnGeoCategory properties that affect latency in this model.
 struct DSQLLatencyCategory {
+    TxnAccessType access_type;
     TxnDataDistribution distribution;
     TransactionLocality locality;
 
@@ -41,24 +42,33 @@ struct DSQLLatencyCategory {
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
 
-    explicit DSQLLatencyCategory(const TxnGeoCategory& geo);
+    explicit DSQLLatencyCategory(const TxnType& txn_type);
 
     bool operator==(const DSQLLatencyCategory& other) const {
-        return distribution == other.distribution && locality == other.locality;
+        if (access_type != other.access_type) {
+            return false;
+        }
+        if (access_type == TxnAccessType::RO) {
+            return true;
+        }
+        return distribution == other.distribution &&
+               locality == other.locality;
     }
 
     bool operator<(const DSQLLatencyCategory& other) const {
+        if (access_type != other.access_type) {
+            return static_cast<int>(access_type) < static_cast<int>(other.access_type);
+        }
+        if (access_type == TxnAccessType::RO) {
+            return false;
+        }
         if (distribution != other.distribution) {
             return static_cast<int>(distribution) < static_cast<int>(other.distribution);
         }
         return static_cast<int>(locality) < static_cast<int>(other.locality);
     }
 
-    bool Matches(const TxnType& txn_type) const {
-        return txn_type.kTxnGeoCategory.kDistribution == distribution &&
-               txn_type.kTxnGeoCategory.kLocality == locality;
-    }
-
+    bool Matches(const TxnType& txn_type) const;
     void CalculateLatencies() const;
     double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
 };

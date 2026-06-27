@@ -10,7 +10,7 @@ namespace performance {
 // 1. Verify Matches() method of DSQLLatencyCategory matches correctly on distribution and locality,
 // ignoring TransactionDataReplication.
 TEST(DSQLLatencyEstimatorTest, CategoryMatching) {
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1); // Use RW pattern to ensure they aren't merged
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
@@ -37,7 +37,7 @@ TEST(DSQLLatencyEstimatorTest, CategoryMatching) {
 // 2. Verify that constructor throws on unknown/invalid category combinations.
 TEST(DSQLLatencyEstimatorTest, InvalidCategoryThrows) {
     TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     TxnType invalid_txn(invalid_geo, access_pattern);
 
@@ -65,7 +65,7 @@ TEST(DSQLLatencyEstimatorTest, InvalidCategoryThrows) {
 // Overlap Time Formula:
 // overlap_time = base_read_time_ms + compute_time_ms + (t_adjudicator_decide_wrtt_count * kWRTTMs)
 TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
@@ -108,7 +108,7 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
 // - THR = 10.0
 // abort_rate = 1.0 - (1.0 - 0.05)^(0.012 * 10.0) = 1.0 - 0.95^0.12
 TEST(DSQLLatencyEstimatorTest, GetAbortProbabilityMath) {
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_a(geo_a, access_pattern_sr);
@@ -122,7 +122,7 @@ TEST(DSQLLatencyEstimatorTest, GetAbortProbabilityMath) {
 TEST(DSQLLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
     DBSize db_size(3, 100);
 
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
@@ -200,6 +200,41 @@ TEST(DSQLLatencyEstimatorTest, AccessPatternParsing) {
     TxnType read_write_txn(geo_sr, read_write_access);
     DSQLLatencyCategory cat_rw(read_write_txn);
     EXPECT_EQ(cat_rw.access_type, TxnAccessType::RW);
+}
+
+// 7. Verify that all RO transactions are considered equivalent regardless of distribution and locality
+TEST(DSQLLatencyEstimatorTest, ROTransactionsEquivalence) {
+    FixedUniformTxnRegionalDataAccessPattern ro_pattern(2, 0); // RO
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, ro_pattern, ro_pattern);
+
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, access_pattern_sr);
+    TxnType txn_b(geo_b, access_pattern_mr);
+
+    DSQLLatencyCategory cat_a(txn_a);
+    DSQLLatencyCategory cat_b(txn_b);
+
+    // Latency should only include read time (6.0 ms) and compute time (6.0 ms)
+    EXPECT_DOUBLE_EQ(cat_a.success_latency_ms, 12.0);
+    EXPECT_DOUBLE_EQ(cat_b.success_latency_ms, 12.0);
+    EXPECT_DOUBLE_EQ(cat_a.abort_latency_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_b.abort_latency_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_a.overlap_time_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_b.overlap_time_ms, 0.0);
+
+    // Verify GetAbortProbability returns 0.0
+    EXPECT_DOUBLE_EQ(cat_a.GetAbortProbability(0.05, 10.0), 0.0);
+    EXPECT_DOUBLE_EQ(cat_b.GetAbortProbability(0.05, 10.0), 0.0);
+
+    // Should be equal and equivalent because both are RO
+    EXPECT_TRUE(cat_a == cat_b);
+    EXPECT_FALSE(cat_a < cat_b);
+    EXPECT_FALSE(cat_b < cat_a);
+    EXPECT_TRUE(cat_a.Matches(txn_b));
+    EXPECT_TRUE(cat_b.Matches(txn_a));
 }
 
 }

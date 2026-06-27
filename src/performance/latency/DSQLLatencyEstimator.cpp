@@ -4,13 +4,14 @@
 
 #include "DSQLLatencyEstimator.h"
 #include <stdexcept>
+#include "../workload/config/TxnDataAccessPattern.h"
 
 namespace performance {
 
 DSQLLatencyEstimator::DSQLLatencyEstimator(const DBSize& db_size, const Workload& workload)
     : LatencyEstimator(db_size, workload) {
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        categories_cache.insert(DSQLLatencyCategory(txn_type_data.kTxnType.kTxnGeoCategory));
+        categories_cache.insert(DSQLLatencyCategory(txn_type_data.kTxnType));
     }
 }
 
@@ -18,7 +19,7 @@ std::vector<std::shared_ptr<Latency>> DSQLLatencyEstimator::GetSuccessLatencyFor
     std::vector<std::shared_ptr<Latency>> results;
     results.reserve(kWorkload.kTxnTypes.size());
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType.kTxnGeoCategory);
+        DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType);
         auto it = categories_cache.find(relevant_geo);
         if (it != categories_cache.end()) {
             results.push_back(it->success_latency_ptr);
@@ -33,7 +34,7 @@ std::vector<std::shared_ptr<Latency>> DSQLLatencyEstimator::GetAbortLatencyForTr
     std::vector<std::shared_ptr<Latency>> results;
     results.reserve(kWorkload.kTxnTypes.size());
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType.kTxnGeoCategory);
+        DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType);
         auto it = categories_cache.find(relevant_geo);
         if (it != categories_cache.end()) {
             results.push_back(it->abort_latency_ptr);
@@ -44,11 +45,12 @@ std::vector<std::shared_ptr<Latency>> DSQLLatencyEstimator::GetAbortLatencyForTr
     return results;
 }
 
-DSQLLatencyCategory::DSQLLatencyCategory(const TxnGeoCategory& geo)
-    : distribution(geo.kDistribution),
-      locality(geo.kLocality),
+DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type)
+    : distribution(txn_type.kTxnGeoCategory.kDistribution),
+      locality(txn_type.kTxnGeoCategory.kLocality),
       base_read_time_ms(environment::kInRegionTxnReadTimeMs),
-      compute_time_ms(environment::kComputeTimeMs) {
+      compute_time_ms(environment::kComputeTimeMs),
+      access_type(txn_type.kTxnDataAccessPattern->kAccessType) {
 
     if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Home)) {
         t_adjudicator_decide_wrtt_count = 0.0;
@@ -81,23 +83,37 @@ DSQLLatencyCategory::DSQLLatencyCategory(const TxnGeoCategory& geo)
     CalculateLatencies();
 }
 
+bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
+    DSQLLatencyCategory temp(txn_type);
+    return *this == temp;
+}
+
 void DSQLLatencyCategory::CalculateLatencies() const {
-    success_latency_ms = base_read_time_ms + compute_time_ms +
-        (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
-         t_durable_wrtt_count + t_ack_wrtt_count) * environment::kWRTTMs;
+    if (access_type == TxnAccessType::RO) {
+        success_latency_ms = base_read_time_ms + compute_time_ms;
+        abort_latency_ms = 0.0;
+        overlap_time_ms = 0.0;
+    } else {
+        success_latency_ms = base_read_time_ms + compute_time_ms +
+            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
+             t_durable_wrtt_count + t_ack_wrtt_count) * environment::kWRTTMs;
 
-    abort_latency_ms = base_read_time_ms + compute_time_ms +
-        (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
-         t_reject_wrtt_count) * environment::kWRTTMs;
+        abort_latency_ms = base_read_time_ms + compute_time_ms +
+            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
+             t_reject_wrtt_count) * environment::kWRTTMs;
 
-    overlap_time_ms = base_read_time_ms + compute_time_ms +
-        (t_adjudicator_decide_wrtt_count * environment::kWRTTMs);
+        overlap_time_ms = base_read_time_ms + compute_time_ms +
+            (t_adjudicator_decide_wrtt_count * environment::kWRTTMs);
+    }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
 double DSQLLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {
+    if (access_type == TxnAccessType::RO) {
+        return 0.0;
+    }
     double overlap_time_seconds = overlap_time_ms / 1000.0;
     double abort_rate = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
     return abort_rate;
