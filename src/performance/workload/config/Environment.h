@@ -1,0 +1,38 @@
+//
+// Created by bori on 6/27/26.
+//
+
+#pragma once
+
+namespace performance {
+namespace environment {
+
+
+/**
+ *  Simplification: independently from the amount of data per transaction, we assume a constant
+ *  read time for the case when the data is read from the same region where the compute node is located.
+ *  We target transactions of a similar complexity as TPC-C NewOrder.
+ *  As an example, on a 3-nodes cluster with nodes geographically close to each other
+ *  such a transaction executes in <20 ms (e.g. see YugabyteDB measuremnets: https://docs.yugabyte.com/stable/benchmark/tpcc/high-scale-workloads/)
+ *  we set the read time to be 1/3 of this: 6ms.
+ */
+const int kInRegionTxnReadTimeMs = 6;
+
+/**
+ * Simplification: independently from the complexity of the transaction, we assume a constant
+ * compute time - the time between acquiring the read set and computing the write set.
+ * We target transactions of a similar complexity as TPC-C NewOrder.
+ * As an example, on a 3-nodes cluster with nodes geographically close to each other
+ * such a transaction executes in <20 ms (e.g. see YugabyteDB measuremnets: https://docs.yugabyte.com/stable/benchmark/tpcc/high-scale-workloads/)
+ * we set the compute time to be 1/3 of this: 6ms.
+ */
+const int kComputeTimeMs = 6;
+
+
+/**
+ * The latency of a cross-region network round-trip. Estimated based on https://cloudping.co/.
+ */
+const int kWRTTMs = 200;
+
+}
+}
