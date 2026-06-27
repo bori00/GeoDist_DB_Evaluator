@@ -7,6 +7,7 @@
 #include "LatencyEstimator.h"
 #include "TxnType.h"
 #include <map>
+#include <set>
 #include <memory>
 #include <cmath>
 #include <limits>
@@ -36,6 +37,10 @@ struct DSQLLatencyCategory {
     // can cause it not to be committed.
     mutable double overlap_time_ms = 0.0;
 
+    // Precomputed latency objects
+    mutable std::shared_ptr<Latency> success_latency_ptr;
+    mutable std::shared_ptr<Latency> abort_latency_ptr;
+
     explicit DSQLLatencyCategory(const TxnGeoCategory& geo);
 
     bool operator==(const DSQLLatencyCategory& other) const {
@@ -54,11 +59,8 @@ struct DSQLLatencyCategory {
                txn_type.kTxnGeoCategory.kLocality == locality;
     }
 
-
-    double GetAbortProbability(double prob_ww_conflict, int txn_per_second) const;
-
-private:
     void CalculateLatencies() const;
+    double GetAbortProbability(double Pcon, double THR) const;
 };
 
 class DSQLLatencyEstimator : public LatencyEstimator {
@@ -71,6 +73,8 @@ public:
 private:
     static std::shared_ptr<Latency> ComputeSuccessLatency(const DSQLLatencyCategory& category);
     static std::shared_ptr<Latency> ComputeAbortLatency(const DSQLLatencyCategory& category);
+
+    std::set<DSQLLatencyCategory> categories_cache;
 };
 
 }

@@ -8,49 +8,39 @@
 namespace performance {
 
 DSQLLatencyEstimator::DSQLLatencyEstimator(const DBSize& db_size, const Workload& workload)
-    : LatencyEstimator(db_size, workload) {}
+    : LatencyEstimator(db_size, workload) {
+    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
+        categories_cache.insert(DSQLLatencyCategory(txn_type_data.kTxnType.kTxnGeoCategory));
+    }
+}
 
 std::vector<std::shared_ptr<Latency>> DSQLLatencyEstimator::GetSuccessLatencyForTransactionTypes() {
-    std::map<DSQLLatencyCategory, std::shared_ptr<Latency>> cached_latencies;
-
-    // 1. Identify distinct categories and compute their latency
-    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType.kTxnGeoCategory);
-        if (cached_latencies.find(relevant_geo) == cached_latencies.end()) {
-            cached_latencies[relevant_geo] = ComputeSuccessLatency(relevant_geo);
-        }
-    }
-
-    // 2. Map the cached latencies back to all workload transaction types
     std::vector<std::shared_ptr<Latency>> results;
     results.reserve(kWorkload.kTxnTypes.size());
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
         DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType.kTxnGeoCategory);
-        results.push_back(cached_latencies[relevant_geo]);
+        auto it = categories_cache.find(relevant_geo);
+        if (it != categories_cache.end()) {
+            results.push_back(it->success_latency_ptr);
+        } else {
+            throw std::invalid_argument("Transaction category not found in cache");
+        }
     }
-
     return results;
 }
 
 std::vector<std::shared_ptr<Latency>> DSQLLatencyEstimator::GetAbortLatencyForTransactionTypes() {
-    std::map<DSQLLatencyCategory, std::shared_ptr<Latency>> cached_latencies;
-
-    // 1. Identify distinct categories and compute their latency
-    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-        DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType.kTxnGeoCategory);
-        if (cached_latencies.find(relevant_geo) == cached_latencies.end()) {
-            cached_latencies[relevant_geo] = ComputeAbortLatency(relevant_geo);
-        }
-    }
-
-    // 2. Map the cached latencies back to all workload transaction types
     std::vector<std::shared_ptr<Latency>> results;
     results.reserve(kWorkload.kTxnTypes.size());
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
         DSQLLatencyCategory relevant_geo(txn_type_data.kTxnType.kTxnGeoCategory);
-        results.push_back(cached_latencies[relevant_geo]);
+        auto it = categories_cache.find(relevant_geo);
+        if (it != categories_cache.end()) {
+            results.push_back(it->abort_latency_ptr);
+        } else {
+            throw std::invalid_argument("Transaction category not found in cache");
+        }
     }
-
     return results;
 }
 
@@ -102,12 +92,15 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 
     overlap_time_ms = base_read_time_ms + compute_time_ms +
         (t_adjudicator_decide_wrtt_count * environment::kWRTTMs);
+
+    success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
+    abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
-double DSQLLatencyCategory::GetAbortProbability(double prob_ww_conflict, int txn_per_second) const {
+double DSQLLatencyCategory::GetAbortProbability(double Pcon, double THR) const {
     double overlap_time_seconds = overlap_time_ms / 1000.0;
-    double prob_abort = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
-    return prob_abort;
+    double abort_rate = 1.0 - std::pow(1.0 - Pcon, overlap_time_seconds * THR);
+    return abort_rate;
 }
 
 std::shared_ptr<Latency> DSQLLatencyEstimator::ComputeSuccessLatency(const DSQLLatencyCategory& category) {
