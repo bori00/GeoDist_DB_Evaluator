@@ -11,8 +11,8 @@ namespace performance {
 
 class SpannerWithStallTimeLatencyEstimatorTest : public ::testing::Test {
 protected:
-    static PhaseConcurrentCounts CallGetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) {
-        return SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCounts(txn_type, arrival_rate_tps);
+    static PhaseConcurrentCounts CallGetPhaseConcurrentCounts(const SpannerWithStallTimeLatencyEstimator& estimator, const TxnType& txn_type, double arrival_rate_tps) {
+        return estimator.GetPhaseConcurrentCounts(txn_type, arrival_rate_tps);
     }
 
     static BlockerLatencies CallGetAdditionalLatencyCausedByBlockerTxn(const SpannerWithStallTimeLatencyEstimator& estimator, const TxnType& txn_type) {
@@ -125,16 +125,21 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetPhaseConcurrentCountsTest) {
     // Intuitively:
     // Spanner key MRR, MR, Remote has phase durations:
     // - no_locks_phase_1 = 0.5 WRTT -> 0.5 * 200 ms = 100 ms
-    // - only_read_locks = 1.0 WRTT -> 1.0 * 200 ms = 200 ms
+    // - only_read_locks = 1.0 * WRTT + compute_time = 1.0 * 200 ms + 6.0 ms = 206 ms
     // - read_write_locks = 3.0 WRTT -> 3.0 * 200 ms = 600 ms
     // - no_locks_phase_2 = 0.0 WRTT -> 0 ms
     //
     // For arrival rate = 10.0 tps:
     // - no_locks_1: 10 tps * 0.100s = 1.0 concurrent txns
-    // - read_locks: 10 tps * 0.200s = 2.0 concurrent txns
+    // - read_locks: 10 tps * 0.206s = 2.06 concurrent txns -> truncated to integer 2
     // - read_write_locks: 10 tps * 0.600s = 6.0 concurrent txns
     // - no_locks_2: 10 tps * 0.0s = 0.0 concurrent txns
-    PhaseConcurrentCounts cc = CallGetPhaseConcurrentCounts(txn_mr, 10.0);
+    DBSize db_size(3, 100);
+    std::vector<TxnTypeAndData> txn_types = { {txn_mr, 1.0} };
+    Workload workload(10, txn_types);
+    SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
+
+    PhaseConcurrentCounts cc = CallGetPhaseConcurrentCounts(estimator, txn_mr, 10.0);
 
     EXPECT_DOUBLE_EQ(cc.no_locks_1_concurrent_txn_count, 1.0);
     EXPECT_DOUBLE_EQ(cc.read_locks_concurrent_txn_count, 2.0);

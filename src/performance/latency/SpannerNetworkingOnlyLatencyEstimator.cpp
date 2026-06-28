@@ -37,6 +37,11 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         }
         success_latency_ms = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs + wrtt_count * environment::kWRTTMs;
         abort_latency_ms = 0.0;
+
+        no_locks_phase_1_ms = success_latency_ms;
+        only_read_locks_ms = 0.0;
+        read_write_locks_ms = 0.0;
+        no_locks_phase_2_ms = 0.0;
     } else {
         SpannerGeoKey key{replication, distribution, locality};
         auto it = kSpannerPhaseLatenciesMap.find(key);
@@ -57,6 +62,11 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 
         success_latency_ms = total_latency_wrtts;
         abort_latency_ms = total_latency_wrtts;
+
+        no_locks_phase_1_ms = no_locks_phase_1;
+        only_read_locks_ms = only_read_locks;
+        read_write_locks_ms = read_write_locks;
+        no_locks_phase_2_ms = no_locks_phase_2;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
@@ -70,6 +80,20 @@ double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double /* */, d
 SpannerNetworkingOnlyLatencyEstimator::SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload)
     : CachingCategoricalLatencyEstimator<SpannerNetworkingOnlyLatencyCategory>(db_size, workload) {
     PopulateCache();
+}
+
+SpannerPhaseLatencies SpannerNetworkingOnlyLatencyEstimator::GetPhaseLatencies(const TxnType& txn_type) const {
+    SpannerNetworkingOnlyLatencyCategory cat(txn_type);
+    auto it = categories_cache.find(cat);
+    if (it != categories_cache.end()) {
+        return {
+            it->no_locks_phase_1_ms,
+            it->only_read_locks_ms,
+            it->read_write_locks_ms,
+            it->no_locks_phase_2_ms
+        };
+    }
+    throw std::invalid_argument("Unknown transaction category combination");
 }
 
 }

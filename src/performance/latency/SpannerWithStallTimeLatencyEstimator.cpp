@@ -105,7 +105,7 @@ BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetAdditionalLatencyCause
     return bl;
 }
 
-PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) {
+PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) const {
     PhaseConcurrentCounts cc;
     if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
         cc.no_locks_1_concurrent_txn_count = 0.0;
@@ -114,34 +114,26 @@ PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCo
         cc.no_locks_2_concurrent_txn_count = 0.0;
         return cc;
     }
-    SpannerGeoKey key{
-        txn_type.kTxnGeoCategory.kDataReplication,
-        txn_type.kTxnGeoCategory.kDistribution,
-        txn_type.kTxnGeoCategory.kLocality
-    };
-    auto it = kSpannerPhaseLatenciesMap.find(key);
-    if (it == kSpannerPhaseLatenciesMap.end()) {
-        throw std::invalid_argument("Unknown transaction category combination");
-    }
+
+    SpannerPhaseLatencies phases = networking_estimator.GetPhaseLatencies(txn_type);
 
     cc.no_locks_1_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, it->second.no_locks_phase_1 * environment::kWRTTMs);
+        arrival_rate_tps, phases.no_locks_phase_1);
     cc.read_locks_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, it->second.only_read_locks * environment::kWRTTMs);
+        arrival_rate_tps, phases.only_read_locks);
     cc.read_write_locks_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, it->second.read_write_locks * environment::kWRTTMs);
+        arrival_rate_tps, phases.read_write_locks);
     cc.no_locks_2_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, it->second.no_locks_phase_2 * environment::kWRTTMs);
+        arrival_rate_tps, phases.no_locks_phase_2);
 
     return cc;
 }
 
 SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const DBSize& db_size, const Workload& workload)
-    : LatencyEstimator(db_size, workload) {
+    : LatencyEstimator(db_size, workload), networking_estimator(db_size, workload) {
 
     double transaction_count_per_second = workload.kTxnPerSecond;
 
-    SpannerNetworkingOnlyLatencyEstimator networking_estimator(db_size, workload);
     auto base_success_latencies = networking_estimator.GetSuccessLatencyForTransactionTypes();
     auto base_abort_latencies = networking_estimator.GetAbortLatencyForTransactionTypes();
 
