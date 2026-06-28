@@ -63,7 +63,7 @@ public:
     }
 
 private:
-    friend class SpannerWithStallTimeLatencyEstimatorTest_BlockerLatenciesRefactor_Test;
+    friend class SpannerWithStallTimeLatencyEstimatorTest;
 
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
@@ -99,7 +99,7 @@ private:
      * @brief Calculates the Wound-Wait abort rate for a blocked transaction.
      */
     double CalculateAbortRate(
-        size_t aborted_idx,
+        size_t blocked_idx,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const;
 
