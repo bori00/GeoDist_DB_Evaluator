@@ -81,7 +81,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyEstimator::ConvolveLatencyDistr
     return DistributionOfLatency(values_and_probs);
 }
 
-BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) {
+BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
     if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
         bl.additional_latency_by_read_lock = 0.0;
@@ -158,13 +158,16 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
         txn_concurrent_counts[i] = GetPhaseConcurrentCounts(txn.kTxnType, txn_rate);
     }
 
-    // 2. Precalculate conflict probabilities between each pair of transaction types in the workload
-    std::vector<std::vector<ConflictProbability>> conflict_matrix(num_txns, std::vector<ConflictProbability>(num_txns));
+    // 2. Precalculate conflict probabilities between each pair of transaction types in the workload.
+    // blocker_blocked_conflict_matrix[i][j] represents:
+    //   - first index [i]: blocker transaction type
+    //   - second index [j]: blocked transaction type
+    std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(num_txns, std::vector<ConflictProbability>(num_txns));
     for (size_t i = 0; i < num_txns; ++i) {
         for (size_t j = 0; j < num_txns; ++j) {
-            conflict_matrix[i][j] = ConflictProbEvaluator::Evaluate(
-                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
-                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern,
+            blocker_blocked_conflict_matrix[i][j] = ConflictProbEvaluator::Evaluate(
+                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, // blocker
+                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern, // blocked
                 db_size
             );
         }
@@ -185,11 +188,11 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             abort_probabilities[i] = 0.0;
         } else {
             DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(
-                i, base_success_latency_ms, txn_concurrent_counts, conflict_matrix
+                i, base_success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix
             );
             success_latencies[i] = std::make_shared<DistributionOfLatency>(success_latency_dist);
             abort_latencies[i] = success_latencies[i];
-            abort_probabilities[i] = CalculateAbortRate(i, txn_concurrent_counts, conflict_matrix);
+            abort_probabilities[i] = CalculateAbortRate(i, txn_concurrent_counts, blocker_blocked_conflict_matrix);
         }
     }
 }
@@ -197,7 +200,7 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
 double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
     size_t blocked_idx,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
-    const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const {
+    const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
     const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
     const auto& blocked_txn_type = blocked_txn.kTxnType;
@@ -225,7 +228,8 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
             continue;
         }
 
-        const ConflictProbability& p = conflict_matrix[blocked_idx][j];
+        // blocker is blocked_idx (our txn holding the lock), blocked is j (aborter requesting lock)
+        const ConflictProbability& p = blocker_blocked_conflict_matrix[blocked_idx][j];
         double p_rw = p.prob_rw;
         double p_wr = p.prob_wr;
         double p_ww = p.prob_ww;
@@ -279,7 +283,7 @@ std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
 SpannerWithStallTimeLatencyEstimator::CalculateReadAndWriteStallDistributions(
     size_t blocked_idx,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
-    const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const {
+    const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
     const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
     const auto& blocked_txn_type = blocked_txn.kTxnType;
@@ -295,7 +299,8 @@ SpannerWithStallTimeLatencyEstimator::CalculateReadAndWriteStallDistributions(
             continue;
         }
 
-        const ConflictProbability& p = conflict_matrix[j][blocked_idx];
+        // blocker is j, blocked is blocked_idx
+        const ConflictProbability& p = blocker_blocked_conflict_matrix[j][blocked_idx];
         double concurrent_read_B = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
         double concurrent_write_B = txn_concurrent_counts[j].read_write_locks_concurrent_txn_count;
 
@@ -320,10 +325,10 @@ DistributionOfLatency SpannerWithStallTimeLatencyEstimator::CalculateSuccessLate
     size_t blocked_idx,
     double base_success_latency_ms,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
-    const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const {
+    const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
     auto [dist_read_locks, dist_write_locks] = CalculateReadAndWriteStallDistributions(
-        blocked_idx, txn_concurrent_counts, conflict_matrix
+        blocked_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
     DistributionOfLatency additional_latency_dist = ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
