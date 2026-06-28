@@ -122,29 +122,41 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetPhaseConcurrentCountsTest) {
     TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr(geo_mr, access_pattern_mr);
 
-    // Intuitively:
-    // Spanner key MRR, MR, Remote has phase durations:
-    // - no_locks_phase_1 = 0.5 WRTT -> 0.5 * 200 ms = 100 ms
-    // - only_read_locks = 1.0 * WRTT + compute_time = 1.0 * 200 ms + 6.0 ms = 206 ms
-    // - read_write_locks = 3.0 WRTT -> 3.0 * 200 ms = 600 ms
-    // - no_locks_phase_2 = 0.0 WRTT -> 0 ms
-    //
-    // For arrival rate = 10.0 tps:
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_sr_home(geo_sr, access_pattern_sr);
+
+    DBSize db_size(3, 100);
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_mr, 0.5},
+        {txn_sr_home, 0.5}
+    };
+    Workload workload(20, txn_types);
+    SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
+
+    // 1. For txn_mr at arrival rate = 10.0 tps:
     // - no_locks_1: 10 tps * 0.100s = 1.0 concurrent txns
     // - read_locks: 10 tps * 0.206s = 2.06 concurrent txns
     // - read_write_locks: 10 tps * 0.600s = 6.0 concurrent txns
     // - no_locks_2: 10 tps * 0.0s = 0.0 concurrent txns
-    DBSize db_size(3, 100);
-    std::vector<TxnTypeAndData> txn_types = { {txn_mr, 1.0} };
-    Workload workload(10, txn_types);
-    SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
+    PhaseConcurrentCounts cc_mr = CallGetPhaseConcurrentCounts(estimator, txn_mr, 10.0);
 
-    PhaseConcurrentCounts cc = CallGetPhaseConcurrentCounts(estimator, txn_mr, 10.0);
+    EXPECT_DOUBLE_EQ(cc_mr.no_locks_1_concurrent_txn_count, 1.0);
+    EXPECT_DOUBLE_EQ(cc_mr.read_locks_concurrent_txn_count, 2.06);
+    EXPECT_DOUBLE_EQ(cc_mr.read_write_locks_concurrent_txn_count, 6.0);
+    EXPECT_DOUBLE_EQ(cc_mr.no_locks_2_concurrent_txn_count, 0.0);
 
-    EXPECT_DOUBLE_EQ(cc.no_locks_1_concurrent_txn_count, 1.0);
-    EXPECT_DOUBLE_EQ(cc.read_locks_concurrent_txn_count, 2.06);
-    EXPECT_DOUBLE_EQ(cc.read_write_locks_concurrent_txn_count, 6.0);
-    EXPECT_DOUBLE_EQ(cc.no_locks_2_concurrent_txn_count, 0.0);
+    // 2. For txn_sr_home at arrival rate = 100.0 tps:
+    // - no_locks_1: 100 tps * 0.006s (fallback read time) = 0.6 concurrent txns
+    // - read_locks: 100 tps * (0.0s + 0.006s compute time) = 0.6 concurrent txns
+    // - read_write_locks: 100 tps * 0.006s (fallback write time) = 0.6 concurrent txns
+    // - no_locks_2: 100 tps * 0.0s = 0.0 concurrent txns
+    PhaseConcurrentCounts cc_sr = CallGetPhaseConcurrentCounts(estimator, txn_sr_home, 100.0);
+
+    EXPECT_DOUBLE_EQ(cc_sr.no_locks_1_concurrent_txn_count, 0.6);
+    EXPECT_DOUBLE_EQ(cc_sr.read_locks_concurrent_txn_count, 0.6);
+    EXPECT_DOUBLE_EQ(cc_sr.read_write_locks_concurrent_txn_count, 0.6);
+    EXPECT_DOUBLE_EQ(cc_sr.no_locks_2_concurrent_txn_count, 0.0);
 }
 
 // 6. Test GetAdditionalLatencyCausedByBlockerTxn function
