@@ -158,6 +158,35 @@ private:
         size_t blocked_idx,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const;
+
+    /**
+     * @brief Calculates the success latency distribution (including stalls) for a RW or WO transaction.
+     * 
+     * @param blocked_idx Index of the transaction type in the workload.
+     * @param base_success_latency_ms Base success latency of the transaction.
+     * @param txn_concurrent_counts Precalculated concurrent transaction counts per txn type.
+     * @param conflict_matrix Precalculated conflict probability matrix.
+     * @return The constructed DistributionOfLatency representing final success latency.
+     */
+    DistributionOfLatency CalculateSuccessLatencyDistribution(
+        size_t blocked_idx,
+        double base_success_latency_ms,
+        const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
+        const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const;
+
+    /**
+     * @brief Calculates the read and write lock acquisition stall latency distributions.
+     * 
+     * @param blocked_idx Index of the blocked transaction type in the workload.
+     * @param txn_concurrent_counts Precalculated concurrent transaction counts per txn type.
+     * @param conflict_matrix Precalculated conflict probability matrix.
+     * @return A pair of distributions: the first for read locks, the second for write locks.
+     */
+    std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
+    CalculateReadAndWriteStallDistributions(
+        size_t blocked_idx,
+        const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
+        const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const;
 };
 
 }

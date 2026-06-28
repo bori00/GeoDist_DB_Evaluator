@@ -221,47 +221,10 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             category_A.success_latency_ptr = std::make_shared<ConstantLatency>(category_A.success_latency_ms);
             category_A.abort_latency_ptr = std::make_shared<ConstantLatency>(category_A.abort_latency_ms);
         } else {
-            SpannerGeoKey key{category_A.replication, category_A.distribution, category_A.locality};
-            auto it = kSpannerPhaseLatenciesMap.find(key);
-            if (it == kSpannerPhaseLatenciesMap.end()) {
-                throw std::invalid_argument("Unknown transaction category combination");
-            }
-
-            double d_p1 = it->second.no_locks_phase_1;
-            double d_read = it->second.only_read_locks;
-
-            std::vector<ValueAndProb<double>> read_lock_events;
-            std::vector<ValueAndProb<double>> write_lock_events;
-
-            for (size_t j = 0; j < num_txns; ++j) {
-                const auto& txn_B = kWorkload.kTxnTypes[j];
-                SpannerWithStallTimeLatencyCategory category_B(txn_B.kTxnType);
-                if (category_B.access_type == TxnAccessType::RO) {
-                    continue;
-                }
-
-                const ConflictProbability& p = conflict_matrix[j][i];
-                double concurrent_read_B = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
-                double concurrent_write_B = txn_concurrent_counts[j].read_write_locks_concurrent_txn_count;
-
-                double prob_rw_conflict = 1.0 - std::pow(1.0 - p.prob_rw, concurrent_read_B + concurrent_write_B);
-                double prob_wr_conflict = 1.0 - std::pow(1.0 - p.prob_wr, concurrent_write_B);
-                double prob_ww_conflict = 1.0 - std::pow(1.0 - p.prob_ww, concurrent_write_B);
-
-                BlockerLatencies bl = blocker_latencies_map[category_B];
-
-                read_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_wr_conflict);
-                write_lock_events.emplace_back(bl.additional_latency_by_read_lock, prob_rw_conflict);
-                write_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_ww_conflict);
-            }
-
-            std::vector<ValueAndProb<double>> dist_read_locks = CalculateMaxLatencyDistribution(read_lock_events);
-            std::vector<ValueAndProb<double>> dist_write_locks = CalculateMaxLatencyDistribution(write_lock_events);
-
-            DistributionOfLatency additional_latency_dist = ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
-            auto success_latency_ptr = std::make_shared<DistributionOfLatency>(
-                additional_latency_dist.Shift(base_success_latency_ms)
+            DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(
+                i, base_success_latency_ms, txn_concurrent_counts, conflict_matrix
             );
+            auto success_latency_ptr = std::make_shared<DistributionOfLatency>(success_latency_dist);
 
             category_A.success_latency_ptr = success_latency_ptr;
             category_A.abort_latency_ptr = success_latency_ptr;
@@ -327,7 +290,7 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
             aborter_concurrent_read * pct_read_to_write
         );
 
-        // TODO(bori00): verify the next 4 for
+        // TODO(bori00): verify the next 4 formulas
         double pct_p1_to_read = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - time_to_our_write_locks) / aborter_d_p1 : 0.0;
         double count_threatening_our_writes_wr = aborter_concurrent_p1 * pct_p1_to_read;
 
@@ -350,4 +313,60 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
     return 1.0 - prob_survival_overall;
 }
 
+std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
+SpannerWithStallTimeLatencyEstimator::CalculateReadAndWriteStallDistributions(
+    size_t blocked_idx,
+    const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
+    const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const {
+
+    const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
+    SpannerWithStallTimeLatencyCategory category_A(blocked_txn.kTxnType);
+
+    std::vector<ValueAndProb<double>> read_lock_events;
+    std::vector<ValueAndProb<double>> write_lock_events;
+
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    for (size_t j = 0; j < num_txns; ++j) {
+        const auto& txn_B = kWorkload.kTxnTypes[j];
+        SpannerWithStallTimeLatencyCategory category_B(txn_B.kTxnType);
+        if (category_B.access_type == TxnAccessType::RO) {
+            continue;
+        }
+
+        const ConflictProbability& p = conflict_matrix[j][blocked_idx];
+        double concurrent_read_B = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
+        double concurrent_write_B = txn_concurrent_counts[j].read_write_locks_concurrent_txn_count;
+
+        double prob_rw_conflict = 1.0 - std::pow(1.0 - p.prob_rw, concurrent_read_B + concurrent_write_B);
+        double prob_wr_conflict = 1.0 - std::pow(1.0 - p.prob_wr, concurrent_write_B);
+        double prob_ww_conflict = 1.0 - std::pow(1.0 - p.prob_ww, concurrent_write_B);
+
+        BlockerLatencies bl = blocker_latencies_map.at(category_B);
+
+        read_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_wr_conflict);
+        write_lock_events.emplace_back(bl.additional_latency_by_read_lock, prob_rw_conflict);
+        write_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_ww_conflict);
+    }
+
+    return {
+        CalculateMaxLatencyDistribution(read_lock_events),
+        CalculateMaxLatencyDistribution(write_lock_events)
+    };
 }
+
+DistributionOfLatency SpannerWithStallTimeLatencyEstimator::CalculateSuccessLatencyDistribution(
+    size_t blocked_idx,
+    double base_success_latency_ms,
+    const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
+    const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const {
+
+    auto [dist_read_locks, dist_write_locks] = CalculateReadAndWriteStallDistributions(
+        blocked_idx, txn_concurrent_counts, conflict_matrix
+    );
+
+    DistributionOfLatency additional_latency_dist = ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
+    return additional_latency_dist.Shift(base_success_latency_ms);
+}
+
+}
+
