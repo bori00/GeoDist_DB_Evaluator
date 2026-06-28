@@ -123,4 +123,76 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, CachingAndLookup) {
     EXPECT_NEAR(dist_lat->GetPercentile(1.00), 18.0, 1e-3);
 }
 
+// 5. Verify the refactored BlockerLatencies and GetAdditionalLatencyCausedByBlockerTxn logic
+TEST(SpannerWithStallTimeLatencyEstimatorTest, BlockerLatenciesRefactor) {
+    DBSize db_size(3, 100);
+    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_sr);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_a, 1.0}
+    };
+    Workload workload(10, txn_types);
+
+    SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
+
+    // Get a category matching geo_a, and check blocker latency calculations
+    SpannerWithStallTimeLatencyCategory category_a(txn_a);
+    BlockerLatencies bl = estimator.GetAdditionalLatencyCausedByBlockerTxn(category_a);
+
+    // Let's get the values of d_read and d_write from kSpannerPhaseLatenciesMap for SRR_SR_Home (our geo_a)
+    // Key: SRR, SR, Home
+    SpannerGeoKey key{TransactionDataReplication::SRR, TxnDataDistribution::SR, TransactionLocality::Home};
+    auto it = kSpannerPhaseLatenciesMap.find(key);
+    ASSERT_NE(it, kSpannerPhaseLatenciesMap.end());
+
+    double expected_read_lock_lat = (it->second.only_read_locks + it->second.read_write_locks) / 2.0;
+    double expected_write_lock_lat = it->second.read_write_locks / 2.0;
+
+    EXPECT_DOUBLE_EQ(bl.additional_latency_by_read_lock, expected_read_lock_lat);
+    EXPECT_DOUBLE_EQ(bl.additional_latency_by_write_lock, expected_write_lock_lat);
+
+    // Verify RO category yields 0.0 blocker latency
+    FixedUniformTxnRegionalDataAccessPattern ro_pattern(2, 0); // read-only pattern
+    auto access_pattern_ro = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
+    TxnType txn_ro(geo_a, access_pattern_ro);
+    SpannerWithStallTimeLatencyCategory category_ro(txn_ro);
+    BlockerLatencies bl_ro = estimator.GetAdditionalLatencyCausedByBlockerTxn(category_ro);
+    EXPECT_DOUBLE_EQ(bl_ro.additional_latency_by_read_lock, 0.0);
+    EXPECT_DOUBLE_EQ(bl_ro.additional_latency_by_write_lock, 0.0);
 }
+
+// 6. Verify contention latency calculations with multiple transaction types
+TEST(SpannerWithStallTimeLatencyEstimatorTest, MultiTxnContention) {
+    DBSize db_size(1, 2);
+
+    FixedUniformTxnRegionalDataAccessPattern pattern_a(2, 2);
+    auto access_pattern_a = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, pattern_a, pattern_a);
+    TxnGeoCategory geo_a(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_a);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_a, 0.6},
+        {txn_a, 0.4}
+    };
+    Workload workload(100, txn_types);
+
+    SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
+
+    auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
+    ASSERT_EQ(success_latencies.size(), 2);
+
+    auto dist_lat_0 = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[0]);
+    auto dist_lat_1 = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[1]);
+    ASSERT_NE(dist_lat_0, nullptr);
+    ASSERT_NE(dist_lat_1, nullptr);
+
+    EXPECT_GT(dist_lat_0->GetPercentile(0.99), 402.0);
+    EXPECT_GT(dist_lat_1->GetPercentile(0.99), 402.0);
+}
+
+}
+
+
