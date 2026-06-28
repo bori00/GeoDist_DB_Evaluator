@@ -21,9 +21,6 @@ struct DSQLLatencyCategory {
     TxnDataDistribution distribution;
     TransactionLocality locality;
 
-    mutable double success_latency_ms = 0.0;
-    mutable double abort_latency_ms = 0.0;
-
     // This is the time from the transaction start until the adjudicator decided whether it can commit.
     // Concurrent transactions which committed in this time are the ones which, if conflicted with the current transaction,
     // can cause it not to be committed.

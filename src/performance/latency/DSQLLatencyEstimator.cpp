@@ -28,6 +28,9 @@ void DSQLLatencyCategory::CalculateLatencies() const {
     double base_read_time_ms = environment::kInRegionTxnReadTimeMs;
     double compute_time_ms = environment::kComputeTimeMs;
 
+    double success_latency_ms = 0.0;
+    double abort_latency_ms = 0.0;
+
     if (access_type == TxnAccessType::RO) {
         success_latency_ms = base_read_time_ms + compute_time_ms;
         abort_latency_ms = 0.0;

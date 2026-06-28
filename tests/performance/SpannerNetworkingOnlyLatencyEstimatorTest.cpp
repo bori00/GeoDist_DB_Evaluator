@@ -72,8 +72,8 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     SpannerNetworkingOnlyLatencyCategory category_a(txn_a);
     category_a.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(category_a.success_latency_ms, 18.0);
-    EXPECT_DOUBLE_EQ(category_a.abort_latency_ms, 18.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.success_latency_ptr)->kLatencyMs, 18.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.abort_latency_ptr)->kLatencyMs, 18.0);
 
     // Case 2: MRR - MR - Remote
     // Phases (p1, p2, p3, p4) = (0.5, 1.0, 3.0, 0.0) -> (100.0, 206.0, 600.0, 0.0)
@@ -83,8 +83,8 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     SpannerNetworkingOnlyLatencyCategory category_c(txn_c);
     category_c.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(category_c.success_latency_ms, 906.0);
-    EXPECT_DOUBLE_EQ(category_c.abort_latency_ms, 906.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.success_latency_ptr)->kLatencyMs, 906.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.abort_latency_ptr)->kLatencyMs, 906.0);
 }
 
 // 4. Verify GetAbortProbability is constant zero
@@ -198,16 +198,16 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, ROTransactionsLatencyAndOrdering
     cat_c.CalculateLatencies();
 
     // SR, Home -> 0 WRTT: Latency = 12.0 ms
-    EXPECT_DOUBLE_EQ(cat_a.success_latency_ms, 12.0);
-    EXPECT_DOUBLE_EQ(cat_a.abort_latency_ms, 0.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.success_latency_ptr)->kLatencyMs, 12.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.abort_latency_ptr)->kLatencyMs, 0.0);
 
     // MR, Remote -> 1 WRTT: Latency = 212.0 ms
-    EXPECT_DOUBLE_EQ(cat_b.success_latency_ms, 212.0);
-    EXPECT_DOUBLE_EQ(cat_b.abort_latency_ms, 0.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.success_latency_ptr)->kLatencyMs, 212.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.abort_latency_ptr)->kLatencyMs, 0.0);
 
     // SR, Remote -> 1 WRTT: Latency = 212.0 ms
-    EXPECT_DOUBLE_EQ(cat_c.success_latency_ms, 212.0);
-    EXPECT_DOUBLE_EQ(cat_c.abort_latency_ms, 0.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_c.success_latency_ptr)->kLatencyMs, 212.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_c.abort_latency_ptr)->kLatencyMs, 0.0);
 
     // Verify GetAbortProbability returns 0.0
     EXPECT_DOUBLE_EQ(cat_a.GetAbortProbability(0.05, 10.0), 0.0);

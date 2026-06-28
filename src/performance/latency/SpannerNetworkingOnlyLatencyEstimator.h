@@ -46,8 +46,6 @@ struct SpannerNetworkingOnlyLatencyCategory {
     TransactionLocality locality;
     TransactionDataReplication replication;
 
-    mutable double success_latency_ms = 0.0;
-    mutable double abort_latency_ms = 0.0;
 
     // Precomputed latency objects
     mutable std::shared_ptr<Latency> success_latency_ptr;

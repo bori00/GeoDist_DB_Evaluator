@@ -80,8 +80,8 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     DSQLLatencyCategory category_a(txn_a);
     category_a.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(category_a.success_latency_ms, 212.0);
-    EXPECT_DOUBLE_EQ(category_a.abort_latency_ms, 12.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.success_latency_ptr)->kLatencyMs, 212.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.abort_latency_ptr)->kLatencyMs, 12.0);
     EXPECT_DOUBLE_EQ(category_a.overlap_time_ms, 12.0);
 
     // Case 2: MR - Remote (Multi-Region Remote)
@@ -94,8 +94,8 @@ TEST(DSQLLatencyEstimatorTest, PrecomputedCategoryLatencies) {
     DSQLLatencyCategory category_c(txn_c);
     category_c.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(category_c.success_latency_ms, 512.0);
-    EXPECT_DOUBLE_EQ(category_c.abort_latency_ms, 312.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.success_latency_ptr)->kLatencyMs, 512.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.abort_latency_ptr)->kLatencyMs, 312.0);
     EXPECT_DOUBLE_EQ(category_c.overlap_time_ms, 112.0);
 }
 
@@ -224,10 +224,10 @@ TEST(DSQLLatencyEstimatorTest, ROTransactionsEquivalence) {
     cat_b.CalculateLatencies();
 
     // Latency should only include read time (6.0 ms) and compute time (6.0 ms)
-    EXPECT_DOUBLE_EQ(cat_a.success_latency_ms, 12.0);
-    EXPECT_DOUBLE_EQ(cat_b.success_latency_ms, 12.0);
-    EXPECT_DOUBLE_EQ(cat_a.abort_latency_ms, 0.0);
-    EXPECT_DOUBLE_EQ(cat_b.abort_latency_ms, 0.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.success_latency_ptr)->kLatencyMs, 12.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.success_latency_ptr)->kLatencyMs, 12.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.abort_latency_ptr)->kLatencyMs, 0.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.abort_latency_ptr)->kLatencyMs, 0.0);
     EXPECT_DOUBLE_EQ(cat_a.overlap_time_ms, 0.0);
     EXPECT_DOUBLE_EQ(cat_b.overlap_time_ms, 0.0);
 

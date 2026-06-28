@@ -23,6 +23,9 @@ bool SpannerNetworkingOnlyLatencyCategory::Matches(const TxnType& txn_type) cons
 }
 
 void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
+    double success_latency_ms = 0.0;
+    double abort_latency_ms = 0.0;
+
     if (access_type == TxnAccessType::RO) {
         double wrtt_count = 0.0;
         if (locality == TransactionLocality(TransactionLocality::Home)) {

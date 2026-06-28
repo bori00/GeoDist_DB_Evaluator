@@ -215,11 +215,9 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
         double base_abort_latency_ms = std::dynamic_pointer_cast<ConstantLatency>(base_abort_latencies[i])->kLatencyMs;
 
         if (category_A.access_type == TxnAccessType::RO) {
-            category_A.success_latency_ms = base_success_latency_ms;
-            category_A.abort_latency_ms = base_abort_latency_ms;
             category_A.abort_probability = 0.0;
-            category_A.success_latency_ptr = std::make_shared<ConstantLatency>(category_A.success_latency_ms);
-            category_A.abort_latency_ptr = std::make_shared<ConstantLatency>(category_A.abort_latency_ms);
+            category_A.success_latency_ptr = std::make_shared<ConstantLatency>(base_success_latency_ms);
+            category_A.abort_latency_ptr = std::make_shared<ConstantLatency>(base_abort_latency_ms);
         } else {
             DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(
                 i, base_success_latency_ms, txn_concurrent_counts, conflict_matrix
@@ -229,8 +227,6 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             category_A.success_latency_ptr = success_latency_ptr;
             category_A.abort_latency_ptr = success_latency_ptr;
             category_A.abort_probability = CalculateAbortRate(i, txn_concurrent_counts, conflict_matrix);
-            category_A.success_latency_ms = base_success_latency_ms;
-            category_A.abort_latency_ms = base_abort_latency_ms;
         }
 
         categories_cache.insert(category_A);

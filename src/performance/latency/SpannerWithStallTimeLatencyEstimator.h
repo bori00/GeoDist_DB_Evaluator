@@ -24,8 +24,6 @@ struct SpannerWithStallTimeLatencyCategory {
     TransactionLocality locality;
     TransactionDataReplication replication;
 
-    mutable double success_latency_ms = 0.0;
-    mutable double abort_latency_ms = 0.0;
     mutable double abort_probability = 0.0;
 
     // Precomputed latency objects
