@@ -53,6 +53,8 @@ add_library(performance
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
         src/performance/workload/config/Workload.h
+        src/performance/workload/config/WorkloadJsonReader.cpp
+        src/performance/workload/config/WorkloadJsonReader.h
         src/performance/latency/LatencyEstimator.h
         src/performance/latency/DSQLLatencyEstimator.cpp
         src/performance/latency/DSQLLatencyEstimator.h
@@ -62,6 +64,8 @@ add_library(performance
         src/performance/latency/SpannerWithStallTimeLatencyEstimator.h
         src/performance/workload/config/Environment.h
 )
+
+target_link_libraries(performance PUBLIC PkgConfig::JSONCPP)
 
 target_link_libraries(reliability PRIVATE Boost::boost)
 
@@ -108,7 +112,8 @@ add_executable(reliability_tests
         tests/performance/DistributionOfLatencyTest.cpp
         tests/performance/DSQLLatencyEstimatorTest.cpp
         tests/performance/SpannerNetworkingOnlyLatencyEstimatorTest.cpp
-        tests/performance/SpannerWithStallTimeLatencyEstimatorTest.cpp)
+        tests/performance/SpannerWithStallTimeLatencyEstimatorTest.cpp
+        tests/performance/WorkloadJsonReaderTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

@@ -4,6 +4,9 @@
 
 #pragma once
 #include <cstdint>
+#include <json/json.h>
+#include <stdexcept>
+#include <string>
 
 namespace performance {
 
@@ -27,6 +30,16 @@ public:
     constexpr bool operator==(Value a) const { return value == a; }
     constexpr bool operator!=(Value a) const { return value != a; }
 
+    static TxnDataDistribution FromJson(const Json::Value& val) {
+        if (!val.isString()) {
+            throw std::invalid_argument("Distribution must be a string");
+        }
+        std::string s = val.asString();
+        if (s == "SR") return SR;
+        if (s == "MR") return MR;
+        throw std::invalid_argument("Invalid distribution value: " + s);
+    }
+
 private:
     Value value;
 };
@@ -48,6 +61,16 @@ public:
     explicit operator bool() const = delete;
     constexpr bool operator==(TransactionDataReplication a) const { return value == a.value; }
     constexpr bool operator!=(TransactionDataReplication a) const { return value != a.value; }
+
+    static TransactionDataReplication FromJson(const Json::Value& val) {
+        if (!val.isString()) {
+            throw std::invalid_argument("Replication must be a string");
+        }
+        std::string s = val.asString();
+        if (s == "SRR") return SRR;
+        if (s == "MRR") return MRR;
+        throw std::invalid_argument("Invalid replication value: " + s);
+    }
 
 private:
     Value value;
@@ -71,6 +94,16 @@ public:
     constexpr bool operator==(TransactionLocality a) const { return value == a.value; }
     constexpr bool operator!=(TransactionLocality a) const { return value != a.value; }
 
+    static TransactionLocality FromJson(const Json::Value& val) {
+        if (!val.isString()) {
+            throw std::invalid_argument("Locality must be a string");
+        }
+        std::string s = val.asString();
+        if (s == "Home") return Home;
+        if (s == "Remote") return Remote;
+        throw std::invalid_argument("Invalid locality value: " + s);
+    }
+
 private:
     Value value;
 };
@@ -84,5 +117,24 @@ public:
     const TxnDataDistribution kDistribution;
     const TransactionDataReplication kDataReplication;
     const TransactionLocality kLocality;
+
+    static TxnGeoCategory FromJson(const Json::Value& val) {
+        if (!val.isObject()) {
+            throw std::invalid_argument("TxnGeoCategory must be a JSON object");
+        }
+        if (val.isMember("geo_category")) {
+            const auto& geo = val["geo_category"];
+            return TxnGeoCategory(
+                TxnDataDistribution::FromJson(geo["distribution"]),
+                TransactionLocality::FromJson(geo["locality"]),
+                TransactionDataReplication::FromJson(geo["replication"])
+            );
+        }
+        return TxnGeoCategory(
+            TxnDataDistribution::FromJson(val["distribution"]),
+            TransactionLocality::FromJson(val["locality"]),
+            TransactionDataReplication::FromJson(val["replication"])
+        );
+    }
 };
 }

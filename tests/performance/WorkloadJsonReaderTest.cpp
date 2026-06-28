@@ -1,0 +1,158 @@
+//
+// Created by bori on 6/28/26.
+//
+
+#include <gtest/gtest.h>
+#include "WorkloadJsonReader.h"
+#include "TxnDataAccessPattern.h"
+#include "TxnRegionalDataAccessPattern.h"
+#include <fstream>
+#include <cstdio>
+
+namespace performance {
+
+TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
+    const std::string filename = "test_valid_workload.json";
+    std::ofstream file(filename);
+    file << R"({
+  "txn_per_second": 100,
+  "txn_types": [
+    {
+      "proportion": 0.4,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "home_region_count": 1,
+      "remote_region_count": 0,
+      "home_region_pattern": {
+        "read_key_count": 2,
+        "write_key_count": 3
+      },
+      "remote_region_pattern": {
+        "read_key_count": 0,
+        "write_key_count": 0
+      }
+    },
+    {
+      "proportion": 0.6,
+      "distribution": "MR",
+      "locality": "Remote",
+      "replication": "MRR",
+      "home_region_count": 1,
+      "remote_region_count": 1,
+      "home_region_pattern": {
+        "read_key_count": 1,
+        "write_key_count": 1
+      },
+      "remote_region_pattern": {
+        "read_key_count": 2,
+        "write_key_count": 2
+      }
+    }
+  ]
+})";
+    file.close();
+
+    auto workload = WorkloadJsonReader::ReadWorkload(filename);
+    std::remove(filename.c_str());
+
+    ASSERT_NE(workload, nullptr);
+    EXPECT_EQ(workload->kTxnPerSecond, 100);
+    ASSERT_EQ(workload->kTxnTypes.size(), 2);
+
+    // Type 0
+    EXPECT_DOUBLE_EQ(workload->kTxnTypes[0].kProportion, 0.4);
+    EXPECT_EQ(workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::SR);
+    EXPECT_EQ(workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kLocality, TransactionLocality(TransactionLocality::Home));
+    EXPECT_EQ(workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kDataReplication, TransactionDataReplication(TransactionDataReplication::SRR));
+
+    auto* pat0 = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->kTxnTypes[0].kTxnType.kTxnDataAccessPattern.get());
+    ASSERT_NE(pat0, nullptr);
+    EXPECT_EQ(pat0->kHomeRegionCount, 1);
+    EXPECT_EQ(pat0->kRemoteRegionCount, 0);
+
+    auto* home_pat0 = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(&pat0->kHomeRegionDataAccessPattern);
+    ASSERT_NE(home_pat0, nullptr);
+    EXPECT_EQ(home_pat0->kReadKeyCount, 2);
+    EXPECT_EQ(home_pat0->kWriteKeyCount, 3);
+
+    // Type 1
+    EXPECT_DOUBLE_EQ(workload->kTxnTypes[1].kProportion, 0.6);
+    EXPECT_EQ(workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::MR);
+    EXPECT_EQ(workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kLocality, TransactionLocality(TransactionLocality::Remote));
+    EXPECT_EQ(workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kDataReplication, TransactionDataReplication(TransactionDataReplication::MRR));
+
+    auto* pat1 = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->kTxnTypes[1].kTxnType.kTxnDataAccessPattern.get());
+    ASSERT_NE(pat1, nullptr);
+    EXPECT_EQ(pat1->kHomeRegionCount, 1);
+    EXPECT_EQ(pat1->kRemoteRegionCount, 1);
+}
+
+TEST(WorkloadJsonReaderTest, InvalidFileThrows) {
+    EXPECT_THROW(WorkloadJsonReader::ReadWorkload("nonexistent_file_name_12345.json"), std::runtime_error);
+}
+
+TEST(WorkloadJsonReaderTest, InvalidJsonThrows) {
+    const std::string filename = "test_invalid_workload.json";
+    std::ofstream file(filename);
+    file << "{ invalid json }";
+    file.close();
+
+    EXPECT_THROW(WorkloadJsonReader::ReadWorkload(filename), std::exception);
+    std::remove(filename.c_str());
+}
+
+TEST(WorkloadJsonReaderTest, IndividualFromJsonMethods) {
+    // 1. TxnDataDistribution
+    Json::Value dist_val("SR");
+    auto dist = TxnDataDistribution::FromJson(dist_val);
+    EXPECT_EQ(dist, TxnDataDistribution::SR);
+
+    // 2. TransactionDataReplication
+    Json::Value rep_val("MRR");
+    auto rep = TransactionDataReplication::FromJson(rep_val);
+    EXPECT_EQ(rep, TransactionDataReplication(TransactionDataReplication::MRR));
+
+    // 3. TransactionLocality
+    Json::Value loc_val("Home");
+    auto loc = TransactionLocality::FromJson(loc_val);
+    EXPECT_EQ(loc, TransactionLocality(TransactionLocality::Home));
+
+    // 4. TxnGeoCategory
+    Json::Value geo_val;
+    geo_val["distribution"] = "MR";
+    geo_val["locality"] = "Remote";
+    geo_val["replication"] = "SRR";
+    auto geo = TxnGeoCategory::FromJson(geo_val);
+    EXPECT_EQ(geo.kDistribution, TxnDataDistribution::MR);
+    EXPECT_EQ(geo.kLocality, TransactionLocality(TransactionLocality::Remote));
+    EXPECT_EQ(geo.kDataReplication, TransactionDataReplication(TransactionDataReplication::SRR));
+
+    // 5. FixedUniformTxnRegionalDataAccessPattern
+    Json::Value reg_val;
+    reg_val["read_key_count"] = 5;
+    reg_val["write_key_count"] = 10;
+    auto reg = FixedUniformTxnRegionalDataAccessPattern::FromJson(reg_val);
+    EXPECT_EQ(reg.kReadKeyCount, 5);
+    EXPECT_EQ(reg.kWriteKeyCount, 10);
+
+    // 6. TxnHomeRemoteRegionDataAccessPattern
+    Json::Value pat_val;
+    pat_val["home_region_count"] = 2;
+    pat_val["remote_region_count"] = 3;
+    Json::Value home_pat;
+    home_pat["read_key_count"] = 1;
+    home_pat["write_key_count"] = 2;
+    pat_val["home_region_pattern"] = home_pat;
+    Json::Value remote_pat;
+    remote_pat["read_key_count"] = 3;
+    remote_pat["write_key_count"] = 4;
+    pat_val["remote_region_pattern"] = remote_pat;
+
+    auto pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(pat_val);
+    ASSERT_NE(pat, nullptr);
+    EXPECT_EQ(pat->kHomeRegionCount, 2);
+    EXPECT_EQ(pat->kRemoteRegionCount, 3);
+}
+
+} // namespace performance

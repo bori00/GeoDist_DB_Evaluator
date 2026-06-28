@@ -3,6 +3,8 @@
 //
 
 #pragma once
+#include <json/json.h>
+#include <stdexcept>
 
 namespace performance {
 
@@ -41,6 +43,20 @@ public:
 
     const int kReadKeyCount;
     const int kWriteKeyCount;
+
+    static FixedUniformTxnRegionalDataAccessPattern FromJson(const Json::Value& val) {
+        if (!val.isObject()) {
+            throw std::invalid_argument("FixedUniformTxnRegionalDataAccessPattern must be a JSON object");
+        }
+        if (!val.isMember("read_key_count") || !val["read_key_count"].isInt() ||
+            !val.isMember("write_key_count") || !val["write_key_count"].isInt()) {
+            throw std::invalid_argument("FixedUniformTxnRegionalDataAccessPattern missing 'read_key_count' or 'write_key_count'");
+        }
+        return FixedUniformTxnRegionalDataAccessPattern(
+            val["read_key_count"].asInt(),
+            val["write_key_count"].asInt()
+        );
+    }
 };
 
 }

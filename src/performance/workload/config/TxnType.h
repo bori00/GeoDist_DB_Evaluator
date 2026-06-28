@@ -9,6 +9,7 @@
 #include "assert.h"
 #include <stdexcept>
 #include <memory>
+#include <json/json.h>
 
 namespace performance {
 
@@ -42,6 +43,15 @@ public:
                kTxnGeoCategory.kDataReplication == other.kTxnGeoCategory.kDataReplication &&
                kTxnGeoCategory.kLocality == other.kTxnGeoCategory.kLocality &&
                kTxnDataAccessPattern == other.kTxnDataAccessPattern;
+    }
+
+    static TxnType FromJson(const Json::Value& val) {
+        if (!val.isObject()) {
+            throw std::invalid_argument("TxnType must be a JSON object");
+        }
+        TxnGeoCategory geo = TxnGeoCategory::FromJson(val);
+        auto access_pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(val);
+        return TxnType(geo, std::move(access_pat));
     }
 };
 
