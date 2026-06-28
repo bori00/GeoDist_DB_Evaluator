@@ -36,6 +36,13 @@ public:
 
     const TxnGeoCategory kTxnGeoCategory;
     const std::shared_ptr<const AbstractTxnDataAccessPattern> kTxnDataAccessPattern;
+
+    bool operator==(const TxnType& other) const {
+        return kTxnGeoCategory.kDistribution == other.kTxnGeoCategory.kDistribution &&
+               kTxnGeoCategory.kDataReplication == other.kTxnGeoCategory.kDataReplication &&
+               kTxnGeoCategory.kLocality == other.kTxnGeoCategory.kLocality &&
+               kTxnDataAccessPattern == other.kTxnDataAccessPattern;
+    }
 };
 
 }

@@ -7,34 +7,7 @@
 
 namespace performance {
 
-// 1. Verify Matches() method of SpannerWithStallTimeLatencyCategory matches correctly
-TEST(SpannerWithStallTimeLatencyEstimatorTest, CategoryMatching) {
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
-    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
-    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
-
-    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnGeoCategory geo_b(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
-    TxnGeoCategory geo_c(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR);
-    TxnGeoCategory geo_d(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
-
-    TxnType txn_a(geo_a, access_pattern_sr);
-    TxnType txn_b(geo_b, access_pattern_sr);
-    TxnType txn_c(geo_c, access_pattern_sr);
-    TxnType txn_d(geo_d, access_pattern_mr);
-
-    SpannerWithStallTimeLatencyCategory category_a(txn_a);
-    SpannerWithStallTimeLatencyCategory category_c(txn_c);
-
-    EXPECT_TRUE(category_a.Matches(txn_a));
-    EXPECT_FALSE(category_a.Matches(txn_b));
-    EXPECT_FALSE(category_a.Matches(txn_c));
-    EXPECT_FALSE(category_a.Matches(txn_d));
-
-    EXPECT_TRUE(category_c.Matches(txn_c));
-}
-
-// 2. Verify that invalid category combinations throw std::invalid_argument when calculated during estimator initialization
+// 1. Verify that invalid category combinations throw std::invalid_argument when calculated during estimator initialization
 TEST(SpannerWithStallTimeLatencyEstimatorTest, InvalidCategoryThrows) {
     TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
     FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
@@ -52,7 +25,7 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, InvalidCategoryThrows) {
     }, std::invalid_argument);
 }
 
-// 3. Verify RO transaction latencies and abort probability (both should be constant and zero-aborted)
+// 2. Verify RO transaction latencies and abort probability (both should be constant and zero-aborted)
 TEST(SpannerWithStallTimeLatencyEstimatorTest, ROTransactionsVerification) {
     DBSize db_size(3, 100);
 
@@ -93,7 +66,7 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, ROTransactionsVerification) {
     EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 212.0);
 }
 
-// 4. Verify Caching, Lookup, and CachingCategoricalLatencyEstimator compatibility
+// 3. Verify Caching, Lookup, and CachingCategoricalLatencyEstimator compatibility
 TEST(SpannerWithStallTimeLatencyEstimatorTest, CachingAndLookup) {
     DBSize db_size(3, 100);
 
@@ -123,7 +96,7 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, CachingAndLookup) {
     EXPECT_NEAR(dist_lat->GetPercentile(1.00), 18.0, 1e-3);
 }
 
-// 5. Verify the refactored BlockerLatencies and GetAdditionalLatencyCausedByBlockerTxn logic
+// 4. Verify the refactored BlockerLatencies and GetAdditionalLatencyCausedByBlockerTxn logic
 TEST(SpannerWithStallTimeLatencyEstimatorTest, BlockerLatenciesRefactor) {
     DBSize db_size(3, 100);
     FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
@@ -138,9 +111,8 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, BlockerLatenciesRefactor) {
 
     SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
 
-    // Get a category matching geo_a, and check blocker latency calculations
-    SpannerWithStallTimeLatencyCategory category_a(txn_a);
-    BlockerLatencies bl = estimator.GetAdditionalLatencyCausedByBlockerTxn(category_a);
+    // Check blocker latency calculations directly using txn_type
+    BlockerLatencies bl = estimator.GetAdditionalLatencyCausedByBlockerTxn(txn_a);
 
     // Let's get the values of d_read and d_write from kSpannerPhaseLatenciesMap for SRR_SR_Home (our geo_a)
     // Key: SRR, SR, Home
@@ -158,13 +130,12 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, BlockerLatenciesRefactor) {
     FixedUniformTxnRegionalDataAccessPattern ro_pattern(2, 0); // read-only pattern
     auto access_pattern_ro = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
     TxnType txn_ro(geo_a, access_pattern_ro);
-    SpannerWithStallTimeLatencyCategory category_ro(txn_ro);
-    BlockerLatencies bl_ro = estimator.GetAdditionalLatencyCausedByBlockerTxn(category_ro);
+    BlockerLatencies bl_ro = estimator.GetAdditionalLatencyCausedByBlockerTxn(txn_ro);
     EXPECT_DOUBLE_EQ(bl_ro.additional_latency_by_read_lock, 0.0);
     EXPECT_DOUBLE_EQ(bl_ro.additional_latency_by_write_lock, 0.0);
 }
 
-// 6. Verify contention latency calculations with multiple transaction types
+// 5. Verify contention latency calculations with multiple transaction types
 TEST(SpannerWithStallTimeLatencyEstimatorTest, MultiTxnContention) {
     DBSize db_size(1, 2);
 
@@ -194,5 +165,3 @@ TEST(SpannerWithStallTimeLatencyEstimatorTest, MultiTxnContention) {
 }
 
 }
-
-
