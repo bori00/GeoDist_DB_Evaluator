@@ -6,8 +6,8 @@
 
 namespace performance {
 
-    std::vector<int> ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(Workload workload, int timespan_ms) {
-        std::vector<int> result;
+    std::vector<double> ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(Workload workload, int timespan_ms) {
+        std::vector<double> result;
         result.reserve(workload.kTxnTypes.size());
         for (auto& txn_type_and_data : workload.kTxnTypes) {
             result.push_back(GetNrTransactionsDispatchedInTimespan(
@@ -15,9 +15,9 @@ namespace performance {
                 timespan_ms));
         }
         return result;
-    }
-
-    int ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(double txn_per_second, double timespan_ms) {
-        return ((double) txn_per_second / 1000.) * ((double) timespan_ms);
+     }
+ 
+    double ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(double txn_per_second, double timespan_ms) {
+        return (txn_per_second / 1000.) * timespan_ms;
     }
 }

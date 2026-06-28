@@ -9,16 +9,16 @@ namespace performance {
 TEST(ConcurrentTransactionCountEstimatorTest, GetNrTransactionsDispatchedInTimespan_Basic) {
     // Basic checks: rate (txns/sec) and timespan (ms)
     // 1000 txns/sec for 1000 ms should result in 1000 txns
-    EXPECT_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(1000, 1000), 1000);
+    EXPECT_DOUBLE_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(1000, 1000), 1000.0);
 
     // 100 txns/sec for 500 ms should result in 50 txns
-    EXPECT_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(100, 500), 50);
+    EXPECT_DOUBLE_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(100, 500), 50.0);
 
     // 0 txns/sec for 1000 ms should result in 0 txns
-    EXPECT_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(0, 1000), 0);
+    EXPECT_DOUBLE_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(0, 1000), 0.0);
 
     // 500 txns/sec for 1500 ms should result in 750 txns
-    EXPECT_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(500, 1500), 750);
+    EXPECT_DOUBLE_EQ(ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(500, 1500), 750.0);
 }
 
 TEST(ConcurrentTransactionCountEstimatorTest, GetNrTransactionsDispatchedInTimespan_Workload) {
@@ -43,11 +43,11 @@ TEST(ConcurrentTransactionCountEstimatorTest, GetNrTransactionsDispatchedInTimes
     // Total transactions: 2000
     // Expected Type A: 0.4 * 1000 * 2000 / 1000 = 800
     // Expected Type B: 0.6 * 1000 * 2000 / 1000 = 1200
-    std::vector<int> counts = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(workload, 2000);
+    std::vector<double> counts = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(workload, 2000);
 
     ASSERT_EQ(counts.size(), 2);
-    EXPECT_EQ(counts[0], 800);
-    EXPECT_EQ(counts[1], 1200);
+    EXPECT_DOUBLE_EQ(counts[0], 800.0);
+    EXPECT_DOUBLE_EQ(counts[1], 1200.0);
 }
 
 }

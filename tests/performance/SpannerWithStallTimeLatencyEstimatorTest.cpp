@@ -131,7 +131,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetPhaseConcurrentCountsTest) {
     //
     // For arrival rate = 10.0 tps:
     // - no_locks_1: 10 tps * 0.100s = 1.0 concurrent txns
-    // - read_locks: 10 tps * 0.206s = 2.06 concurrent txns -> truncated to integer 2
+    // - read_locks: 10 tps * 0.206s = 2.06 concurrent txns
     // - read_write_locks: 10 tps * 0.600s = 6.0 concurrent txns
     // - no_locks_2: 10 tps * 0.0s = 0.0 concurrent txns
     DBSize db_size(3, 100);
@@ -142,7 +142,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetPhaseConcurrentCountsTest) {
     PhaseConcurrentCounts cc = CallGetPhaseConcurrentCounts(estimator, txn_mr, 10.0);
 
     EXPECT_DOUBLE_EQ(cc.no_locks_1_concurrent_txn_count, 1.0);
-    EXPECT_DOUBLE_EQ(cc.read_locks_concurrent_txn_count, 2.0);
+    EXPECT_DOUBLE_EQ(cc.read_locks_concurrent_txn_count, 2.06);
     EXPECT_DOUBLE_EQ(cc.read_write_locks_concurrent_txn_count, 6.0);
     EXPECT_DOUBLE_EQ(cc.no_locks_2_concurrent_txn_count, 0.0);
 }
