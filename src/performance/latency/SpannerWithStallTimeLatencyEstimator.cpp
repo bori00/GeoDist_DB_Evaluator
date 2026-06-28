@@ -189,18 +189,10 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
     const auto& blocked_txn = kWorkload.kTxnTypes[aborted_idx];
     const auto& blocked_txn_type = blocked_txn.kTxnType;
 
-    SpannerGeoKey blocked_key{
-        blocked_txn_type.kTxnGeoCategory.kDataReplication,
-        blocked_txn_type.kTxnGeoCategory.kDistribution,
-        blocked_txn_type.kTxnGeoCategory.kLocality
-    };
-    auto blocked_it = kSpannerPhaseLatenciesMap.find(blocked_key);
-    if (blocked_it == kSpannerPhaseLatenciesMap.end()) {
-        throw std::invalid_argument("Unknown transaction category combination");
-    }
+    SpannerPhaseLatencies blocked_phases = networking_estimator.GetPhaseLatencies(blocked_txn_type);
 
-    double time_to_our_read_locks = blocked_it->second.no_locks_phase_1;
-    double time_to_our_write_locks = time_to_our_read_locks + blocked_it->second.only_read_locks;
+    double time_to_our_read_locks = blocked_phases.no_locks_phase_1;
+    double time_to_our_write_locks = time_to_our_read_locks + blocked_phases.only_read_locks;
 
     double prob_no_abort_held_read_locks = 1.0;
     double prob_no_abort_held_write_locks = 1.0;
@@ -218,17 +210,9 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
         double p_wr = p.prob_wr;
         double p_ww = p.prob_ww;
 
-        SpannerGeoKey aborter_key{
-            aborter_txn_type.kTxnGeoCategory.kDataReplication,
-            aborter_txn_type.kTxnGeoCategory.kDistribution,
-            aborter_txn_type.kTxnGeoCategory.kLocality
-        };
-        auto aborter_it = kSpannerPhaseLatenciesMap.find(aborter_key);
-        if (aborter_it == kSpannerPhaseLatenciesMap.end()) {
-            throw std::invalid_argument("Unknown transaction category combination");
-        }
-        double aborter_d_p1 = aborter_it->second.no_locks_phase_1;
-        double aborter_d_read = aborter_it->second.only_read_locks;
+        SpannerPhaseLatencies aborter_phases = networking_estimator.GetPhaseLatencies(aborter_txn_type);
+        double aborter_d_p1 = aborter_phases.no_locks_phase_1;
+        double aborter_d_read = aborter_phases.only_read_locks;
 
         double aborter_concurrent_p1 = txn_concurrent_counts[aborter_idx].no_locks_1_concurrent_txn_count;
         double aborter_concurrent_read = txn_concurrent_counts[aborter_idx].read_locks_concurrent_txn_count;

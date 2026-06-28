@@ -87,6 +87,10 @@ public:
         return kPercentiles;
     }
 
+    const std::vector<ValueAndProb<double>>& GetDistribution() const {
+        return kIncSortedValuesAndProbs;
+    }
+
     DistributionOfLatency Shift(double shift_ms) const {
         std::vector<ValueAndProb<double>> shifted_values;
         shifted_values.reserve(kIncSortedValuesAndProbs.size());

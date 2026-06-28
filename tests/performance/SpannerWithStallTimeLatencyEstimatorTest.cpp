@@ -167,22 +167,40 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetAdditionalLatencyCausedByBlo
     TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr(geo_mr, access_pattern_mr);
 
-    std::vector<TxnTypeAndData> txn_types = { {txn_mr, 1.0} };
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_sr_home(geo_sr, access_pattern_sr);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_mr, 0.5},
+        {txn_sr_home, 0.5}
+    };
     Workload workload(10, txn_types);
     SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
 
-    // Intuitively:
-    // Spanner key MRR, MR, Remote has phase durations:
+    // 1. Spanner key MRR, MR, Remote has phase durations:
     // - only_read_locks (d_read) = 1.0 * WRTT + compute_time = 1.0 * 200 ms + 6.0 ms = 206 ms
     // - read_write_locks (d_write) = 3.0 * WRTT = 600 ms
     //
     // Additional blocking latency caused:
     // - by read lock (RW conflict): expected delay is (d_read + d_write) / 2.0 = (206 + 600) / 2 = 403.0 ms
     // - by write lock (WR/WW conflicts): expected delay is d_write / 2.0 = 600 / 2 = 300.0 ms
-    BlockerLatencies bl = CallGetAdditionalLatencyCausedByBlockerTxn(estimator, txn_mr);
+    BlockerLatencies bl_mr = CallGetAdditionalLatencyCausedByBlockerTxn(estimator, txn_mr);
 
-    EXPECT_DOUBLE_EQ(bl.additional_latency_by_read_lock_ms, 403.0);
-    EXPECT_DOUBLE_EQ(bl.additional_latency_by_write_lock_ms, 300.0);
+    EXPECT_DOUBLE_EQ(bl_mr.additional_latency_by_read_lock_ms, 403.0);
+    EXPECT_DOUBLE_EQ(bl_mr.additional_latency_by_write_lock_ms, 300.0);
+
+    // 2. Spanner key SRR, SR, Home has phase durations:
+    // - only_read_locks (d_read) = 0.0 * WRTT + compute_time = 0.0 * 200 ms + 6.0 ms = 6.0 ms
+    // - read_write_locks (d_write) = fallback write time = 6.0 ms
+    //
+    // Additional blocking latency caused:
+    // - by read lock (RW conflict): expected delay is (d_read + d_write) / 2.0 = (6.0 + 6.0) / 2 = 6.0 ms
+    // - by write lock (WR/WW conflicts): expected delay is d_write / 2.0 = 6.0 / 2 = 3.0 ms
+    BlockerLatencies bl_sr = CallGetAdditionalLatencyCausedByBlockerTxn(estimator, txn_sr_home);
+
+    EXPECT_DOUBLE_EQ(bl_sr.additional_latency_by_read_lock_ms, 6.0);
+    EXPECT_DOUBLE_EQ(bl_sr.additional_latency_by_write_lock_ms, 3.0);
 }
 
 // 7. Test CalculateMaxLatencyDistribution function
@@ -244,6 +262,18 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, ConvolveLatencyDistributionsTes
 
     DistributionOfLatency joint_dist = CallConvolveLatencyDistributions(r_dist, w_dist);
 
+    auto sorted_joint = joint_dist.GetDistribution();
+    ASSERT_EQ(sorted_joint.size(), 4);
+    EXPECT_DOUBLE_EQ(sorted_joint[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(sorted_joint[0].prob, 0.56);
+    EXPECT_DOUBLE_EQ(sorted_joint[1].value, 300.0);
+    EXPECT_DOUBLE_EQ(sorted_joint[1].prob, 0.14);
+    EXPECT_DOUBLE_EQ(sorted_joint[2].value, 400.0);
+    EXPECT_DOUBLE_EQ(sorted_joint[2].prob, 0.24);
+    EXPECT_DOUBLE_EQ(sorted_joint[3].value, 700.0);
+    EXPECT_DOUBLE_EQ(sorted_joint[3].prob, 0.06);
+
+    EXPECT_DOUBLE_EQ(joint_dist.GetPercentile(0.25), 0.0);
     EXPECT_DOUBLE_EQ(joint_dist.GetPercentile(0.50), 0.0);
     EXPECT_DOUBLE_EQ(joint_dist.GetPercentile(0.75), 400.0);
     EXPECT_DOUBLE_EQ(joint_dist.GetPercentile(0.90), 400.0);
@@ -285,36 +315,36 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortRateTest) {
 
     // Intuitively:
     // Blocked txn A (index 0) has lock durations:
-    // - time_to_our_read_locks = 0.0
-    // - time_to_our_write_locks = 0.0
+    // - time_to_our_read_locks = 6.0
+    // - time_to_our_write_locks = 12.0
     //
     // Aborter txn B (index 1) has lock durations:
-    // - no_locks_phase_1 (d1) = 0.5
-    // - only_read_locks (d_read) = 1.0
+    // - no_locks_phase_1 (d1) = 100.0
+    // - only_read_locks (d_read) = 206.0
     //
     // Threat to our read locks (held reads blocked by aborter write request -> RW conflict):
-    // - pct_p1_to_write = max(0, 0.5 - max(0, 0 - 1)) / 0.5 = 1.0
-    // - pct_read_to_write = max(0, 1 - 0) / 1.0 = 1.0
-    // - count_threatening_reads = 2.0 * 1.0 + 3.0 * 1.0 = 5.0
-    // - survival prob = (1 - 0.1)^5 = 0.9^5 = 0.59049
+    // - pct_p1_to_write = max(0, 100 - max(0, 6 - 206)) / 100 = 1.0
+    // - pct_read_to_write = max(0, 206 - 6) / 206.0 = 200.0 / 206.0
+    // - count_threatening_reads = 2.0 * 1.0 + 3.0 * (200.0 / 206.0) = 4.912621
+    // - survival prob = (1 - 0.1)^4.912621 = 0.595951
     //
     // Threat to our write locks (held writes blocked by aborter read request -> WR conflict):
-    // - pct_p1_to_read = max(0, 0.5 - 0) / 0.5 = 1.0
-    // - count_threatening_writes_wr = 2.0 * 1.0 = 2.0
-    // - survival prob = (1 - 0.2)^2 = 0.8^2 = 0.64
+    // - pct_p1_to_read = max(0, 100 - 12) / 100 = 0.88
+    // - count_threatening_writes_wr = 2.0 * 0.88 = 1.76
+    // - survival prob = (1 - 0.2)^1.76 = 0.675209
     //
     // Threat to our write locks (held writes blocked by aborter write request -> WW conflict):
-    // - pct_p1_to_write_ww = max(0, 0.5 - max(0, 0 - 1)) / 0.5 = 1.0
-    // - pct_read_to_write_ww = max(0, 1 - 0) / 1.0 = 1.0
-    // - count_threatening_writes_ww = 2.0 * 1.0 + 3.0 * 1.0 = 5.0
-    // - survival prob = (1 - 0.3)^5 = 0.7^5 = 0.16807
+    // - pct_p1_to_write_ww = max(0, 100 - max(0, 12 - 206)) / 100 = 1.0
+    // - pct_read_to_write_ww = max(0, 206 - 12) / 206.0 = 194.0 / 206.0
+    // - count_threatening_writes_ww = 2.0 * 1.0 + 3.0 * (194.0 / 206.0) = 4.825243
+    // - survival prob = (1 - 0.3)^4.825243 = 0.178879
     //
     // Overall survival probability:
-    // - 0.59049 * 0.64 * 0.16807 = 0.063516
-    // Expected abort rate = 1.0 - 0.063516 = 0.936484
+    // - 0.595951 * 0.675209 * 0.178879 = 0.071980
+    // Expected abort rate = 1.0 - 0.071980 = 0.928020
     double abort_rate = CallCalculateAbortRate(estimator, 0, txn_concurrent_counts, blocker_blocked_conflict_matrix);
 
-    EXPECT_NEAR(abort_rate, 0.936484, 1e-5);
+    EXPECT_NEAR(abort_rate, 0.928020, 1e-5);
 }
 
 // 10. Test CalculateReadAndWriteStallDistributions function
