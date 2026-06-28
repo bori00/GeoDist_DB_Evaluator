@@ -129,6 +129,21 @@ private:
      * @return A vector of ValueAndProb objects containing the resulting probability distribution.
      */
     static std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events);
+
+    /**
+     * @brief Convolves the probability distributions of additional latencies for read locks 
+     *        and write locks to calculate the distribution of total additional latency.
+     * 
+     * Assuming the read lock and write lock acquisition stalls are independent, this function 
+     * computes the joint distribution of their sum.
+     * 
+     * @param dist_read_locks Probability distribution of read lock additional latencies.
+     * @param dist_write_locks Probability distribution of write lock additional latencies.
+     * @return The convolved DistributionOfLatency representing additional stall latency.
+     */
+    static DistributionOfLatency ConvolveLatencyDistributions(
+        const std::vector<ValueAndProb<double>>& dist_read_locks,
+        const std::vector<ValueAndProb<double>>& dist_write_locks);
 };
 
 }

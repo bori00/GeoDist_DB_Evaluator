@@ -87,6 +87,15 @@ public:
         return kPercentiles;
     }
 
+    DistributionOfLatency Shift(double shift_ms) const {
+        std::vector<ValueAndProb<double>> shifted_values;
+        shifted_values.reserve(kIncSortedValuesAndProbs.size());
+        for (const auto& vp : kIncSortedValuesAndProbs) {
+            shifted_values.emplace_back(vp.value + shift_ms, vp.prob);
+        }
+        return DistributionOfLatency(shifted_values);
+    }
+
 private:
     static inline const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};
     const std::vector<ValueAndProb<double>> kIncSortedValuesAndProbs;
