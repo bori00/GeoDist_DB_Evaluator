@@ -76,7 +76,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyEstimator::ConvolveLatencyDistr
 
     std::vector<ValueAndProb<double>> values_and_probs;
     for (const auto& pair : total_add_dist) {
-        values_and_probs.emplace_back(pair.first * environment::kWRTTMs, pair.second);
+        values_and_probs.emplace_back(pair.first, pair.second);
     }
     return DistributionOfLatency(values_and_probs);
 }
@@ -84,24 +84,16 @@ DistributionOfLatency SpannerWithStallTimeLatencyEstimator::ConvolveLatencyDistr
 BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
     if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
-        bl.additional_latency_by_read_lock = 0.0;
-        bl.additional_latency_by_write_lock = 0.0;
+        bl.additional_latency_by_read_lock_ms = 0.0;
+        bl.additional_latency_by_write_lock_ms = 0.0;
         return bl;
     }
-    SpannerGeoKey key{
-        txn_type.kTxnGeoCategory.kDataReplication,
-        txn_type.kTxnGeoCategory.kDistribution,
-        txn_type.kTxnGeoCategory.kLocality
-    };
-    auto it = kSpannerPhaseLatenciesMap.find(key);
-    if (it == kSpannerPhaseLatenciesMap.end()) {
-        throw std::invalid_argument("Unknown transaction category combination");
-    }
-    double d_read = it->second.only_read_locks;
-    double d_write = it->second.read_write_locks;
+    SpannerPhaseLatencies phases = networking_estimator.GetPhaseLatencies(txn_type);
+    double d_read = phases.only_read_locks;
+    double d_write = phases.read_write_locks;
 
-    bl.additional_latency_by_read_lock = (d_read + d_write) / 2.0;
-    bl.additional_latency_by_write_lock = d_write / 2.0;
+    bl.additional_latency_by_read_lock_ms = (d_read + d_write) / 2.0;
+    bl.additional_latency_by_write_lock_ms = d_write / 2.0;
     return bl;
 }
 
@@ -302,9 +294,15 @@ SpannerWithStallTimeLatencyEstimator::CalculateReadAndWriteStallDistributions(
 
         BlockerLatencies bl = GetAdditionalLatencyCausedByBlockerTxn(txn_B_type);
 
-        read_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_wr_conflict);
-        write_lock_events.emplace_back(bl.additional_latency_by_read_lock, prob_rw_conflict);
-        write_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_ww_conflict);
+        if (prob_wr_conflict > 0.0) {
+            read_lock_events.emplace_back(bl.additional_latency_by_write_lock_ms, prob_wr_conflict);
+        }
+        if (prob_rw_conflict > 0.0) {
+            write_lock_events.emplace_back(bl.additional_latency_by_read_lock_ms, prob_rw_conflict);
+        }
+        if (prob_ww_conflict > 0.0) {
+            write_lock_events.emplace_back(bl.additional_latency_by_write_lock_ms, prob_ww_conflict);
+        }
     }
 
     return {

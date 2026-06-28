@@ -20,8 +20,8 @@
 namespace performance {
 
 struct BlockerLatencies {
-    double additional_latency_by_read_lock;   // RW conflict (expected: (d_read + d_write) / 2)
-    double additional_latency_by_write_lock;  // WR and WW conflicts (expected: d_write / 2)
+    double additional_latency_by_read_lock_ms;   // RW conflict (expected: (d_read + d_write) / 2)
+    double additional_latency_by_write_lock_ms;  // WR and WW conflicts (expected: d_write / 2)
 };
 
 struct PhaseConcurrentCounts {
