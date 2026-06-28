@@ -99,7 +99,7 @@ private:
      * @brief Calculates the Wound-Wait abort rate for a blocked transaction.
      */
     double CalculateAbortRate(
-        size_t blocked_idx,
+        size_t aborted_idx,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const;
 

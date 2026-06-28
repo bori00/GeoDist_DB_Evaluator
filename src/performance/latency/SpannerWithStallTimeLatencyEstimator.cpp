@@ -198,11 +198,11 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
 }
 
 double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
-    size_t blocked_idx,
+    size_t aborted_idx,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
-    const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
+    const auto& blocked_txn = kWorkload.kTxnTypes[aborted_idx];
     const auto& blocked_txn_type = blocked_txn.kTxnType;
 
     SpannerGeoKey blocked_key{
@@ -221,15 +221,15 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
     double prob_no_abort_held_read_locks = 1.0;
     double prob_no_abort_held_write_locks = 1.0;
 
-    for (size_t j = 0; j < kWorkload.kTxnTypes.size(); ++j) {
-        const auto& aborter_txn = kWorkload.kTxnTypes[j];
+    for (size_t aborter_idx = 0; aborter_idx < kWorkload.kTxnTypes.size(); ++aborter_idx) {
+        const auto& aborter_txn = kWorkload.kTxnTypes[aborter_idx];
         const auto& aborter_txn_type = aborter_txn.kTxnType;
         if (aborter_txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
             continue;
         }
 
-        // blocker is blocked_idx (our txn holding the lock), blocked is j (aborter requesting lock)
-        const ConflictProbability& p = blocker_blocked_conflict_matrix[blocked_idx][j];
+        // blocker is aborted_idx (our txn holding the lock), blocked is j (aborter requesting lock)
+        const ConflictProbability& p = blocker_blocked_conflict_matrix[aborted_idx][aborter_idx];
         double p_rw = p.prob_rw;
         double p_wr = p.prob_wr;
         double p_ww = p.prob_ww;
@@ -246,8 +246,8 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
         double aborter_d_p1 = aborter_it->second.no_locks_phase_1;
         double aborter_d_read = aborter_it->second.only_read_locks;
 
-        double aborter_concurrent_p1 = txn_concurrent_counts[j].no_locks_1_concurrent_txn_count;
-        double aborter_concurrent_read = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
+        double aborter_concurrent_p1 = txn_concurrent_counts[aborter_idx].no_locks_1_concurrent_txn_count;
+        double aborter_concurrent_read = txn_concurrent_counts[aborter_idx].read_locks_concurrent_txn_count;
 
         double pct_p1_to_write = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - std::max(0.0, time_to_our_read_locks - aborter_d_read)) / aborter_d_p1 : 0.0;
         double pct_read_to_write = (aborter_d_read > 0.0) ? std::max(0.0, aborter_d_read - time_to_our_read_locks) / aborter_d_read : 0.0;
