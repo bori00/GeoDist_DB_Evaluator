@@ -179,7 +179,35 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
         blocker_latencies_map[category] = GetAdditionalLatencyCausedByBlockerTxn(category);
     }
 
-    for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<PhaseConcurrentCounts> txn_concurrent_counts(num_txns);
+    for (size_t i = 0; i < num_txns; ++i) {
+        const auto& txn = kWorkload.kTxnTypes[i];
+        SpannerWithStallTimeLatencyCategory category(txn.kTxnType);
+        double txn_rate = transaction_count_per_second * txn.kProportion;
+        double category_rate = category_arrival_rates[category];
+        double factor = (category_rate > 0.0) ? (txn_rate / category_rate) : 0.0;
+
+        PhaseConcurrentCounts cc = category_concurrent_counts[category];
+        cc.no_locks_1_concurrent_txn_count *= factor;
+        cc.read_locks_concurrent_txn_count *= factor;
+        cc.read_write_locks_concurrent_txn_count *= factor;
+        cc.no_locks_2_concurrent_txn_count *= factor;
+        txn_concurrent_counts[i] = cc;
+    }
+
+    std::vector<std::vector<ConflictProbability>> conflict_matrix(num_txns, std::vector<ConflictProbability>(num_txns));
+    for (size_t i = 0; i < num_txns; ++i) {
+        for (size_t j = 0; j < num_txns; ++j) {
+            conflict_matrix[i][j] = ConflictProbEvaluator::Evaluate(
+                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
+                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern,
+                db_size
+            );
+        }
+    }
+
+    for (size_t i = 0; i < num_txns; ++i) {
         const auto& txn_type_A_data = kWorkload.kTxnTypes[i];
         SpannerWithStallTimeLatencyCategory category_A(txn_type_A_data.kTxnType);
 
@@ -192,8 +220,6 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             category_A.abort_probability = 0.0;
             category_A.success_latency_ptr = std::make_shared<ConstantLatency>(category_A.success_latency_ms);
             category_A.abort_latency_ptr = std::make_shared<ConstantLatency>(category_A.abort_latency_ms);
-
-            categories_cache.insert(category_A);
         } else {
             SpannerGeoKey key{category_A.replication, category_A.distribution, category_A.locality};
             auto it = kSpannerPhaseLatenciesMap.find(key);
@@ -203,27 +229,20 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
 
             double d_p1 = it->second.no_locks_phase_1;
             double d_read = it->second.only_read_locks;
-            double d_write = it->second.read_write_locks;
 
             std::vector<ValueAndProb<double>> read_lock_events;
             std::vector<ValueAndProb<double>> write_lock_events;
 
-            for (size_t j = 0; j < kWorkload.kTxnTypes.size(); ++j) {
-                const auto& txn_type_B_data = kWorkload.kTxnTypes[j];
-                SpannerWithStallTimeLatencyCategory category_B(txn_type_B_data.kTxnType);
+            for (size_t j = 0; j < num_txns; ++j) {
+                const auto& txn_B = kWorkload.kTxnTypes[j];
+                SpannerWithStallTimeLatencyCategory category_B(txn_B.kTxnType);
                 if (category_B.access_type == TxnAccessType::RO) {
                     continue;
                 }
 
-                ConflictProbability p = ConflictProbEvaluator::Evaluate(
-                    *txn_type_B_data.kTxnType.kTxnDataAccessPattern,
-                    *txn_type_A_data.kTxnType.kTxnDataAccessPattern,
-                    db_size
-                );
-
-
-                double concurrent_read_B = category_concurrent_counts[category_B].read_locks_concurrent_txn_count;
-                double concurrent_write_B = category_concurrent_counts[category_B].read_write_locks_concurrent_txn_count;
+                const ConflictProbability& p = conflict_matrix[j][i];
+                double concurrent_read_B = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
+                double concurrent_write_B = txn_concurrent_counts[j].read_write_locks_concurrent_txn_count;
 
                 double prob_rw_conflict = 1.0 - std::pow(1.0 - p.prob_rw, concurrent_read_B + concurrent_write_B);
                 double prob_wr_conflict = 1.0 - std::pow(1.0 - p.prob_wr, concurrent_write_B);
@@ -232,7 +251,6 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
                 BlockerLatencies bl = blocker_latencies_map[category_B];
 
                 read_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_wr_conflict);
-
                 write_lock_events.emplace_back(bl.additional_latency_by_read_lock, prob_rw_conflict);
                 write_lock_events.emplace_back(bl.additional_latency_by_write_lock, prob_ww_conflict);
             }
@@ -245,81 +263,91 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
                 additional_latency_dist.Shift(base_success_latency_ms)
             );
 
-            double time_to_our_read_locks = d_p1;
-            double time_to_our_write_locks = time_to_our_read_locks + d_read;
-
-            double prob_no_abort_held_read_locks = 1.0;
-            double prob_no_abort_held_write_locks = 1.0;
-
-            for (size_t j = 0; j < kWorkload.kTxnTypes.size(); ++j) {
-                const auto& aborter_data = kWorkload.kTxnTypes[j];
-                SpannerWithStallTimeLatencyCategory aborter_cat(aborter_data.kTxnType);
-                if (aborter_cat.access_type == TxnAccessType::RO) {
-                    continue;
-                }
-
-                ConflictProbability p = ConflictProbEvaluator::Evaluate(
-                    *txn_type_A_data.kTxnType.kTxnDataAccessPattern,
-                    *aborter_data.kTxnType.kTxnDataAccessPattern,
-                    db_size
-                );
-                double p_rw = p.prob_rw;
-                double p_wr = p.prob_wr;
-                double p_ww = p.prob_ww;
-
-                SpannerGeoKey aborter_key{aborter_cat.replication, aborter_cat.distribution, aborter_cat.locality};
-                auto aborter_it = kSpannerPhaseLatenciesMap.find(aborter_key);
-                if (aborter_it == kSpannerPhaseLatenciesMap.end()) {
-                    throw std::invalid_argument("Unknown transaction category combination");
-                }
-                double aborter_d_p1 = aborter_it->second.no_locks_phase_1;
-                double aborter_d_read = aborter_it->second.only_read_locks;
-
-                double aborter_rate = transaction_count_per_second * aborter_data.kProportion;
-                double aborter_cat_rate = category_arrival_rates[aborter_cat];
-                double aborter_factor = (aborter_cat_rate > 0.0) ? (aborter_rate / aborter_cat_rate) : 0.0;
-
-                double aborter_concurrent_p1 = category_concurrent_counts[aborter_cat].no_locks_1_concurrent_txn_count * aborter_factor;
-                double aborter_concurrent_read = category_concurrent_counts[aborter_cat].read_locks_concurrent_txn_count * aborter_factor;
-
-                double pct_p1_to_write = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - std::max(0.0, time_to_our_read_locks - aborter_d_read)) / aborter_d_p1 : 0.0;
-                double pct_read_to_write = (aborter_d_read > 0.0) ? std::max(0.0, aborter_d_read - time_to_our_read_locks) / aborter_d_read : 0.0;
-
-                double count_threatening_our_reads = (
-                    aborter_concurrent_p1 * pct_p1_to_write +
-                    aborter_concurrent_read * pct_read_to_write
-                );
-
-                double pct_p1_to_read = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - time_to_our_write_locks) / aborter_d_p1 : 0.0;
-                double count_threatening_our_writes_wr = aborter_concurrent_p1 * pct_p1_to_read;
-
-                double pct_p1_to_write_ww = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - std::max(0.0, time_to_our_write_locks - aborter_d_read)) / aborter_d_p1 : 0.0;
-                double pct_read_to_write_ww = (aborter_d_read > 0.0) ? std::max(0.0, aborter_d_read - time_to_our_write_locks) / aborter_d_read : 0.0;
-
-                double count_threatening_our_writes_ww = (
-                    aborter_concurrent_p1 * pct_p1_to_write_ww +
-                    aborter_concurrent_read * pct_read_to_write_ww
-                );
-
-                prob_no_abort_held_read_locks *= std::pow(1.0 - p_rw, count_threatening_our_reads);
-
-                double prob_no_wr = std::pow(1.0 - p_wr, count_threatening_our_writes_wr);
-                double prob_no_ww = std::pow(1.0 - p_ww, count_threatening_our_writes_ww);
-                prob_no_abort_held_write_locks *= (prob_no_wr * prob_no_ww);
-            }
-
-            double prob_survival_overall = prob_no_abort_held_read_locks * prob_no_abort_held_write_locks;
-            double abort_rate = 1.0 - prob_survival_overall;
-
             category_A.success_latency_ptr = success_latency_ptr;
             category_A.abort_latency_ptr = success_latency_ptr;
-            category_A.abort_probability = abort_rate;
+            category_A.abort_probability = CalculateAbortRate(i, txn_concurrent_counts, conflict_matrix);
             category_A.success_latency_ms = base_success_latency_ms;
             category_A.abort_latency_ms = base_abort_latency_ms;
-
-            categories_cache.insert(category_A);
         }
+
+        categories_cache.insert(category_A);
     }
+}
+
+double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
+    size_t blocked_idx,
+    const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
+    const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const {
+
+    const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
+    SpannerWithStallTimeLatencyCategory blocked_cat(blocked_txn.kTxnType);
+
+    SpannerGeoKey blocked_key{blocked_cat.replication, blocked_cat.distribution, blocked_cat.locality};
+    auto blocked_it = kSpannerPhaseLatenciesMap.find(blocked_key);
+    if (blocked_it == kSpannerPhaseLatenciesMap.end()) {
+        throw std::invalid_argument("Unknown transaction category combination");
+    }
+
+    double time_to_our_read_locks = blocked_it->second.no_locks_phase_1;
+    double time_to_our_write_locks = time_to_our_read_locks + blocked_it->second.only_read_locks;
+
+    double prob_no_abort_held_read_locks = 1.0;
+    double prob_no_abort_held_write_locks = 1.0;
+
+    for (size_t j = 0; j < kWorkload.kTxnTypes.size(); ++j) {
+        const auto& aborter_txn = kWorkload.kTxnTypes[j];
+        SpannerWithStallTimeLatencyCategory aborter_cat(aborter_txn.kTxnType);
+        if (aborter_cat.access_type == TxnAccessType::RO) {
+            continue;
+        }
+
+        // TODO(bori00): verify that the matrix goes from blocked to blocker
+        const ConflictProbability& p = conflict_matrix[blocked_idx][j];
+        double p_rw = p.prob_rw;
+        double p_wr = p.prob_wr;
+        double p_ww = p.prob_ww;
+
+        SpannerGeoKey aborter_key{aborter_cat.replication, aborter_cat.distribution, aborter_cat.locality};
+        auto aborter_it = kSpannerPhaseLatenciesMap.find(aborter_key);
+        if (aborter_it == kSpannerPhaseLatenciesMap.end()) {
+            throw std::invalid_argument("Unknown transaction category combination");
+        }
+        double aborter_d_p1 = aborter_it->second.no_locks_phase_1;
+        double aborter_d_read = aborter_it->second.only_read_locks;
+
+        double aborter_concurrent_p1 = txn_concurrent_counts[j].no_locks_1_concurrent_txn_count;
+        double aborter_concurrent_read = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
+
+        // TODO(bori00): verify these formulas
+        double pct_p1_to_write = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - std::max(0.0, time_to_our_read_locks - aborter_d_read)) / aborter_d_p1 : 0.0;
+        double pct_read_to_write = (aborter_d_read > 0.0) ? std::max(0.0, aborter_d_read - time_to_our_read_locks) / aborter_d_read : 0.0;
+
+        double count_threatening_our_reads = (
+            aborter_concurrent_p1 * pct_p1_to_write +
+            aborter_concurrent_read * pct_read_to_write
+        );
+
+        // TODO(bori00): verify the next 4 for
+        double pct_p1_to_read = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - time_to_our_write_locks) / aborter_d_p1 : 0.0;
+        double count_threatening_our_writes_wr = aborter_concurrent_p1 * pct_p1_to_read;
+
+        double pct_p1_to_write_ww = (aborter_d_p1 > 0.0) ? std::max(0.0, aborter_d_p1 - std::max(0.0, time_to_our_write_locks - aborter_d_read)) / aborter_d_p1 : 0.0;
+        double pct_read_to_write_ww = (aborter_d_read > 0.0) ? std::max(0.0, aborter_d_read - time_to_our_write_locks) / aborter_d_read : 0.0;
+
+        double count_threatening_our_writes_ww = (
+            aborter_concurrent_p1 * pct_p1_to_write_ww +
+            aborter_concurrent_read * pct_read_to_write_ww
+        );
+
+        prob_no_abort_held_read_locks *= std::pow(1.0 - p_rw, count_threatening_our_reads);
+
+        double prob_no_wr = std::pow(1.0 - p_wr, count_threatening_our_writes_wr);
+        double prob_no_ww = std::pow(1.0 - p_ww, count_threatening_our_writes_ww);
+        prob_no_abort_held_write_locks *= (prob_no_wr * prob_no_ww);
+    }
+
+    double prob_survival_overall = prob_no_abort_held_read_locks * prob_no_abort_held_write_locks;
+    return 1.0 - prob_survival_overall;
 }
 
 }

@@ -14,6 +14,7 @@
 #include <tuple>
 #include "../workload/config/Environment.h"
 #include "SpannerNetworkingOnlyLatencyEstimator.h"
+#include "../workload/contention/ConflictProbEvaluator.h"
 
 namespace performance {
 
@@ -144,6 +145,19 @@ private:
     static DistributionOfLatency ConvolveLatencyDistributions(
         const std::vector<ValueAndProb<double>>& dist_read_locks,
         const std::vector<ValueAndProb<double>>& dist_write_locks);
+
+    /**
+     * @brief Calculates the Wound-Wait abort rate for a blocked transaction.
+     * 
+     * @param blocked_idx Index of the blocked transaction type in the workload.
+     * @param txn_concurrent_counts Precalculated concurrent transaction counts per txn type.
+     * @param conflict_matrix Precalculated conflict probability matrix.
+     * @return The calculated Wound-Wait abort rate (probability between 0.0 and 1.0).
+     */
+    double CalculateAbortRate(
+        size_t blocked_idx,
+        const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
+        const std::vector<std::vector<ConflictProbability>>& conflict_matrix) const;
 };
 
 }
