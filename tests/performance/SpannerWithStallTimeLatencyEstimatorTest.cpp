@@ -31,10 +31,10 @@ protected:
 
     static double CallCalculateAbortRate(
         const SpannerWithStallTimeLatencyEstimator& estimator,
-        size_t blocked_idx,
+        size_t aborted_idx,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) {
-        return estimator.CalculateAbortRate(blocked_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix);
+        return estimator.CalculateAbortRate(aborted_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix);
     }
 
     static std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
@@ -306,7 +306,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortRateTest) {
     std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(2, std::vector<ConflictProbability>(2));
     blocker_blocked_conflict_matrix[0][1] = {0.1, 0.2, 0.3};
 
-    // Blocker B concurrent counts:
+    // Aborter B concurrent counts:
     // - no_locks_1: 2.0
     // - read_locks: 3.0
     // - read_write_locks: 4.0
@@ -314,7 +314,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortRateTest) {
     txn_concurrent_counts[1] = {2.0, 3.0, 4.0, 0.0};
 
     // Intuitively:
-    // Blocked txn A (index 0) has lock durations:
+    // Aborted txn A (index 0) has lock durations:
     // - time_to_our_read_locks = 6.0
     // - time_to_our_write_locks = 12.0
     //
@@ -478,6 +478,19 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateSuccessLatencyDistribu
     DistributionOfLatency dist = CallCalculateSuccessLatencyDistribution(
         estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
+
+    auto actual_dist = dist.GetDistribution();
+    ASSERT_EQ(actual_dist.size(), 5);
+    EXPECT_DOUBLE_EQ(actual_dist[0].value, 18.0);
+    EXPECT_NEAR(actual_dist[0].prob, 0.00864, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[1].value, 318.0);
+    EXPECT_NEAR(actual_dist[1].prob, 0.07128, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[2].value, 421.0);
+    EXPECT_NEAR(actual_dist[2].prob, 0.196, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[3].value, 618.0);
+    EXPECT_NEAR(actual_dist[3].prob, 0.13608, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[4].value, 721.0);
+    EXPECT_NEAR(actual_dist[4].prob, 0.588, 1e-6);
 
     EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 421.0);
     EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 721.0);

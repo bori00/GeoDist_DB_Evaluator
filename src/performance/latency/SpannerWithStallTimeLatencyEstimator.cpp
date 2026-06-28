@@ -186,10 +186,10 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
-    const auto& blocked_txn = kWorkload.kTxnTypes[aborted_idx];
-    const auto& blocked_txn_type = blocked_txn.kTxnType;
+    const auto& aborted_txn = kWorkload.kTxnTypes[aborted_idx];
+    const auto& aborted_txn_type = aborted_txn.kTxnType;
 
-    SpannerPhaseLatencies blocked_phases = networking_estimator.GetPhaseLatencies(blocked_txn_type);
+    SpannerPhaseLatencies blocked_phases = networking_estimator.GetPhaseLatencies(aborted_txn_type);
 
     double time_to_our_read_locks = blocked_phases.no_locks_phase_1;
     double time_to_our_write_locks = time_to_our_read_locks + blocked_phases.only_read_locks;
