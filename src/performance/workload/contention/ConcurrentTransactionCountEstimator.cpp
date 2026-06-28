@@ -17,7 +17,7 @@ namespace performance {
         return result;
     }
 
-    int ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(int txn_per_second, int timespan_ms) {
+    int ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(double txn_per_second, double timespan_ms) {
         return ((double) txn_per_second / 1000.) * ((double) timespan_ms);
     }
 }

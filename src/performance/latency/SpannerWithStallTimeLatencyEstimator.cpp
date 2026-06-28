@@ -80,9 +80,9 @@ std::vector<ValueAndProb<double>> SpannerWithStallTimeLatencyEstimator::Calculat
 BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetBlockerLatencies(const SpannerWithStallTimeLatencyCategory& category) const {
     BlockerLatencies bl;
     if (category.access_type == TxnAccessType::RO) {
-        bl.read_lock_block_wrtt = 0.0;
-        bl.write_lock_block_rw_wrtt = 0.0;
-        bl.write_lock_block_ww_wrtt = 0.0;
+        bl.read_lock_block_wrtt_count = 0.0;
+        bl.write_lock_block_rw_wrtt_count = 0.0;
+        bl.write_lock_block_ww_wrtt_count = 0.0;
         return bl;
     }
     SpannerGeoKey key{category.replication, category.distribution, category.locality};
@@ -93,9 +93,9 @@ BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetBlockerLatencies(const
     double d_read = it->second.only_read_locks;
     double d_write = it->second.read_write_locks;
 
-    bl.read_lock_block_wrtt = d_write;
-    bl.write_lock_block_rw_wrtt = d_read + d_write;
-    bl.write_lock_block_ww_wrtt = d_write;
+    bl.read_lock_block_wrtt_count = d_write;
+    bl.write_lock_block_rw_wrtt_count = d_read + d_write;
+    bl.write_lock_block_ww_wrtt_count = d_write;
     return bl;
 }
 
@@ -103,10 +103,11 @@ BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetBlockerLatencies(const
 PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCounts(const SpannerWithStallTimeLatencyCategory& category, double arrival_rate_tps) const {
     PhaseConcurrentCounts cc;
     if (category.access_type == TxnAccessType::RO) {
-        cc.concurrent_p1 = 0.0;
-        cc.concurrent_read = 0.0;
-        cc.concurrent_write = 0.0;
-        cc.concurrent_p2 = 0.0;
+        // These values are invalid, but they're not used anyway.
+        cc.no_locks_1_concurrent_txn_count = 0.0;
+        cc.read_locks_concurrent_txn_count = 0.0;
+        cc.read_write_locks_concurrent_txn_count = 0.0;
+        cc.no_locks_2_concurrent_txn_count = 0.0;
         return cc;
     }
     SpannerGeoKey key{category.replication, category.distribution, category.locality};
@@ -114,19 +115,15 @@ PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCo
     if (it == kSpannerPhaseLatenciesMap.end()) {
         throw std::invalid_argument("Unknown transaction category combination");
     }
-    double d_p1 = it->second.no_locks_phase_1;
-    double d_read = it->second.only_read_locks;
-    double d_write = it->second.read_write_locks;
-    double d_p2 = it->second.no_locks_phase_2;
 
-    cc.concurrent_p1 = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, d_p1 * environment::kWRTTMs);
-    cc.concurrent_read = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, d_read * environment::kWRTTMs);
-    cc.concurrent_write = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, d_write * environment::kWRTTMs);
-    cc.concurrent_p2 = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
-        arrival_rate_tps, d_p2 * environment::kWRTTMs);
+    cc.no_locks_1_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
+        arrival_rate_tps, it->second.no_locks_phase_1 * environment::kWRTTMs);
+    cc.read_locks_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
+        arrival_rate_tps, it->second.only_read_locks * environment::kWRTTMs);
+    cc.read_write_locks_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
+        arrival_rate_tps, it->second.read_write_locks * environment::kWRTTMs);
+    cc.no_locks_2_concurrent_txn_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
+        arrival_rate_tps, it->second.no_locks_phase_2 * environment::kWRTTMs);
 
     return cc;
 }
@@ -200,10 +197,10 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             details.d_p2 = it->second.no_locks_phase_2;
 
             PhaseConcurrentCounts cc = GetPhaseConcurrentCounts(category, details.arrival_rate_tps);
-            details.concurrent_p1 = cc.concurrent_p1;
-            details.concurrent_read = cc.concurrent_read;
-            details.concurrent_write = cc.concurrent_write;
-            details.concurrent_p2 = cc.concurrent_p2;
+            details.concurrent_p1 = cc.no_locks_1_concurrent_txn_count;
+            details.concurrent_read = cc.read_locks_concurrent_txn_count;
+            details.concurrent_write = cc.read_write_locks_concurrent_txn_count;
+            details.concurrent_p2 = cc.no_locks_2_concurrent_txn_count;
 
             double p1_ms = (details.d_p1 == 0.0) ? environment::kInRegionTxnReadTimeMs : details.d_p1 * environment::kWRTTMs;
             double read_ms = details.d_read * environment::kWRTTMs + environment::kComputeTimeMs;
@@ -238,9 +235,9 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             if (blocker_lat_it == blocker_latencies_map.end()) {
                 throw std::runtime_error("Blocker category not found in map");
             }
-            double wr_additional_latency = blocker_lat_it->second.read_lock_block_wrtt;
-            double rw_additional_latency = blocker_lat_it->second.write_lock_block_rw_wrtt;
-            double ww_additional_latency = blocker_lat_it->second.write_lock_block_ww_wrtt;
+            double wr_additional_latency = blocker_lat_it->second.read_lock_block_wrtt_count;
+            double rw_additional_latency = blocker_lat_it->second.write_lock_block_rw_wrtt_count;
+            double ww_additional_latency = blocker_lat_it->second.write_lock_block_ww_wrtt_count;
 
             // Conflict likelihood
             double prob_read_lock_conflict_wr = 1.0 - std::pow(1.0 - p.prob_wr, blocker.concurrent_write);

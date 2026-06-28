@@ -14,7 +14,7 @@ class ConcurrentTransactionCountEstimator {
 public:
     static std::vector<int> GetNrTransactionsDispatchedInTimespan(Workload workload, int timespan_ms);
 
-    static int GetNrTransactionsDispatchedInTimespan(int txn_per_second, int timespan_ms);
+    static int GetNrTransactionsDispatchedInTimespan(double txn_per_second, double timespan_ms);
 };
 
 }
