@@ -1,0 +1,63 @@
+//
+// Created by bori on 6/29/26.
+//
+
+#include "LatencyBenchmark.h"
+#include "DSQLLatencyEstimator.h"
+#include "SpannerNetworkingOnlyLatencyEstimator.h"
+#include "SpannerWithStallTimeLatencyEstimator.h"
+
+namespace performance {
+
+void LatencyBenchmark::AddWorkload(std::shared_ptr<const BenchmarkWorkload> workload) {
+    workloads_.push_back(std::move(workload));
+}
+
+void LatencyBenchmark::AddWorkload(const std::string& name, std::shared_ptr<const Workload> workload, std::shared_ptr<const DBSize> db_size) {
+    workloads_.push_back(std::make_shared<const BenchmarkWorkload>(BenchmarkWorkload{name, std::move(workload), std::move(db_size)}));
+}
+
+void LatencyBenchmark::AddModel(const std::string& name, EstimatorCreator creator) {
+    models_.push_back({name, creator});
+}
+
+void LatencyBenchmark::AddDefaultModels() {
+    AddModel("DSQL", [](const DBSize& db_size, const Workload& workload) {
+        return std::make_shared<DSQLLatencyEstimator>(db_size, workload);
+    });
+    AddModel("SpannerNetworkingOnly", [](const DBSize& db_size, const Workload& workload) {
+        return std::make_shared<SpannerNetworkingOnlyLatencyEstimator>(db_size, workload);
+    });
+    AddModel("SpannerWithStallTime", [](const DBSize& db_size, const Workload& workload) {
+        return std::make_shared<SpannerWithStallTimeLatencyEstimator>(db_size, workload);
+    });
+}
+
+std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
+    std::vector<BenchmarkResult> results;
+    for (const auto& b_workload : workloads_) {
+        if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
+        for (const auto& model_pair : models_) {
+            const auto& model_name = model_pair.first;
+            const auto& creator = model_pair.second;
+            
+            try {
+                auto estimator = creator(*b_workload->db_size, *b_workload->workload);
+                auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
+                auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
+                
+                results.push_back({
+                    b_workload,
+                    model_name,
+                    success_lats,
+                    abort_lats
+                });
+            } catch (...) {
+                // If a model is not supported for a particular workload configuration, skip
+            }
+        }
+    }
+    return results;
+}
+
+} // namespace performance
