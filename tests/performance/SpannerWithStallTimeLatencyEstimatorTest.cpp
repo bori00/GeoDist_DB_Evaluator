@@ -439,12 +439,14 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateSuccessLatencyDistribu
     Workload workload(10, txn_types);
     SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
 
+    // Mock Injection
     // blocker_blocked_conflict_matrix[blocker][blocked]:
     // Blocked is A (index 0), Blocker is B (index 1).
     // Conflict probabilities: prob_rw = 0.4, prob_wr = 0.5, prob_ww = 0.6
     std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(2, std::vector<ConflictProbability>(2));
     blocker_blocked_conflict_matrix[1][0] = {0.4, 0.5, 0.6};
 
+    // Moch Injection
     // Blocker concurrent counts:
     // - read_locks: 1.0
     // - read_write_locks: 2.0

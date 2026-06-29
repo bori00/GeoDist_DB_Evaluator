@@ -15,6 +15,7 @@ include_directories(
     src/performance/workload/config
     src/performance/workload/contention
     src/performance/latency
+    src/performance/io
 )
 
 # Create a library for the reliability logic
@@ -53,8 +54,8 @@ add_library(performance
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
         src/performance/workload/config/Workload.h
-        src/performance/workload/config/WorkloadJsonReader.cpp
-        src/performance/workload/config/WorkloadJsonReader.h
+        src/performance/io/WorkloadJsonReader.cpp
+        src/performance/io/WorkloadJsonReader.h
         src/performance/latency/LatencyEstimator.h
         src/performance/latency/DSQLLatencyEstimator.cpp
         src/performance/latency/DSQLLatencyEstimator.h
