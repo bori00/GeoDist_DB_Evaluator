@@ -1,0 +1,26 @@
+{
+  "name": "example_workload_1",
+  "db_size": {
+    "region_count": 3,
+    "keys_per_region_count": 100
+  },
+  "txn_per_second": 50,
+  "txn_types": [
+    {
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "HomeRemoteRegionPattern": {
+        "home_region_count": 1,
+        "remote_region_count": 0,
+        "home_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 2,
+            "write_key_count": 3
+          }
+        }
+      }
+    }
+  ]
+}

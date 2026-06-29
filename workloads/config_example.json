@@ -1,0 +1,10 @@
+{
+  "workload_filepaths": [
+    "workload_example.json"
+  ],
+  "models": [
+    "DSQL",
+    "SpannerNetworkingOnly",
+    "SpannerWithStallTime"
+  ]
+}

@@ -1,0 +1,7 @@
+workload,model,txn_index,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100
+example_workload_1,DSQL,0,SR_Home_SRR,Success,212,212,212,212,212,212,212
+example_workload_1,DSQL,0,SR_Home_SRR,Abort,12,12,12,12,12,12,12
+example_workload_1,SpannerNetworkingOnly,0,SR_Home_SRR,Success,18,18,18,18,18,18,18
+example_workload_1,SpannerNetworkingOnly,0,SR_Home_SRR,Abort,18,18,18,18,18,18,18
+example_workload_1,SpannerWithStallTime,0,SR_Home_SRR,Success,18,18,18,18,18,24,27
+example_workload_1,SpannerWithStallTime,0,SR_Home_SRR,Abort,18,18,18,18,18,24,27
