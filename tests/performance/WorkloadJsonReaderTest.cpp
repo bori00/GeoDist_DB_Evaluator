@@ -22,15 +22,21 @@ TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
       "distribution": "SR",
       "locality": "Home",
       "replication": "SRR",
-      "home_region_count": 1,
-      "remote_region_count": 0,
-      "home_region_pattern": {
-        "read_key_count": 2,
-        "write_key_count": 3
-      },
-      "remote_region_pattern": {
-        "read_key_count": 0,
-        "write_key_count": 0
+      "HomeRemoteRegionPattern": {
+        "home_region_count": 1,
+        "remote_region_count": 0,
+        "home_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 2,
+            "write_key_count": 3
+          }
+        },
+        "remote_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 0,
+            "write_key_count": 0
+          }
+        }
       }
     },
     {
@@ -38,15 +44,21 @@ TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
       "distribution": "MR",
       "locality": "Remote",
       "replication": "MRR",
-      "home_region_count": 1,
-      "remote_region_count": 1,
-      "home_region_pattern": {
-        "read_key_count": 1,
-        "write_key_count": 1
-      },
-      "remote_region_pattern": {
-        "read_key_count": 2,
-        "write_key_count": 2
+      "HomeRemoteRegionPattern": {
+        "home_region_count": 1,
+        "remote_region_count": 1,
+        "home_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 1,
+            "write_key_count": 1
+          }
+        },
+        "remote_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 2,
+            "write_key_count": 2
+          }
+        }
       }
     }
   ]
@@ -140,13 +152,19 @@ TEST(WorkloadJsonReaderTest, IndividualFromJsonMethods) {
     Json::Value pat_val;
     pat_val["home_region_count"] = 2;
     pat_val["remote_region_count"] = 3;
+    
+    Json::Value home_fields;
+    home_fields["read_key_count"] = 1;
+    home_fields["write_key_count"] = 2;
     Json::Value home_pat;
-    home_pat["read_key_count"] = 1;
-    home_pat["write_key_count"] = 2;
+    home_pat["FixedUniformPattern"] = home_fields;
     pat_val["home_region_pattern"] = home_pat;
+    
+    Json::Value remote_fields;
+    remote_fields["read_key_count"] = 3;
+    remote_fields["write_key_count"] = 4;
     Json::Value remote_pat;
-    remote_pat["read_key_count"] = 3;
-    remote_pat["write_key_count"] = 4;
+    remote_pat["FixedUniformPattern"] = remote_fields;
     pat_val["remote_region_pattern"] = remote_pat;
 
     auto pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(pat_val);

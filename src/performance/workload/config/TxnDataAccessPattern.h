@@ -131,11 +131,18 @@ inline std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> TxnHomeRemoteRegion
         throw std::invalid_argument("Missing remote_region_pattern");
     }
 
+    if (!home_pat_val.isObject() || !home_pat_val.isMember("FixedUniformPattern")) {
+        throw std::invalid_argument("home_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
+    }
+    if (!remote_pat_val.isObject() || !remote_pat_val.isMember("FixedUniformPattern")) {
+        throw std::invalid_argument("remote_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
+    }
+
     auto home_pat = std::make_unique<FixedUniformTxnRegionalDataAccessPattern>(
-        FixedUniformTxnRegionalDataAccessPattern::FromJson(home_pat_val)
+        FixedUniformTxnRegionalDataAccessPattern::FromJson(home_pat_val["FixedUniformPattern"])
     );
     auto remote_pat = std::make_unique<FixedUniformTxnRegionalDataAccessPattern>(
-        FixedUniformTxnRegionalDataAccessPattern::FromJson(remote_pat_val)
+        FixedUniformTxnRegionalDataAccessPattern::FromJson(remote_pat_val["FixedUniformPattern"])
     );
 
     return std::make_shared<JsonTxnHomeRemoteRegionDataAccessPattern>(

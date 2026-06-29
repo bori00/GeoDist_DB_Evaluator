@@ -50,7 +50,14 @@ public:
             throw std::invalid_argument("TxnType must be a JSON object");
         }
         TxnGeoCategory geo = TxnGeoCategory::FromJson(val);
-        auto access_pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(val);
+        
+        std::shared_ptr<AbstractTxnDataAccessPattern> access_pat;
+        if (val.isMember("HomeRemoteRegionPattern")) {
+            access_pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(val["HomeRemoteRegionPattern"]);
+        } else {
+            throw std::invalid_argument("TxnType JSON must contain a top-level class type indicator for AbstractTxnDataAccessPattern (e.g., 'HomeRemoteRegionPattern')");
+        }
+        
         return TxnType(geo, std::move(access_pat));
     }
 };
