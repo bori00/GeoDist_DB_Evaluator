@@ -107,4 +107,54 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
     return true;
 }
 
+bool BenchmarkCsvWriter::WriteConflictResults(const std::string& filepath, const std::vector<ConflictBenchmarkResult>& results) {
+    std::ofstream file(filepath);
+    if (!file.is_open()) {
+        return false;
+    }
+
+    // Write header
+    file << "workload,blocker_index,blocker_category,blocked_index,blocked_category,prob_rw,prob_wr,prob_ww\n";
+
+    for (const auto& result : results) {
+        const auto& workload_ptr = result.workload;
+        if (!workload_ptr || !workload_ptr->workload) continue;
+        
+        size_t i = result.blocker_txn_index;
+        size_t j = result.blocked_txn_index;
+        const auto& txn_types = workload_ptr->workload->kTxnTypes;
+        if (i >= txn_types.size() || j >= txn_types.size()) continue;
+
+        std::string blocker_cat_str;
+        {
+            const auto& geo = txn_types[i].kTxnType.kTxnGeoCategory;
+            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
+            std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
+            blocker_cat_str = dist + "_" + loc + "_" + rep;
+        }
+
+        std::string blocked_cat_str;
+        {
+            const auto& geo = txn_types[j].kTxnType.kTxnGeoCategory;
+            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
+            std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
+            blocked_cat_str = dist + "_" + loc + "_" + rep;
+        }
+
+        file << workload_ptr->name << ","
+             << i << ","
+             << blocker_cat_str << ","
+             << j << ","
+             << blocked_cat_str << ","
+             << result.conflict_prob.prob_rw << ","
+             << result.conflict_prob.prob_wr << ","
+             << result.conflict_prob.prob_ww << "\n";
+    }
+
+    file.close();
+    return true;
+}
+
 } // namespace performance

@@ -1,6 +1,7 @@
 {
   "workload_filepaths": [
-    "workload_example.json"
+    "workload_example.json",
+    "workload_example-2.json"
   ],
   "models": [
     "DSQL",

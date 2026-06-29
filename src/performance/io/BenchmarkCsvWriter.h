@@ -12,6 +12,7 @@ namespace performance {
 class BenchmarkCsvWriter {
 public:
     static bool WriteResults(const std::string& filepath, const std::vector<BenchmarkResult>& results);
+    static bool WriteConflictResults(const std::string& filepath, const std::vector<ConflictBenchmarkResult>& results);
 };
 
 } // namespace performance

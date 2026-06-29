@@ -10,7 +10,7 @@
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cout << "Usage: " << argv[0] << " <config_json_path> [output_csv_path]\n";
+        std::cout << "Usage: " << argv[0] << " <config_json_path> [output_latency_csv_path] [output_conflict_csv_path]\n";
         std::cout << "\nExample config JSON structure:\n";
         std::cout << R"({
   "workload_filepaths": [
@@ -27,6 +27,7 @@ int main(int argc, char* argv[]) {
 
     std::string config_path = argv[1];
     std::string output_path = (argc >= 3) ? argv[2] : "benchmark_results.csv";
+    std::string conflict_path = (argc >= 4) ? argv[3] : "conflict_results.csv";
 
     try {
         std::cout << "Loading benchmark configuration from: " << config_path << "\n";
@@ -35,15 +36,31 @@ int main(int argc, char* argv[]) {
         std::cout << "Running benchmark on " << config.GetWorkloads().size() << " workload(s) and " 
                   << config.GetModels().size() << " model(s)...\n";
         performance::LatencyBenchmark benchmark(config);
+        
+        // 1. Run latency benchmarks
         auto results = benchmark.Run();
 
-        std::cout << "Saving results to CSV: " << output_path << "\n";
+        std::cout << "Saving latency results to CSV: " << output_path << "\n";
         if (performance::BenchmarkCsvWriter::WriteResults(output_path, results)) {
-            std::cout << "Benchmark completed successfully! Results written to " << output_path << "\n";
+            std::cout << "Latency results written to " << output_path << "\n";
         } else {
-            std::cerr << "Error: Failed to write results to " << output_path << "\n";
+            std::cerr << "Error: Failed to write latency results to " << output_path << "\n";
             return 1;
         }
+
+        // 2. Run conflict evaluations
+        std::cout << "Evaluating conflict probabilities...\n";
+        auto conflict_results = benchmark.RunConflictEvaluation();
+
+        std::cout << "Saving conflict results to CSV: " << conflict_path << "\n";
+        if (performance::BenchmarkCsvWriter::WriteConflictResults(conflict_path, conflict_results)) {
+            std::cout << "Conflict results written to " << conflict_path << "\n";
+        } else {
+            std::cerr << "Error: Failed to write conflict results to " << conflict_path << "\n";
+            return 1;
+        }
+
+        std::cout << "Benchmark run completed successfully!\n";
 
     } catch (const std::exception& e) {
         std::cerr << "Error running benchmark: " << e.what() << "\n";

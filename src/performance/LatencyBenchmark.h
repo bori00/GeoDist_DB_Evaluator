@@ -10,6 +10,7 @@
 #include "LatencyEstimator.h"
 #include "Workload.h"
 #include "DBSize.h"
+#include "ConflictProbEvaluator.h"
 
 namespace performance {
 
@@ -20,6 +21,13 @@ struct BenchmarkResult {
     std::string model_name;
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
+};
+
+struct ConflictBenchmarkResult {
+    std::shared_ptr<const BenchmarkWorkload> workload;
+    size_t blocker_txn_index;
+    size_t blocked_txn_index;
+    ConflictProbability conflict_prob;
 };
 
 class LatencyBenchmark {
@@ -35,6 +43,7 @@ public:
     void AddDefaultModels();
 
     std::vector<BenchmarkResult> Run() const;
+    std::vector<ConflictBenchmarkResult> RunConflictEvaluation() const;
 
 private:
     std::vector<std::shared_ptr<const BenchmarkWorkload>> workloads_;

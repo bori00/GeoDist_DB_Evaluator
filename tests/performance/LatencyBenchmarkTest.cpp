@@ -181,4 +181,67 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
     std::remove(config_filename.c_str());
 }
 
+TEST(LatencyBenchmarkTest, RunConflictEvaluationAndWriteCsv) {
+    // 1. Create a workload with 2 txn types
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_a = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_a(geo_a, access_pattern_a);
+
+    auto access_pattern_b = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnType txn_b(geo_b, access_pattern_b);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_a, 0.5},
+        {txn_b, 0.5}
+    };
+    auto workload = std::make_shared<Workload>(10, txn_types);
+    auto db_size = std::make_shared<DBSize>(3, 100);
+
+    LatencyBenchmark benchmark;
+    benchmark.AddWorkload("test_conflict_workload", workload, db_size);
+
+    // 2. Evaluate conflict probabilities
+    auto results = benchmark.RunConflictEvaluation();
+    
+    // 2 txn types -> 2x2 = 4 combinations
+    ASSERT_EQ(results.size(), 4);
+    
+    EXPECT_EQ(results[0].blocker_txn_index, 0);
+    EXPECT_EQ(results[0].blocked_txn_index, 0);
+    
+    EXPECT_EQ(results[1].blocker_txn_index, 0);
+    EXPECT_EQ(results[1].blocked_txn_index, 1);
+
+    EXPECT_EQ(results[2].blocker_txn_index, 1);
+    EXPECT_EQ(results[2].blocked_txn_index, 0);
+
+    EXPECT_EQ(results[3].blocker_txn_index, 1);
+    EXPECT_EQ(results[3].blocked_txn_index, 1);
+
+    // 3. Write results to CSV
+    std::string csv_path = "test_conflict_results.csv";
+    bool success = BenchmarkCsvWriter::WriteConflictResults(csv_path, results);
+    EXPECT_TRUE(success);
+
+    // 4. Verify CSV structure
+    std::ifstream file(csv_path);
+    ASSERT_TRUE(file.is_open());
+    
+    std::string line;
+    std::getline(file, line);
+    EXPECT_EQ(line, "workload,blocker_index,blocker_category,blocked_index,blocked_category,prob_rw,prob_wr,prob_ww");
+    
+    int row_count = 0;
+    while (std::getline(file, line)) {
+        row_count++;
+        EXPECT_EQ(line.rfind("test_conflict_workload,", 0), 0);
+    }
+    EXPECT_EQ(row_count, 4);
+    file.close();
+
+    std::remove(csv_path.c_str());
+}
+
 } // namespace performance

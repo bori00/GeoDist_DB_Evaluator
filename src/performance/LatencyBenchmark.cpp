@@ -82,4 +82,33 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
     return results;
 }
 
+std::vector<ConflictBenchmarkResult> LatencyBenchmark::RunConflictEvaluation() const {
+    std::vector<ConflictBenchmarkResult> results;
+    for (const auto& b_workload : workloads_) {
+        if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
+        const auto& txn_types = b_workload->workload->kTxnTypes;
+        size_t n = txn_types.size();
+        for (size_t i = 0; i < n; ++i) {
+            for (size_t j = 0; j < n; ++j) {
+                try {
+                    ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+                        *txn_types[i].kTxnType.kTxnDataAccessPattern,
+                        *txn_types[j].kTxnType.kTxnDataAccessPattern,
+                        *b_workload->db_size
+                    );
+                    results.push_back({
+                        b_workload,
+                        i,
+                        j,
+                        cp
+                    });
+                } catch (...) {
+                    // Skip if evaluation fails or is unsupported
+                }
+            }
+        }
+    }
+    return results;
+}
+
 } // namespace performance
