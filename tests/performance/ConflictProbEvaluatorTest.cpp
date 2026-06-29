@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <boost/math/special_functions/binomial.hpp>
 #include "ConflictProbEvaluator.h"
 #include "RegionalConflictProbEvaluator.h"
 #include "TxnDataAccessPattern.h"
@@ -25,6 +26,8 @@ protected:
 class DummyDataAccessPattern : public AbstractTxnDataAccessPattern {
 public:
     virtual ~DummyDataAccessPattern() = default;
+    int GetTotalReadKeyCount() const override { return 0; }
+    int GetTotalWriteKeyCount() const override { return 0; }
 };
 
 // ==========================================
@@ -329,6 +332,44 @@ TEST_F(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
     // Both arguments invalid
     EXPECT_THROW({
         ConflictProbEvaluator::Evaluate(invalid_pattern, invalid_pattern, db_size);
+    }, std::invalid_argument);
+}
+
+TEST_F(ConflictProbEvaluatorTest, EvaluateGlobalPattern) {
+    DBSize db_size{3, 100}; // 300 total keys
+    
+    // Blocker: GlobalPattern accessing 10 reads, 20 writes
+    TxnGlobalDataAccessPattern blocker(10, 20);
+    // Blocked: GlobalPattern accessing 5 reads, 15 writes
+    TxnGlobalDataAccessPattern blocked(5, 15);
+
+    ConflictProbability prob = ConflictProbEvaluator::Evaluate(blocker, blocked, db_size);
+
+    // Assert that we calculate correct overlap probabilities over 300 total keys
+    // prob_rw = 1 - (300 - 10 choose 15) / (300 choose 15)
+    EXPECT_NEAR(prob.prob_rw, 0.4060754589055655, 1e-9);
+    // prob_wr = 1 - (300 - 20 choose 5) / (300 choose 5)
+    EXPECT_NEAR(prob.prob_wr, 0.29345632298652435, 1e-9);
+    // prob_ww = 1 - (300 - 20 choose 15) / (300 choose 15)
+    EXPECT_NEAR(prob.prob_ww, 0.6538073975532646, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, ThrowsOnMixedPatterns) {
+    auto home_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto remote_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 0);
+    TxnHomeRemoteRegionDataAccessPattern regional_pat(1, 1, home_pattern, remote_pattern);
+    TxnGlobalDataAccessPattern global_pat(10, 20);
+
+    DBSize db_size{3, 100};
+
+    // Blocker regional, blocked global -> should throw
+    EXPECT_THROW({
+        ConflictProbEvaluator::Evaluate(regional_pat, global_pat, db_size);
+    }, std::invalid_argument);
+
+    // Blocker global, blocked regional -> should throw
+    EXPECT_THROW({
+        ConflictProbEvaluator::Evaluate(global_pat, regional_pat, db_size);
     }, std::invalid_argument);
 }
 

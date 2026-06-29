@@ -20,6 +20,44 @@ public:
         : kAccessType(access_type) {}
 
     const TxnAccessType kAccessType;
+
+    virtual int GetTotalReadKeyCount() const = 0;
+    virtual int GetTotalWriteKeyCount() const = 0;
+};
+
+class TxnGlobalDataAccessPattern : public AbstractTxnDataAccessPattern {
+public:
+    TxnGlobalDataAccessPattern(int k_read_key_count, int k_write_key_count)
+        : AbstractTxnDataAccessPattern(
+              (k_read_key_count > 0 && k_write_key_count > 0) ? TxnAccessType::RW :
+              (k_write_key_count > 0) ? TxnAccessType::WO : TxnAccessType::RO
+          ),
+          kReadKeyCount(k_read_key_count),
+          kWriteKeyCount(k_write_key_count) {}
+
+    const int kReadKeyCount;
+    const int kWriteKeyCount;
+
+    int GetTotalReadKeyCount() const override {
+        return kReadKeyCount;
+    }
+    int GetTotalWriteKeyCount() const override {
+        return kWriteKeyCount;
+    }
+
+    static std::shared_ptr<TxnGlobalDataAccessPattern> FromJson(const Json::Value& val) {
+        if (!val.isObject()) {
+            throw std::invalid_argument("TxnGlobalDataAccessPattern must be a JSON object");
+        }
+        if (!val.isMember("read_key_count") || !val["read_key_count"].isInt() ||
+            !val.isMember("write_key_count") || !val["write_key_count"].isInt()) {
+            throw std::invalid_argument("TxnGlobalDataAccessPattern missing 'read_key_count' or 'write_key_count'");
+        }
+        return std::make_shared<TxnGlobalDataAccessPattern>(
+            val["read_key_count"].asInt(),
+            val["write_key_count"].asInt()
+        );
+    }
 };
 
 class TxnHomeRemoteRegionDataAccessPattern : public AbstractTxnDataAccessPattern {
@@ -70,6 +108,38 @@ public:
     const int kRemoteRegionCount;
     const std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> kHomeRegionDataAccessPattern;
     const std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> kRemoteRegionDataAccessPattern;
+
+    int GetTotalReadKeyCount() const override {
+        int home_keys = 0;
+        if (kHomeRegionDataAccessPattern) {
+            if (const auto* p = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(kHomeRegionDataAccessPattern.get())) {
+                home_keys = p->kReadKeyCount;
+            }
+        }
+        int remote_keys = 0;
+        if (kRemoteRegionDataAccessPattern) {
+            if (const auto* p = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(kRemoteRegionDataAccessPattern.get())) {
+                remote_keys = p->kReadKeyCount;
+            }
+        }
+        return kHomeRegionCount * home_keys + kRemoteRegionCount * remote_keys;
+    }
+
+    int GetTotalWriteKeyCount() const override {
+        int home_keys = 0;
+        if (kHomeRegionDataAccessPattern) {
+            if (const auto* p = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(kHomeRegionDataAccessPattern.get())) {
+                home_keys = p->kWriteKeyCount;
+            }
+        }
+        int remote_keys = 0;
+        if (kRemoteRegionDataAccessPattern) {
+            if (const auto* p = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(kRemoteRegionDataAccessPattern.get())) {
+                remote_keys = p->kWriteKeyCount;
+            }
+        }
+        return kHomeRegionCount * home_keys + kRemoteRegionCount * remote_keys;
+    }
 
     static std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> FromJson(const Json::Value& val);
 };

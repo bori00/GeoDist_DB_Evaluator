@@ -30,6 +30,9 @@ private:
     static ConflictProbability GetHomeRemoteToHomeRemote(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
                                                    const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
                                                    DBSize db_size);
+    static ConflictProbability GetGlobalToGlobal(const TxnGlobalDataAccessPattern &txn_blocker,
+                                                 const TxnGlobalDataAccessPattern &txn_blocked,
+                                                 DBSize db_size);
 
     static double GetBinomial(int n, int k);
     static double GetOverlapProbability(int total_region_count, int blocker_home_count, int blocker_remote_count, int blocked_home_count, int blocked_remote_count, int home_home_overlap_count, int home_remote_overlap_count, int remote_home_overlap_count, int remote_remote_overlap_count);

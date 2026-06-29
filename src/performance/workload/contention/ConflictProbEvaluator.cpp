@@ -4,6 +4,7 @@
 
 #include "ConflictProbEvaluator.h"
 #include "RegionalConflictProbEvaluator.h"
+#include "contention_utils.h"
 #include <stdexcept>
 #include <cmath>
 #include <algorithm>
@@ -15,14 +16,30 @@ namespace performance {
         const AbstractTxnDataAccessPattern &txn_pattern_blocked,
         DBSize db_size) {
         
-        const auto *txn_blocker = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocker);
-        const auto *txn_blocked = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocked);
+        const auto *hr_blocker = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocker);
+        const auto *hr_blocked = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocked);
+        const auto *g_blocker = dynamic_cast<const TxnGlobalDataAccessPattern*>(&txn_pattern_blocker);
+        const auto *g_blocked = dynamic_cast<const TxnGlobalDataAccessPattern*>(&txn_pattern_blocked);
 
-        if (txn_blocker == nullptr || txn_blocked == nullptr) {
-            throw std::invalid_argument("Unsupported data access pattern type");
+        if (hr_blocker != nullptr && hr_blocked != nullptr) {
+            return GetHomeRemoteToHomeRemote(*hr_blocker, *hr_blocked, db_size);
+        }
+        if (g_blocker != nullptr && g_blocked != nullptr) {
+            return GetGlobalToGlobal(*g_blocker, *g_blocked, db_size);
         }
 
-        return GetHomeRemoteToHomeRemote(*txn_blocker, *txn_blocked, db_size);
+        throw std::invalid_argument("Unsupported or mixed data access pattern types");
+    }
+
+    ConflictProbability ConflictProbEvaluator::GetGlobalToGlobal(const TxnGlobalDataAccessPattern &txn_blocker,
+                                                                 const TxnGlobalDataAccessPattern &txn_blocked,
+                                                                 DBSize db_size) {
+        int total_keys = db_size.kTotalKeysCount;
+        double prob_rw = GetProbOfKeyOverlap(total_keys, txn_blocker.kReadKeyCount, txn_blocked.kWriteKeyCount);
+        double prob_wr = GetProbOfKeyOverlap(total_keys, txn_blocker.kWriteKeyCount, txn_blocked.kReadKeyCount);
+        double prob_ww = GetProbOfKeyOverlap(total_keys, txn_blocker.kWriteKeyCount, txn_blocked.kWriteKeyCount);
+
+        return ConflictProbability(prob_rw, prob_wr, prob_ww);
     }
 
     ConflictProbability ConflictProbEvaluator::GetHomeRemoteToHomeRemote(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,

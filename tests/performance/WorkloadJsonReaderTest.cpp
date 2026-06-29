@@ -216,4 +216,34 @@ TEST(WorkloadJsonReaderTest, TxnHomeRemoteRegionDataAccessPatternOptionalPattern
     }, std::invalid_argument);
 }
 
+TEST(WorkloadJsonReaderTest, ParseGlobalPattern) {
+    // 1. Parse TxnGlobalDataAccessPattern directly
+    Json::Value global_val;
+    global_val["read_key_count"] = 12;
+    global_val["write_key_count"] = 24;
+
+    auto global_pat = TxnGlobalDataAccessPattern::FromJson(global_val);
+    ASSERT_NE(global_pat, nullptr);
+    EXPECT_EQ(global_pat->kReadKeyCount, 12);
+    EXPECT_EQ(global_pat->kWriteKeyCount, 24);
+    EXPECT_EQ(global_pat->kAccessType, TxnAccessType::RW);
+
+    // 2. Parse polymorphically inside TxnType::FromJson
+    Json::Value txn_val;
+    txn_val["distribution"] = "SR";
+    txn_val["locality"] = "Home";
+    txn_val["replication"] = "SRR";
+    
+    Json::Value pat_val;
+    pat_val["read_key_count"] = 12;
+    pat_val["write_key_count"] = 24;
+    txn_val["GlobalPattern"] = pat_val;
+
+    TxnType txn = TxnType::FromJson(txn_val);
+    auto* parsed_pat = dynamic_cast<const TxnGlobalDataAccessPattern*>(txn.kTxnDataAccessPattern.get());
+    ASSERT_NE(parsed_pat, nullptr);
+    EXPECT_EQ(parsed_pat->kReadKeyCount, 12);
+    EXPECT_EQ(parsed_pat->kWriteKeyCount, 24);
+}
+
 } // namespace performance

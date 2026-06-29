@@ -52,6 +52,8 @@ add_library(performance
         src/performance/workload/contention/ConflictProbEvaluator.cpp
         src/performance/workload/contention/RegionalConflictProbEvaluator.cpp
         src/performance/workload/contention/RegionalConflictProbEvaluator.h
+        src/performance/workload/contention/contention_utils.cpp
+        src/performance/workload/contention/contention_utils.h
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
         src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
         src/performance/workload/config/Workload.h

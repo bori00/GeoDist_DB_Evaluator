@@ -54,8 +54,10 @@ public:
         std::shared_ptr<AbstractTxnDataAccessPattern> access_pat;
         if (val.isMember("HomeRemoteRegionPattern")) {
             access_pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(val["HomeRemoteRegionPattern"]);
+        } else if (val.isMember("GlobalPattern")) {
+            access_pat = TxnGlobalDataAccessPattern::FromJson(val["GlobalPattern"]);
         } else {
-            throw std::invalid_argument("TxnType JSON must contain a top-level class type indicator for AbstractTxnDataAccessPattern (e.g., 'HomeRemoteRegionPattern')");
+            throw std::invalid_argument("TxnType JSON must contain a top-level class type indicator for AbstractTxnDataAccessPattern (e.g., 'HomeRemoteRegionPattern', 'GlobalPattern')");
         }
         
         return TxnType(geo, std::move(access_pat));

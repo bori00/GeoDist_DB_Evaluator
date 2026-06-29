@@ -3,6 +3,7 @@
 //
 
 #include "RegionalConflictProbEvaluator.h"
+#include "contention_utils.h"
 #include <TxnRegionalDataAccessPattern.h>
 #include <stdexcept>
 #include <boost/math/special_functions/binomial.hpp>
@@ -34,19 +35,6 @@ ConflictProbability RegionalConflictProbEvaluator::GetFixedUniform(
     double prob_ww = GetProbOfKeyOverlap(keys_per_region_count, txn_blocker.kWriteKeyCount, txn_blocked.kWriteKeyCount);
 
     return ConflictProbability(prob_rw, prob_wr, prob_ww);
-}
-
-// TODO(bori00): verify overflow risk?
-double RegionalConflictProbEvaluator::GetProbOfKeyOverlap(int total_key_count, int key_set_1_count, int key_set_2_count) {
-    assert(total_key_count >= key_set_1_count);
-    assert(total_key_count >= key_set_2_count);
-    if (total_key_count - key_set_1_count < key_set_2_count) {
-        return 1.0;
-    }
-    double no_overlap_combinations = boost::math::binomial_coefficient<double>(total_key_count - key_set_1_count, key_set_2_count);
-    double total_combinations = boost::math::binomial_coefficient<double>(total_key_count, key_set_2_count);
-
-    return 1 - (no_overlap_combinations / total_combinations);
 }
 
 }
