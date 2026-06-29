@@ -13,6 +13,8 @@
 
 namespace performance {
 
+class BenchmarkConfig;
+
 struct BenchmarkResult {
     std::shared_ptr<const BenchmarkWorkload> workload;
     std::string model_name;
@@ -25,6 +27,7 @@ public:
     using EstimatorCreator = std::function<std::shared_ptr<LatencyEstimator>(const DBSize&, const Workload&)>;
 
     LatencyBenchmark() = default;
+    explicit LatencyBenchmark(const BenchmarkConfig& config);
 
     void AddWorkload(std::shared_ptr<const BenchmarkWorkload> workload);
     void AddWorkload(const std::string& name, std::shared_ptr<const Workload> workload, std::shared_ptr<const DBSize> db_size);

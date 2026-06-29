@@ -98,37 +98,55 @@ inline std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> TxnHomeRemoteRegion
         throw std::invalid_argument("Missing remote_region_count");
     }
 
+    bool has_home_pat = false;
     Json::Value home_pat_val;
     if (val.isMember("home_region_pattern")) {
         home_pat_val = val["home_region_pattern"];
+        has_home_pat = !home_pat_val.isNull() && !home_pat_val.empty();
     } else if (val.isMember("data_access_pattern") && val["data_access_pattern"].isMember("home_region_pattern")) {
         home_pat_val = val["data_access_pattern"]["home_region_pattern"];
-    } else {
-        throw std::invalid_argument("Missing home_region_pattern");
+        has_home_pat = !home_pat_val.isNull() && !home_pat_val.empty();
     }
 
+    std::shared_ptr<FixedUniformTxnRegionalDataAccessPattern> home_pat;
+    if (has_home_pat) {
+        if (!home_pat_val.isObject() || !home_pat_val.isMember("FixedUniformPattern")) {
+            throw std::invalid_argument("home_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
+        }
+        home_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(
+            FixedUniformTxnRegionalDataAccessPattern::FromJson(home_pat_val["FixedUniformPattern"])
+        );
+    } else {
+        if (home_count > 0) {
+            throw std::invalid_argument("Missing home_region_pattern for home_region_count > 0");
+        }
+        home_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+    }
+
+    bool has_remote_pat = false;
     Json::Value remote_pat_val;
     if (val.isMember("remote_region_pattern")) {
         remote_pat_val = val["remote_region_pattern"];
+        has_remote_pat = !remote_pat_val.isNull() && !remote_pat_val.empty();
     } else if (val.isMember("data_access_pattern") && val["data_access_pattern"].isMember("remote_region_pattern")) {
         remote_pat_val = val["data_access_pattern"]["remote_region_pattern"];
+        has_remote_pat = !remote_pat_val.isNull() && !remote_pat_val.empty();
+    }
+
+    std::shared_ptr<FixedUniformTxnRegionalDataAccessPattern> remote_pat;
+    if (has_remote_pat) {
+        if (!remote_pat_val.isObject() || !remote_pat_val.isMember("FixedUniformPattern")) {
+            throw std::invalid_argument("remote_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
+        }
+        remote_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(
+            FixedUniformTxnRegionalDataAccessPattern::FromJson(remote_pat_val["FixedUniformPattern"])
+        );
     } else {
-        throw std::invalid_argument("Missing remote_region_pattern");
+        if (remote_count > 0) {
+            throw std::invalid_argument("Missing remote_region_pattern for remote_region_count > 0");
+        }
+        remote_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
     }
-
-    if (!home_pat_val.isObject() || !home_pat_val.isMember("FixedUniformPattern")) {
-        throw std::invalid_argument("home_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
-    }
-    if (!remote_pat_val.isObject() || !remote_pat_val.isMember("FixedUniformPattern")) {
-        throw std::invalid_argument("remote_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
-    }
-
-    auto home_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(
-        FixedUniformTxnRegionalDataAccessPattern::FromJson(home_pat_val["FixedUniformPattern"])
-    );
-    auto remote_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(
-        FixedUniformTxnRegionalDataAccessPattern::FromJson(remote_pat_val["FixedUniformPattern"])
-    );
 
     return std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
         home_count, remote_count, std::move(home_pat), std::move(remote_pat)

@@ -3,11 +3,33 @@
 //
 
 #include "LatencyBenchmark.h"
+#include "BenchmarkConfig.h"
 #include "DSQLLatencyEstimator.h"
 #include "SpannerNetworkingOnlyLatencyEstimator.h"
 #include "SpannerWithStallTimeLatencyEstimator.h"
 
 namespace performance {
+
+LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
+    for (const auto& wl : config.GetWorkloads()) {
+        AddWorkload(wl);
+    }
+    for (const auto& model_name : config.GetModels()) {
+        if (model_name == "DSQL") {
+            AddModel("DSQL", [](const DBSize& db_size, const Workload& workload) {
+                return std::make_shared<DSQLLatencyEstimator>(db_size, workload);
+            });
+        } else if (model_name == "SpannerNetworkingOnly") {
+            AddModel("SpannerNetworkingOnly", [](const DBSize& db_size, const Workload& workload) {
+                return std::make_shared<SpannerNetworkingOnlyLatencyEstimator>(db_size, workload);
+            });
+        } else if (model_name == "SpannerWithStallTime") {
+            AddModel("SpannerWithStallTime", [](const DBSize& db_size, const Workload& workload) {
+                return std::make_shared<SpannerWithStallTimeLatencyEstimator>(db_size, workload);
+            });
+        }
+    }
+}
 
 void LatencyBenchmark::AddWorkload(std::shared_ptr<const BenchmarkWorkload> workload) {
     workloads_.push_back(std::move(workload));

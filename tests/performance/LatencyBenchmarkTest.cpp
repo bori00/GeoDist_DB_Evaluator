@@ -1,10 +1,7 @@
-//
-// Created by bori on 6/29/26.
-//
-
 #include <gtest/gtest.h>
 #include "LatencyBenchmark.h"
 #include "BenchmarkCsvWriter.h"
+#include "BenchmarkConfig.h"
 #include <fstream>
 #include <cstdio>
 
@@ -63,6 +60,125 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
 
     // Clean up
     std::remove(csv_path.c_str());
+}
+
+TEST(LatencyBenchmarkTest, ReadBenchmarkConfig) {
+    // 1. Write mock workload JSON
+    const std::string workload_filename = "test_benchmark_workload.json";
+    std::ofstream wl_file(workload_filename);
+    wl_file << R"({
+  "name": "test_valid_workload",
+  "db_size": {
+    "region_count": 3,
+    "keys_per_region_count": 100
+  },
+  "txn_per_second": 100,
+  "txn_types": []
+})";
+    wl_file.close();
+
+    // 2. Write mock benchmark config JSON
+    const std::string config_filename = "test_benchmark_config.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "workload_filepaths": [
+    "test_benchmark_workload.json"
+  ],
+  "models": [
+    "DSQL",
+    "SpannerNetworkingOnly"
+  ]
+})";
+    cfg_file.close();
+
+    // 3. Read config
+    try {
+        BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+        
+        // 4. Assertions
+        const auto& workloads = config.GetWorkloads();
+        ASSERT_EQ(workloads.size(), 1);
+        ASSERT_NE(workloads[0], nullptr);
+        EXPECT_EQ(workloads[0]->name, "test_valid_workload");
+        EXPECT_EQ(workloads[0]->db_size->kRegionCount, 3);
+        EXPECT_EQ(workloads[0]->db_size->kKeysPerRegionCount, 100);
+
+        const auto& models = config.GetModels();
+        ASSERT_EQ(models.size(), 2);
+        EXPECT_EQ(models[0], "DSQL");
+        EXPECT_EQ(models[1], "SpannerNetworkingOnly");
+
+    } catch (const std::exception& e) {
+        FAIL() << "Reading config threw an exception: " << e.what();
+    }
+
+    // Clean up
+    std::remove(workload_filename.c_str());
+    std::remove(config_filename.c_str());
+}
+
+TEST(LatencyBenchmarkTest, ReadBenchmarkConfigUnsupportedModel) {
+    const std::string config_filename = "test_unsupported_model_config.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "workload_filepaths": [],
+  "models": [
+    "DSQL",
+    "InvalidModelName"
+  ]
+})";
+    cfg_file.close();
+
+    EXPECT_THROW({
+        BenchmarkConfig::ReadConfig(config_filename);
+    }, std::invalid_argument);
+
+    std::remove(config_filename.c_str());
+}
+
+TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
+    // 1. Write mock workload JSON
+    const std::string workload_filename = "test_benchmark_wl_constructor.json";
+    std::ofstream wl_file(workload_filename);
+    wl_file << R"({
+  "name": "wl_constructor_test",
+  "db_size": {
+    "region_count": 3,
+    "keys_per_region_count": 100
+  },
+  "txn_per_second": 100,
+  "txn_types": []
+})";
+    wl_file.close();
+
+    // 2. Write mock config JSON
+    const std::string config_filename = "test_benchmark_cfg_constructor.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "workload_filepaths": [
+    "test_benchmark_wl_constructor.json"
+  ],
+  "models": [
+    "DSQL",
+    "SpannerNetworkingOnly"
+  ]
+})";
+    cfg_file.close();
+
+    // 3. Read config and construct benchmark
+    BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+    LatencyBenchmark benchmark(config);
+
+    // 4. Run and assert
+    auto results = benchmark.Run();
+    ASSERT_EQ(results.size(), 2);
+    EXPECT_EQ(results[0].workload->name, "wl_constructor_test");
+    EXPECT_EQ(results[0].model_name, "DSQL");
+    EXPECT_EQ(results[1].model_name, "SpannerNetworkingOnly");
+
+    // Clean up
+    std::remove(workload_filename.c_str());
+    std::remove(config_filename.c_str());
 }
 
 } // namespace performance

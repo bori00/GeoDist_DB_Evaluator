@@ -68,6 +68,8 @@ add_library(performance
         src/performance/LatencyBenchmark.h
         src/performance/io/BenchmarkCsvWriter.cpp
         src/performance/io/BenchmarkCsvWriter.h
+        src/performance/io/BenchmarkConfig.cpp
+        src/performance/io/BenchmarkConfig.h
         src/performance/workload/config/Environment.h
 )
 
@@ -85,11 +87,14 @@ configure_file(
 
 target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
-add_executable(comparison_tool src/comparison_main.cpp
+add_executable(comparison_tool src/reliability/reliability_main.cpp
         src/performance/latency/LatencyEstimator.h
         src/performance/workload/config/Environment.h)
 
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
+
+add_executable(latency_benchmark src/performance/latency_main.cpp)
+target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 # Google Test Integration
 include(FetchContent)

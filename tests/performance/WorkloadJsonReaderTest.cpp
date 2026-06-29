@@ -182,4 +182,38 @@ TEST(WorkloadJsonReaderTest, IndividualFromJsonMethods) {
     EXPECT_EQ(pat->kRemoteRegionCount, 3);
 }
 
+TEST(WorkloadJsonReaderTest, TxnHomeRemoteRegionDataAccessPatternOptionalPatterns) {
+    // Case 1: home_region_count is 0, home_region_pattern is missing.
+    // remote_region_count is 0, remote_region_pattern is empty object.
+    Json::Value pat_val;
+    pat_val["home_region_count"] = 0;
+    pat_val["remote_region_count"] = 0;
+    pat_val["remote_region_pattern"] = Json::Value(Json::objectValue);
+
+    auto pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(pat_val);
+    ASSERT_NE(pat, nullptr);
+    EXPECT_EQ(pat->kHomeRegionCount, 0);
+    EXPECT_EQ(pat->kRemoteRegionCount, 0);
+    
+    // Assert that we get default FixedUniformTxnRegionalDataAccessPattern with 0/0 keys
+    auto* home_pat = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(pat->kHomeRegionDataAccessPattern.get());
+    ASSERT_NE(home_pat, nullptr);
+    EXPECT_EQ(home_pat->kReadKeyCount, 0);
+    EXPECT_EQ(home_pat->kWriteKeyCount, 0);
+
+    auto* remote_pat = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(pat->kRemoteRegionDataAccessPattern.get());
+    ASSERT_NE(remote_pat, nullptr);
+    EXPECT_EQ(remote_pat->kReadKeyCount, 0);
+    EXPECT_EQ(remote_pat->kWriteKeyCount, 0);
+
+    // Case 2: home_region_count is 1 (non-zero) and home_region_pattern is missing/empty should throw.
+    Json::Value invalid_pat_val;
+    invalid_pat_val["home_region_count"] = 1;
+    invalid_pat_val["remote_region_count"] = 0;
+    
+    EXPECT_THROW({
+        TxnHomeRemoteRegionDataAccessPattern::FromJson(invalid_pat_val);
+    }, std::invalid_argument);
+}
+
 } // namespace performance

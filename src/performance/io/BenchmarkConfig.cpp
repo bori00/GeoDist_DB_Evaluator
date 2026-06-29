@@ -1,0 +1,81 @@
+//
+// Created by bori on 6/29/26.
+//
+
+#include "BenchmarkConfig.h"
+#include "WorkloadJsonReader.h"
+#include <json/json.h>
+#include <fstream>
+#include <stdexcept>
+#include <set>
+
+namespace performance {
+
+static std::string GetParentDirectory(const std::string& path) {
+    size_t last_slash = path.find_last_of("/\\");
+    if (last_slash == std::string::npos) {
+        return "";
+    }
+    return path.substr(0, last_slash + 1);
+}
+
+BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
+    std::ifstream file(filepath, std::ifstream::binary);
+    if (!file.is_open()) {
+        throw std::runtime_error("Could not open benchmark config file: " + filepath);
+    }
+
+    Json::Value root;
+    file >> root;
+    file.close();
+
+    if (!root.isObject()) {
+        throw std::invalid_argument("BenchmarkConfig must be a JSON object");
+    }
+
+    BenchmarkConfig config;
+
+    // Parse workload filepaths
+    if (root.isMember("workload_filepaths")) {
+        if (!root["workload_filepaths"].isArray()) {
+            throw std::invalid_argument("workload_filepaths must be an array");
+        }
+        std::string parent_dir = GetParentDirectory(filepath);
+        for (const auto& path_val : root["workload_filepaths"]) {
+            if (!path_val.isString()) {
+                throw std::invalid_argument("workload filepath must be a string");
+            }
+            std::string rel_path = path_val.asString();
+            std::string resolved_path = parent_dir + rel_path;
+            
+            auto workload = WorkloadJsonReader::ReadWorkload(resolved_path);
+            config.workloads_.push_back(workload);
+        }
+    }
+
+    // Parse models list
+    if (root.isMember("models")) {
+        if (!root["models"].isArray()) {
+            throw std::invalid_argument("models must be an array");
+        }
+        static const std::set<std::string> kSupportedModels = {
+            "DSQL",
+            "SpannerNetworkingOnly",
+            "SpannerWithStallTime"
+        };
+        for (const auto& model_val : root["models"]) {
+            if (!model_val.isString()) {
+                throw std::invalid_argument("model name must be a string");
+            }
+            std::string model_name = model_val.asString();
+            if (kSupportedModels.find(model_name) == kSupportedModels.end()) {
+                throw std::invalid_argument("Unsupported model name: " + model_name);
+            }
+            config.models_.push_back(std::move(model_name));
+        }
+    }
+
+    return config;
+}
+
+} // namespace performance
