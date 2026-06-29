@@ -48,9 +48,10 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
     file << "workload,model,txn_index,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100\n";
 
     for (const auto& result : results) {
-        const auto& workload = result.workload;
-        for (size_t i = 0; i < workload.workload.kTxnTypes.size(); ++i) {
-            const auto& txn_type_data = workload.workload.kTxnTypes[i];
+        const auto& workload_ptr = result.workload;
+        if (!workload_ptr || !workload_ptr->workload) continue;
+        for (size_t i = 0; i < workload_ptr->workload->kTxnTypes.size(); ++i) {
+            const auto& txn_type_data = workload_ptr->workload->kTxnTypes[i];
             std::string category_str;
             const auto& geo = txn_type_data.kTxnType.kTxnGeoCategory;
             std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
@@ -62,7 +63,7 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
             if (i < result.success_latencies.size() && result.success_latencies[i]) {
                 try {
                     LatencyRow row = ExtractRow(result.success_latencies[i]);
-                    file << workload.name << ","
+                    file << workload_ptr->name << ","
                          << result.model_name << ","
                          << i << ","
                          << category_str << ","
@@ -83,7 +84,7 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
             if (i < result.abort_latencies.size() && result.abort_latencies[i]) {
                 try {
                     LatencyRow row = ExtractRow(result.abort_latencies[i]);
-                    file << workload.name << ","
+                    file << workload_ptr->name << ","
                          << result.model_name << ","
                          << i << ","
                          << category_str << ","

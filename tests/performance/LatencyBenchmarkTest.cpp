@@ -20,8 +20,8 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     std::vector<TxnTypeAndData> txn_types = {
         {txn_type, 1.0}
     };
-    Workload workload(10, txn_types);
-    DBSize db_size(3, 100);
+    auto workload = std::make_shared<Workload>(10, txn_types);
+    auto db_size = std::make_shared<DBSize>(3, 100);
 
     // 2. Setup benchmark
     LatencyBenchmark benchmark;
@@ -33,7 +33,7 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     
     // We added 3 default models, so we should get 3 results
     ASSERT_EQ(results.size(), 3);
-    EXPECT_EQ(results[0].workload.name, "test_workload");
+    EXPECT_EQ(results[0].workload->name, "test_workload");
     EXPECT_EQ(results[0].success_latencies.size(), 1);
     EXPECT_EQ(results[0].abort_latencies.size(), 1);
 

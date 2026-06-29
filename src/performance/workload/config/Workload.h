@@ -61,8 +61,8 @@ public:
 
 struct BenchmarkWorkload {
     std::string name;
-    Workload workload;
-    DBSize db_size;
+    std::shared_ptr<const Workload> workload;
+    std::shared_ptr<const DBSize> db_size;
 
     static BenchmarkWorkload FromJson(const Json::Value& val) {
         if (!val.isObject()) {
@@ -81,11 +81,11 @@ struct BenchmarkWorkload {
             !db_size_val.isMember("keys_per_region_count") || !db_size_val["keys_per_region_count"].isInt()) {
             throw std::invalid_argument("db_size missing 'region_count' or 'keys_per_region_count'");
         }
-        DBSize db_size(db_size_val["region_count"].asInt(), db_size_val["keys_per_region_count"].asInt());
+        auto db_size = std::make_shared<const DBSize>(db_size_val["region_count"].asInt(), db_size_val["keys_per_region_count"].asInt());
 
-        Workload workload = Workload::FromJson(val);
+        auto workload = std::make_shared<const Workload>(Workload::FromJson(val));
 
-        return {name, workload, db_size};
+        return {name, std::move(workload), std::move(db_size)};
     }
 };
 

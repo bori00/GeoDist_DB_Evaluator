@@ -14,7 +14,7 @@
 namespace performance {
 
 struct BenchmarkResult {
-    BenchmarkWorkload workload;
+    std::shared_ptr<const BenchmarkWorkload> workload;
     std::string model_name;
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
@@ -26,14 +26,15 @@ public:
 
     LatencyBenchmark() = default;
 
-    void AddWorkload(const std::string& name, const Workload& workload, const DBSize& db_size);
+    void AddWorkload(std::shared_ptr<const BenchmarkWorkload> workload);
+    void AddWorkload(const std::string& name, std::shared_ptr<const Workload> workload, std::shared_ptr<const DBSize> db_size);
     void AddModel(const std::string& name, EstimatorCreator creator);
     void AddDefaultModels();
 
     std::vector<BenchmarkResult> Run() const;
 
 private:
-    std::vector<BenchmarkWorkload> workloads_;
+    std::vector<std::shared_ptr<const BenchmarkWorkload>> workloads_;
     std::vector<std::pair<std::string, EstimatorCreator>> models_;
 };
 

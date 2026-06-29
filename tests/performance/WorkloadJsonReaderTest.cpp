@@ -75,19 +75,19 @@ TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
 
     ASSERT_NE(workload, nullptr);
     EXPECT_EQ(workload->name, "test_valid_workload");
-    EXPECT_EQ(workload->db_size.kRegionCount, 3);
-    EXPECT_EQ(workload->db_size.kKeysPerRegionCount, 100);
+    EXPECT_EQ(workload->db_size->kRegionCount, 3);
+    EXPECT_EQ(workload->db_size->kKeysPerRegionCount, 100);
 
-    EXPECT_EQ(workload->workload.kTxnPerSecond, 100);
-    ASSERT_EQ(workload->workload.kTxnTypes.size(), 2);
+    EXPECT_EQ(workload->workload->kTxnPerSecond, 100);
+    ASSERT_EQ(workload->workload->kTxnTypes.size(), 2);
 
     // Type 0
-    EXPECT_DOUBLE_EQ(workload->workload.kTxnTypes[0].kProportion, 0.4);
-    EXPECT_EQ(workload->workload.kTxnTypes[0].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::SR);
-    EXPECT_EQ(workload->workload.kTxnTypes[0].kTxnType.kTxnGeoCategory.kLocality, TransactionLocality(TransactionLocality::Home));
-    EXPECT_EQ(workload->workload.kTxnTypes[0].kTxnType.kTxnGeoCategory.kDataReplication, TransactionDataReplication(TransactionDataReplication::SRR));
+    EXPECT_DOUBLE_EQ(workload->workload->kTxnTypes[0].kProportion, 0.4);
+    EXPECT_EQ(workload->workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::SR);
+    EXPECT_EQ(workload->workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kLocality, TransactionLocality(TransactionLocality::Home));
+    EXPECT_EQ(workload->workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kDataReplication, TransactionDataReplication(TransactionDataReplication::SRR));
 
-    auto* pat0 = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->workload.kTxnTypes[0].kTxnType.kTxnDataAccessPattern.get());
+    auto* pat0 = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->workload->kTxnTypes[0].kTxnType.kTxnDataAccessPattern.get());
     ASSERT_NE(pat0, nullptr);
     EXPECT_EQ(pat0->kHomeRegionCount, 1);
     EXPECT_EQ(pat0->kRemoteRegionCount, 0);
@@ -98,12 +98,12 @@ TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
     EXPECT_EQ(home_pat0->kWriteKeyCount, 3);
 
     // Type 1
-    EXPECT_DOUBLE_EQ(workload->workload.kTxnTypes[1].kProportion, 0.6);
-    EXPECT_EQ(workload->workload.kTxnTypes[1].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::MR);
-    EXPECT_EQ(workload->workload.kTxnTypes[1].kTxnType.kTxnGeoCategory.kLocality, TransactionLocality(TransactionLocality::Remote));
-    EXPECT_EQ(workload->workload.kTxnTypes[1].kTxnType.kTxnGeoCategory.kDataReplication, TransactionDataReplication(TransactionDataReplication::MRR));
+    EXPECT_DOUBLE_EQ(workload->workload->kTxnTypes[1].kProportion, 0.6);
+    EXPECT_EQ(workload->workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::MR);
+    EXPECT_EQ(workload->workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kLocality, TransactionLocality(TransactionLocality::Remote));
+    EXPECT_EQ(workload->workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kDataReplication, TransactionDataReplication(TransactionDataReplication::MRR));
 
-    auto* pat1 = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->workload.kTxnTypes[1].kTxnType.kTxnDataAccessPattern.get());
+    auto* pat1 = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->workload->kTxnTypes[1].kTxnType.kTxnDataAccessPattern.get());
     ASSERT_NE(pat1, nullptr);
     EXPECT_EQ(pat1->kHomeRegionCount, 1);
     EXPECT_EQ(pat1->kRemoteRegionCount, 1);

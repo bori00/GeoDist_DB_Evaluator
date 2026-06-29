@@ -9,8 +9,12 @@
 
 namespace performance {
 
-void LatencyBenchmark::AddWorkload(const std::string& name, const Workload& workload, const DBSize& db_size) {
-    workloads_.push_back({name, workload, db_size});
+void LatencyBenchmark::AddWorkload(std::shared_ptr<const BenchmarkWorkload> workload) {
+    workloads_.push_back(std::move(workload));
+}
+
+void LatencyBenchmark::AddWorkload(const std::string& name, std::shared_ptr<const Workload> workload, std::shared_ptr<const DBSize> db_size) {
+    workloads_.push_back(std::make_shared<const BenchmarkWorkload>(BenchmarkWorkload{name, std::move(workload), std::move(db_size)}));
 }
 
 void LatencyBenchmark::AddModel(const std::string& name, EstimatorCreator creator) {
@@ -32,12 +36,13 @@ void LatencyBenchmark::AddDefaultModels() {
 std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
     std::vector<BenchmarkResult> results;
     for (const auto& b_workload : workloads_) {
+        if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
         for (const auto& model_pair : models_) {
             const auto& model_name = model_pair.first;
             const auto& creator = model_pair.second;
             
             try {
-                auto estimator = creator(b_workload.db_size, b_workload.workload);
+                auto estimator = creator(*b_workload->db_size, *b_workload->workload);
                 auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
                 auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
                 
