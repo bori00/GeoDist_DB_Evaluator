@@ -63,6 +63,10 @@ add_library(performance
         src/performance/latency/SpannerNetworkingOnlyLatencyEstimator.h
         src/performance/latency/SpannerWithStallTimeLatencyEstimator.cpp
         src/performance/latency/SpannerWithStallTimeLatencyEstimator.h
+        src/performance/latency/LatencyBenchmark.cpp
+        src/performance/latency/LatencyBenchmark.h
+        src/performance/io/BenchmarkCsvWriter.cpp
+        src/performance/io/BenchmarkCsvWriter.h
         src/performance/workload/config/Environment.h
 )
 
@@ -114,7 +118,8 @@ add_executable(reliability_tests
         tests/performance/DSQLLatencyEstimatorTest.cpp
         tests/performance/SpannerNetworkingOnlyLatencyEstimatorTest.cpp
         tests/performance/SpannerWithStallTimeLatencyEstimatorTest.cpp
-        tests/performance/WorkloadJsonReaderTest.cpp)
+        tests/performance/WorkloadJsonReaderTest.cpp
+        tests/performance/LatencyBenchmarkTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

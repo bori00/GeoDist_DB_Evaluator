@@ -1,0 +1,109 @@
+//
+// Created by bori on 6/29/26.
+//
+
+#include "BenchmarkCsvWriter.h"
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+namespace performance {
+
+struct LatencyRow {
+    double avg;
+    double p25;
+    double p50;
+    double p75;
+    double p90;
+    double p99;
+    double p100;
+};
+
+static LatencyRow ExtractRow(const std::shared_ptr<Latency>& latency) {
+    if (auto const_lat = std::dynamic_pointer_cast<ConstantLatency>(latency)) {
+        double val = const_lat->kLatencyMs;
+        return {val, val, val, val, val, val, val};
+    } else if (auto dist_lat = std::dynamic_pointer_cast<DistributionOfLatency>(latency)) {
+        double median = dist_lat->GetPercentile(0.50);
+        return {
+            median, // avg is median for now
+            dist_lat->GetPercentile(0.25),
+            median,
+            dist_lat->GetPercentile(0.75),
+            dist_lat->GetPercentile(0.9),
+            dist_lat->GetPercentile(0.99),
+            dist_lat->GetPercentile(1.0)
+        };
+    }
+    throw std::runtime_error("Unknown Latency subclass type");
+}
+
+bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::vector<BenchmarkResult>& results) {
+    std::ofstream file(filepath);
+    if (!file.is_open()) {
+        return false;
+    }
+
+    // Write header
+    file << "workload,model,txn_index,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100\n";
+
+    for (const auto& result : results) {
+        const auto& workload = result.workload;
+        for (size_t i = 0; i < workload.workload.kTxnTypes.size(); ++i) {
+            const auto& txn_type_data = workload.workload.kTxnTypes[i];
+            std::string category_str;
+            const auto& geo = txn_type_data.kTxnType.kTxnGeoCategory;
+            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
+            std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
+            category_str = dist + "_" + loc + "_" + rep;
+
+            // Success latency row
+            if (i < result.success_latencies.size() && result.success_latencies[i]) {
+                try {
+                    LatencyRow row = ExtractRow(result.success_latencies[i]);
+                    file << workload.name << ","
+                         << result.model_name << ","
+                         << i << ","
+                         << category_str << ","
+                         << "Success,"
+                         << row.avg << ","
+                         << row.p25 << ","
+                         << row.p50 << ","
+                         << row.p75 << ","
+                         << row.p90 << ","
+                         << row.p99 << ","
+                         << row.p100 << "\n";
+                } catch (...) {
+                    // Skip if failed to parse
+                }
+            }
+
+            // Abort latency row
+            if (i < result.abort_latencies.size() && result.abort_latencies[i]) {
+                try {
+                    LatencyRow row = ExtractRow(result.abort_latencies[i]);
+                    file << workload.name << ","
+                         << result.model_name << ","
+                         << i << ","
+                         << category_str << ","
+                         << "Abort,"
+                         << row.avg << ","
+                         << row.p25 << ","
+                         << row.p50 << ","
+                         << row.p75 << ","
+                         << row.p90 << ","
+                         << row.p99 << ","
+                         << row.p100 << "\n";
+                } catch (...) {
+                    // Skip if failed to parse
+                }
+            }
+        }
+    }
+
+    file.close();
+    return true;
+}
+
+} // namespace performance

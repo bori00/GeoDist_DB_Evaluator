@@ -1,10 +1,8 @@
-//
-// Created by bori on 6/26/26.
-//
-
 #pragma once
 #include <vector>
+#include <string>
 #include "TxnType.h"
+#include "DBSize.h"
 #include <json/json.h>
 #include <stdexcept>
 
@@ -58,6 +56,36 @@ public:
         }
 
         return Workload(txn_per_second, txn_types);
+    }
+};
+
+struct BenchmarkWorkload {
+    std::string name;
+    Workload workload;
+    DBSize db_size;
+
+    static BenchmarkWorkload FromJson(const Json::Value& val) {
+        if (!val.isObject()) {
+            throw std::invalid_argument("BenchmarkWorkload must be a JSON object");
+        }
+        if (!val.isMember("name") || !val["name"].isString()) {
+            throw std::invalid_argument("BenchmarkWorkload missing string 'name'");
+        }
+        std::string name = val["name"].asString();
+
+        if (!val.isMember("db_size") || !val["db_size"].isObject()) {
+            throw std::invalid_argument("BenchmarkWorkload missing object 'db_size'");
+        }
+        const auto& db_size_val = val["db_size"];
+        if (!db_size_val.isMember("region_count") || !db_size_val["region_count"].isInt() ||
+            !db_size_val.isMember("keys_per_region_count") || !db_size_val["keys_per_region_count"].isInt()) {
+            throw std::invalid_argument("db_size missing 'region_count' or 'keys_per_region_count'");
+        }
+        DBSize db_size(db_size_val["region_count"].asInt(), db_size_val["keys_per_region_count"].asInt());
+
+        Workload workload = Workload::FromJson(val);
+
+        return {name, workload, db_size};
     }
 };
 

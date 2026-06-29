@@ -12,7 +12,7 @@ namespace performance {
 
 class WorkloadJsonReader {
 public:
-    static std::shared_ptr<Workload> ReadWorkload(const std::string& filepath);
+    static std::shared_ptr<BenchmarkWorkload> ReadWorkload(const std::string& filepath);
 };
 
 } // namespace performance
