@@ -59,7 +59,7 @@ protected:
 // 1. Verify that invalid category combinations throw std::invalid_argument when calculated during estimator initialization
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, InvalidCategoryThrows) {
     TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     TxnType invalid_txn(invalid_geo, access_pattern);
 
@@ -78,7 +78,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, InvalidCategoryThrows) {
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, ROTransactionsVerification) {
     DBSize db_size(3, 100);
 
-    FixedUniformTxnRegionalDataAccessPattern ro_pattern(2, 0); // read-only pattern
+    auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 0); // read-only pattern
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, ro_pattern, ro_pattern);
 
@@ -117,7 +117,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, ROTransactionsVerification) {
 
 // 5. Test GetPhaseConcurrentCounts function
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetPhaseConcurrentCountsTest) {
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr(geo_mr, access_pattern_mr);
@@ -162,7 +162,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetPhaseConcurrentCountsTest) {
 // 6. Test GetAdditionalLatencyCausedByBlockerTxn function
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, GetAdditionalLatencyCausedByBlockerTxnTest) {
     DBSize db_size(3, 100);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr(geo_mr, access_pattern_mr);
@@ -283,7 +283,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, ConvolveLatencyDistributionsTes
 // 9. Test CalculateAbortRate function
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortRateTest) {
     DBSize db_size(3, 100);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
@@ -350,7 +350,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortRateTest) {
 // 10. Test CalculateReadAndWriteStallDistributions function
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateReadAndWriteStallDistributionsTest) {
     DBSize db_size(3, 100);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
@@ -422,7 +422,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateReadAndWriteStallDistr
 // 11. Test CalculateSuccessLatencyDistribution function
 TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateSuccessLatencyDistributionTest) {
     DBSize db_size(3, 100);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(1, 1);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 

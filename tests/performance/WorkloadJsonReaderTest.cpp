@@ -83,7 +83,7 @@ TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
     EXPECT_EQ(pat0->kHomeRegionCount, 1);
     EXPECT_EQ(pat0->kRemoteRegionCount, 0);
 
-    auto* home_pat0 = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(&pat0->kHomeRegionDataAccessPattern);
+    auto* home_pat0 = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(pat0->kHomeRegionDataAccessPattern.get());
     ASSERT_NE(home_pat0, nullptr);
     EXPECT_EQ(home_pat0->kReadKeyCount, 2);
     EXPECT_EQ(home_pat0->kWriteKeyCount, 3);

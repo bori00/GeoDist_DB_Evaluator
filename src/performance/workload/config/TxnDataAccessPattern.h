@@ -43,7 +43,7 @@ private:
             else if (remote_pat.kAccessType == TxnAccessType::WO) has_wo = true;
             else if (remote_pat.kAccessType == TxnAccessType::RW) has_rw = true;
         }
- 
+  
         if (has_rw || (has_ro && has_wo)) {
             return TxnAccessType::RW;
         }
@@ -55,38 +55,23 @@ private:
  
 public:
     TxnHomeRemoteRegionDataAccessPattern(int k_home_region_count, int k_remote_region_count,
-        const AbstractTxnRegionalDataAccessPattern &k_home_region_data_access_pattern,
-        const AbstractTxnRegionalDataAccessPattern &k_remote_region_data_access_pattern)
+        std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> k_home_region_data_access_pattern,
+        std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> k_remote_region_data_access_pattern)
         : AbstractTxnDataAccessPattern(DetermineAccessType(
               k_home_region_count, k_remote_region_count,
-              k_home_region_data_access_pattern, k_remote_region_data_access_pattern)),
+              *k_home_region_data_access_pattern, *k_remote_region_data_access_pattern)),
           kHomeRegionCount(k_home_region_count),
           kRemoteRegionCount(k_remote_region_count),
-          kHomeRegionDataAccessPattern(k_home_region_data_access_pattern),
-          kRemoteRegionDataAccessPattern(k_remote_region_data_access_pattern) {
+          kHomeRegionDataAccessPattern(std::move(k_home_region_data_access_pattern)),
+          kRemoteRegionDataAccessPattern(std::move(k_remote_region_data_access_pattern)) {
     }
  
     const int kHomeRegionCount;
     const int kRemoteRegionCount;
-    const AbstractTxnRegionalDataAccessPattern &kHomeRegionDataAccessPattern;
-    const AbstractTxnRegionalDataAccessPattern &kRemoteRegionDataAccessPattern;
+    const std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> kHomeRegionDataAccessPattern;
+    const std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> kRemoteRegionDataAccessPattern;
 
     static std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> FromJson(const Json::Value& val);
-};
-
-class JsonTxnHomeRemoteRegionDataAccessPattern : public TxnHomeRemoteRegionDataAccessPattern {
-public:
-    JsonTxnHomeRemoteRegionDataAccessPattern(
-        int home_region_count, int remote_region_count,
-        std::unique_ptr<FixedUniformTxnRegionalDataAccessPattern> home_pat,
-        std::unique_ptr<FixedUniformTxnRegionalDataAccessPattern> remote_pat)
-        : TxnHomeRemoteRegionDataAccessPattern(home_region_count, remote_region_count, *home_pat, *remote_pat),
-          home_pat_(std::move(home_pat)),
-          remote_pat_(std::move(remote_pat)) {
-    }
-private:
-    std::unique_ptr<FixedUniformTxnRegionalDataAccessPattern> home_pat_;
-    std::unique_ptr<FixedUniformTxnRegionalDataAccessPattern> remote_pat_;
 };
 
 inline std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> TxnHomeRemoteRegionDataAccessPattern::FromJson(const Json::Value& val) {
@@ -138,14 +123,14 @@ inline std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> TxnHomeRemoteRegion
         throw std::invalid_argument("remote_region_pattern must contain a class type indicator (e.g. 'FixedUniformPattern')");
     }
 
-    auto home_pat = std::make_unique<FixedUniformTxnRegionalDataAccessPattern>(
+    auto home_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(
         FixedUniformTxnRegionalDataAccessPattern::FromJson(home_pat_val["FixedUniformPattern"])
     );
-    auto remote_pat = std::make_unique<FixedUniformTxnRegionalDataAccessPattern>(
+    auto remote_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(
         FixedUniformTxnRegionalDataAccessPattern::FromJson(remote_pat_val["FixedUniformPattern"])
     );
 
-    return std::make_shared<JsonTxnHomeRemoteRegionDataAccessPattern>(
+    return std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
         home_count, remote_count, std::move(home_pat), std::move(remote_pat)
     );
 }

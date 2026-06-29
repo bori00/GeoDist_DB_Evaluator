@@ -36,13 +36,13 @@ namespace performance {
 
         // Evaluate regional conflict probabilities
         ConflictProbability p_hh = RegionalConflictProbEvaluator::Evaluate(
-            txn_blocker.kHomeRegionDataAccessPattern, txn_blocked.kHomeRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kHomeRegionDataAccessPattern, *txn_blocked.kHomeRegionDataAccessPattern, db_size.kKeysPerRegionCount);
         ConflictProbability p_hr = RegionalConflictProbEvaluator::Evaluate(
-            txn_blocker.kHomeRegionDataAccessPattern, txn_blocked.kRemoteRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kHomeRegionDataAccessPattern, *txn_blocked.kRemoteRegionDataAccessPattern, db_size.kKeysPerRegionCount);
         ConflictProbability p_rh = RegionalConflictProbEvaluator::Evaluate(
-            txn_blocker.kRemoteRegionDataAccessPattern, txn_blocked.kHomeRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kRemoteRegionDataAccessPattern, *txn_blocked.kHomeRegionDataAccessPattern, db_size.kKeysPerRegionCount);
         ConflictProbability p_rr = RegionalConflictProbEvaluator::Evaluate(
-            txn_blocker.kRemoteRegionDataAccessPattern, txn_blocked.kRemoteRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kRemoteRegionDataAccessPattern, *txn_blocked.kRemoteRegionDataAccessPattern, db_size.kKeysPerRegionCount);
 
         double total_no_conflict_rw = 0.0;
         double total_no_conflict_wr = 0.0;

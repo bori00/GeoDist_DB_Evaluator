@@ -103,7 +103,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroKeys) {
     // Since home and remote regions are disjoint, the scenarios iterated in the evaluation loop
     // cover the complete space of all possible assignments (probabilities sum to exactly 1.0).
     // Thus, the conflict probability is 1.0 - 1.0 = 0.0.
-    FixedUniformTxnRegionalDataAccessPattern empty_pattern(0, 0);
+    auto empty_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, empty_pattern, empty_pattern);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, empty_pattern, empty_pattern);
     DBSize db_size{5, 10};
@@ -116,7 +116,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroKeys) {
 
 TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroRegions) {
     // blocker and blocked have 0 home and 0 remote regions. There should be 0 conflict.
-    FixedUniformTxnRegionalDataAccessPattern pattern(2, 2);
+    auto pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 2);
     TxnHomeRemoteRegionDataAccessPattern pattern_a(0, 0, pattern, pattern);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(0, 0, pattern, pattern);
     DBSize db_size{5, 10};
@@ -151,8 +151,8 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_SingleRegion_Equivalence) {
     //    Blocker writes 1 keys. Blocked writes 2 keys.
     //    Probability of overlap = 2/3.
     
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_reg(2, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_reg(1, 2);
+    auto pattern_a_reg = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 1);
+    auto pattern_b_reg = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 2);
     
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_reg, pattern_a_reg);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 0, pattern_b_reg, pattern_b_reg);
@@ -175,8 +175,8 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability
     // RW: 1/10
     // WR: 1/10
     // WW: 1/10
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_reg(1, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_reg(1, 1);
+    auto pattern_a_reg = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto pattern_b_reg = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_reg, pattern_a_reg);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 0, pattern_b_reg, pattern_b_reg);
@@ -184,7 +184,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability
     DBSize db_size{2, 10}; // 2 regions, 10 keys
 
     ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
-    ConflictProbability regional_prob = RegionalConflictProbEvaluator::Evaluate(pattern_a_reg, pattern_b_reg, 10);
+    ConflictProbability regional_prob = RegionalConflictProbEvaluator::Evaluate(*pattern_a_reg, *pattern_b_reg, 10);
 
     EXPECT_NEAR(overall_prob.prob_rw, 0.5 * 0.1, 1e-9);
     EXPECT_NEAR(overall_prob.prob_wr, 0.5 * 0.1, 1e-9);
@@ -211,10 +211,10 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability
     // WR: 0.5 * (0 + 0.5) = 0.25
     // WW: 0.5 * (1 + 0.5) = 0.75
 
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_home(0, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_home(0, 2);
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_remote(2, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_remote(1, 1);
+    auto pattern_a_home = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto pattern_b_home = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 2);
+    auto pattern_a_remote = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 1);
+    auto pattern_b_remote = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
 
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_home, pattern_a_remote);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
@@ -258,10 +258,10 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_HomeRemoteDisjointO
     // Combine scenarios:
     // overall_conflict = 0.1 * 0.5 = 0.05.
     
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_home(1, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_remote(0, 0);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_home(0, 0);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_remote(1, 1);
+    auto pattern_a_home = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto pattern_a_remote = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+    auto pattern_b_home = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+    auto pattern_b_remote = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
 
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, pattern_a_home, pattern_a_remote);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
@@ -290,10 +290,10 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ThreeRegions_HomeRemoteDisjoin
     // So overall, the probability of conflicts is:
     // RW: WR: WW: 0.1 * 2/3 = 2 / 30 = 1 / 15
 
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_home(1, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_a_remote(0, 0);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_home(1, 1);
-    FixedUniformTxnRegionalDataAccessPattern pattern_b_remote(0, 0);
+    auto pattern_a_home = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto pattern_a_remote = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+    auto pattern_b_home = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto pattern_b_remote = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
 
     TxnHomeRemoteRegionDataAccessPattern pattern_a(2, 1, pattern_a_home, pattern_a_remote);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
@@ -308,8 +308,8 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ThreeRegions_HomeRemoteDisjoin
 }
 
 TEST_F(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
-    FixedUniformTxnRegionalDataAccessPattern home_pattern(1, 1);
-    FixedUniformTxnRegionalDataAccessPattern remote_pattern(1, 0);
+    auto home_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto remote_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 0);
     
     TxnHomeRemoteRegionDataAccessPattern valid_pattern(1, 1, home_pattern, remote_pattern);
     DummyDataAccessPattern invalid_pattern;

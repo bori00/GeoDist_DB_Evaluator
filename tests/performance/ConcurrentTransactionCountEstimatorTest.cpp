@@ -24,7 +24,7 @@ TEST(ConcurrentTransactionCountEstimatorTest, GetNrTransactionsDispatchedInTimes
 TEST(ConcurrentTransactionCountEstimatorTest, GetNrTransactionsDispatchedInTimespan_Workload) {
     // Create necessary components for Workload
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    FixedUniformTxnRegionalDataAccessPattern reg_pattern(0, 0);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
 
     TxnType txn_type_a(geo, access_pattern);
