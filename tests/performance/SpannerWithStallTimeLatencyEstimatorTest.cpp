@@ -29,12 +29,13 @@ protected:
         return SpannerWithStallTimeLatencyEstimator::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
     }
 
-    static double CallCalculateAbortRate(
+    static AbortRateAndDistribution CallCalculateAbortRateAndDistribution(
         const SpannerWithStallTimeLatencyEstimator& estimator,
         size_t aborted_idx,
+        double success_latency_ms,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) {
-        return estimator.CalculateAbortRate(aborted_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix);
+        return estimator.CalculateAbortRateAndDistribution(aborted_idx, success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix);
     }
 
     static std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
@@ -342,7 +343,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortRateTest) {
     // Overall survival probability:
     // - 0.595951 * 0.675209 * 0.178879 = 0.071980
     // Expected abort rate = 1.0 - 0.071980 = 0.928020
-    double abort_rate = CallCalculateAbortRate(estimator, 0, txn_concurrent_counts, blocker_blocked_conflict_matrix);
+    double abort_rate = CallCalculateAbortRateAndDistribution(estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix).abort_rate;
 
     EXPECT_NEAR(abort_rate, 0.928020, 1e-5);
 }
@@ -497,6 +498,74 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateSuccessLatencyDistribu
     EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 421.0);
     EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 721.0);
     EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 721.0);
+}
+
+TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortLatencyDistributionTest) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType txn_type(geo, access_pattern);
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
+    Workload workload(10, txn_types);
+    DBSize db_size(3, 100);
+
+    SpannerWithStallTimeLatencyEstimator estimator(db_size, workload);
+
+    std::vector<PhaseConcurrentCounts> txn_concurrent_counts(1);
+    txn_concurrent_counts[0] = { 2.0, 3.0, 4.0, 5.0 };
+
+    std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(1, std::vector<ConflictProbability>(1));
+    blocker_blocked_conflict_matrix[0][0] = { 0.1, 0.2, 0.3 };
+
+    // Calculations & Derivations:
+    //
+    // For MR/Home/MRR, phase durations:
+    // - aborter_d_p1 = 0.5 * 200 = 100.0 ms
+    // - aborter_d_read = 1.0 * 200 + 6 (kComputeTimeMs) = 206.0 ms
+    // - aborter_d_write = 2.5 * 200 = 500.0 ms
+    //
+    // Our times:
+    // - time_to_our_read_locks = 100.0 ms
+    // - time_to_our_write_locks = 100.0 + 206.0 = 306.0 ms
+    //
+    // Threat 1: RW conflict. Aborter is in Phase 1 (no locks 1) when this transaction is starting
+    // - pct_p1_to_write = max(0, 100 - max(0, 100 - 206)) / 100 = 1.0
+    // - count_rw_p1 = 2.0 * 1.0 = 2.0
+    // - p_abort_rw_p1 = 1 - 0.9^2 = 0.19
+    // - latency_rw_p1 = 100.0 + 0.5 * 100 = 150.0 ms
+    //
+    // Threat 2: RW conflict when aborter is in Read locks phase
+    // - pct_read_to_write = max(0, 206 - 100) / 206 = 106.0 / 206.0
+    // - count_rw_read = 3.0 * (106 / 206) = 1.54368932 (numerically ~1.540798)
+    // - p_abort_rw_read = 1 - 0.9^1.54368932 = 0.15034527 (numerically ~0.1500912)
+    // - latency_rw_read = 100.0 + 0.5 * 206 = 203.0 ms
+    //
+    // Other threats (WR and WW) have 0.0 probability because the aborter always requests
+    // their locks (read locks at ~100ms, write locks at ~306ms max) before we hold our
+    // write locks (acquired at 306ms), hence no overlap with our held write locks.
+    //
+    // Max latency distribution calculation (grouped descending):
+    // - P(Max latency = 203.0) = P(Abort at 203.0) = 0.1500912
+    // - P(Max latency = 150.0) = (1 - 0.1500912) * P(Abort at 150.0)
+    //                          = 0.8499088 * 0.19 = 0.1614827
+    // - P(Survival) = 1 - 0.1500912 - 0.1614827 = 0.6884261
+    //
+    // Total abort rate = 0.1500912 + 0.1614827 = 0.3115739
+    //
+    // Normalization of abort latencies (filtering out 0.0):
+    // - At 150.0: 0.1614827 / 0.3115739 = 0.5182511
+    // - At 203.0: 0.1500912 / 0.3115739 = 0.4817489
+
+    auto abort_dist = CallCalculateAbortRateAndDistribution(
+        estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix
+    ).abort_latency_distribution.GetDistribution();
+
+    ASSERT_EQ(abort_dist.size(), 2);
+    EXPECT_DOUBLE_EQ(abort_dist[0].value, 150.0);
+    EXPECT_NEAR(abort_dist[0].prob, 0.5182511, 1e-5);
+    EXPECT_DOUBLE_EQ(abort_dist[1].value, 203.0);
+    EXPECT_NEAR(abort_dist[1].prob, 0.4817489, 1e-5);
 }
 
 }

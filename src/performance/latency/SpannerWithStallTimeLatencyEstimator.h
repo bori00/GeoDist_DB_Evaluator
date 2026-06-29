@@ -31,6 +31,11 @@ struct PhaseConcurrentCounts {
     double no_locks_2_concurrent_txn_count;
 };
 
+struct AbortRateAndDistribution {
+    double abort_rate;
+    DistributionOfLatency abort_latency_distribution;
+};
+
 class SpannerWithStallTimeLatencyEstimator : public LatencyEstimator {
 public:
     SpannerWithStallTimeLatencyEstimator(const DBSize& db_size, const Workload& workload);
@@ -96,10 +101,18 @@ private:
         const std::vector<ValueAndProb<double>>& dist_write_locks);
 
     /**
-     * @brief Calculates the Wound-Wait abort rate for a blocked transaction.
+     * @brief Calculates both the Wound-Wait abort rate and the probability distribution of abort latencies
+     *        for a blocked transaction based on all potential concurrent transaction conflict scenarios.
+     * 
+     * @param aborted_idx The transaction type index of the blocked/aborted transaction.
+     * @param success_latency_ms The success latency if no conflicts occur.
+     * @param txn_concurrent_counts List of concurrent transaction counts per lock phase.
+     * @param blocker_blocked_conflict_matrix Precomputed conflict probabilities between transaction pairs.
+     * @return AbortRateAndDistribution Struct containing the calculated overall abort rate and the latency distribution.
      */
-    double CalculateAbortRate(
+    AbortRateAndDistribution CalculateAbortRateAndDistribution(
         size_t aborted_idx,
+        double success_latency_ms,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const;
 

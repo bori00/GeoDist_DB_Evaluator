@@ -45,4 +45,32 @@ TEST(DistributionOfLatencyTest, ThrowsOnInvalidPercentileBoundary) {
     }, std::invalid_argument);
 }
 
+TEST(DistributionOfLatencyTest, FiltersOutZeroAndNormalizes) {
+    std::vector<ValueAndProb<double>> vps = {
+        {0.0, 0.4},
+        {100.0, 0.2},
+        {200.0, 0.4}
+    };
+    DistributionOfLatency dist(vps);
+    auto filtered = dist.FilterOutZeroAndNormalize(50.0);
+    auto dist_vals = filtered.GetDistribution();
+    ASSERT_EQ(dist_vals.size(), 2);
+    EXPECT_DOUBLE_EQ(dist_vals[0].value, 100.0);
+    EXPECT_NEAR(dist_vals[0].prob, 0.2 / 0.6, 1e-9);
+    EXPECT_DOUBLE_EQ(dist_vals[1].value, 200.0);
+    EXPECT_NEAR(dist_vals[1].prob, 0.4 / 0.6, 1e-9);
+}
+
+TEST(DistributionOfLatencyTest, FiltersOutZeroAndNormalizesFallback) {
+    std::vector<ValueAndProb<double>> vps = {
+        {0.0, 1.0}
+    };
+    DistributionOfLatency dist(vps);
+    auto filtered = dist.FilterOutZeroAndNormalize(50.0);
+    auto dist_vals = filtered.GetDistribution();
+    ASSERT_EQ(dist_vals.size(), 1);
+    EXPECT_DOUBLE_EQ(dist_vals[0].value, 50.0);
+    EXPECT_DOUBLE_EQ(dist_vals[0].prob, 1.0);
+}
+
 }

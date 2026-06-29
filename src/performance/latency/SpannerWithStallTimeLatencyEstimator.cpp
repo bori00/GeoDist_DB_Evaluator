@@ -9,6 +9,7 @@
 #include <map>
 #include <cmath>
 #include <algorithm>
+#include <cassert>
 #include "../workload/contention/ConflictProbEvaluator.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
 #include "../workload/config/TxnDataAccessPattern.h"
@@ -175,14 +176,19 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
                 i, base_success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix
             );
             success_latencies[i] = std::make_shared<DistributionOfLatency>(success_latency_dist);
-            abort_latencies[i] = success_latencies[i];
-            abort_probabilities[i] = CalculateAbortRate(i, txn_concurrent_counts, blocker_blocked_conflict_matrix);
+            
+            auto res = CalculateAbortRateAndDistribution(
+                i, base_success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix
+            );
+            abort_probabilities[i] = res.abort_rate;
+            abort_latencies[i] = std::make_shared<DistributionOfLatency>(res.abort_latency_distribution);
         }
     }
 }
 
-double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
+AbortRateAndDistribution SpannerWithStallTimeLatencyEstimator::CalculateAbortRateAndDistribution(
     size_t aborted_idx,
+    double success_latency_ms,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
@@ -196,6 +202,8 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
 
     double prob_no_abort_held_read_locks = 1.0;
     double prob_no_abort_held_write_locks = 1.0;
+
+    std::vector<ValueAndProb<double>> abort_scenarios;
 
     for (size_t aborter_idx = 0; aborter_idx < kWorkload.kTxnTypes.size(); ++aborter_idx) {
         const auto& aborter_txn = kWorkload.kTxnTypes[aborter_idx];
@@ -241,10 +249,52 @@ double SpannerWithStallTimeLatencyEstimator::CalculateAbortRate(
         double prob_no_wr = std::pow(1.0 - p_wr, count_threatening_our_writes_wr);
         double prob_no_ww = std::pow(1.0 - p_ww, count_threatening_our_writes_ww);
         prob_no_abort_held_write_locks *= (prob_no_wr * prob_no_ww);
+
+        // Abort scenarios / latencies collection
+        double count_rw_p1 = aborter_concurrent_p1 * pct_p1_to_write;
+        double p_abort_rw_p1 = 1.0 - std::pow(1.0 - p_rw, count_rw_p1);
+        double latency_rw_p1 = time_to_our_read_locks + 0.5 * aborter_d_p1;
+
+        double count_rw_read = aborter_concurrent_read * pct_read_to_write;
+        double p_abort_rw_read = 1.0 - std::pow(1.0 - p_rw, count_rw_read);
+        double latency_rw_read = time_to_our_read_locks + 0.5 * aborter_d_read;
+
+        double count_wr_p1 = aborter_concurrent_p1 * pct_p1_to_read;
+        double p_abort_wr_p1 = 1.0 - std::pow(1.0 - p_wr, count_wr_p1);
+        double latency_wr_p1 = time_to_our_write_locks + 0.5 * aborter_d_p1;
+
+        double count_ww_p1 = aborter_concurrent_p1 * pct_p1_to_write_ww;
+        double p_abort_ww_p1 = 1.0 - std::pow(1.0 - p_ww, count_ww_p1);
+        double latency_ww_p1 = time_to_our_write_locks + 0.5 * aborter_d_p1;
+
+        double count_ww_read = aborter_concurrent_read * pct_read_to_write_ww;
+        double p_abort_ww_read = 1.0 - std::pow(1.0 - p_ww, count_ww_read);
+        double latency_ww_read = time_to_our_write_locks + 0.5 * aborter_d_read;
+
+        if (p_abort_rw_p1 > 1e-9) abort_scenarios.push_back({latency_rw_p1, p_abort_rw_p1});
+        if (p_abort_rw_read > 1e-9) abort_scenarios.push_back({latency_rw_read, p_abort_rw_read});
+        if (p_abort_wr_p1 > 1e-9) abort_scenarios.push_back({latency_wr_p1, p_abort_wr_p1});
+        if (p_abort_ww_p1 > 1e-9) abort_scenarios.push_back({latency_ww_p1, p_abort_ww_p1});
+        if (p_abort_ww_read > 1e-9) abort_scenarios.push_back({latency_ww_read, p_abort_ww_read});
     }
 
     double prob_survival_overall = prob_no_abort_held_read_locks * prob_no_abort_held_write_locks;
-    return 1.0 - prob_survival_overall;
+    double abort_rate = 1.0 - prob_survival_overall;
+
+    auto max_abort_dist = CalculateMaxLatencyDistribution(abort_scenarios);
+
+    // Verify that the probability of survival (0.0 latency in max_abort_dist) equals 1 - abort_rate
+    double expected_survival_prob = prob_survival_overall;
+    double zero_prob = 0.0;
+    for (const auto& vp : max_abort_dist) {
+        if (vp.value == 0.0) {
+            zero_prob = vp.prob;
+            break;
+        }
+    }
+    assert(std::abs(zero_prob - expected_survival_prob) < 1e-9);
+
+    return {abort_rate, DistributionOfLatency(max_abort_dist).FilterOutZeroAndNormalize(success_latency_ms)};
 }
 
 std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
@@ -308,5 +358,4 @@ DistributionOfLatency SpannerWithStallTimeLatencyEstimator::CalculateSuccessLate
     DistributionOfLatency additional_latency_dist = ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
     return additional_latency_dist.Shift(base_success_latency_ms);
 }
-
 }

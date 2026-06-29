@@ -100,6 +100,26 @@ public:
         return DistributionOfLatency(shifted_values);
     }
 
+    DistributionOfLatency FilterOutZeroAndNormalize(double fallback_value) const {
+        std::vector<ValueAndProb<double>> filtered;
+        double total_prob = 0.0;
+        for (const auto& vp : kIncSortedValuesAndProbs) {
+            if (vp.value > 1e-9) {
+                filtered.push_back(vp);
+                total_prob += vp.prob;
+            }
+        }
+        if (total_prob > 1e-9) {
+            for (auto& vp : filtered) {
+                vp.prob /= total_prob;
+            }
+        } else {
+            filtered.clear();
+            filtered.push_back({fallback_value, 1.0});
+        }
+        return DistributionOfLatency(filtered);
+    }
+
 private:
     static inline const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};
     const std::vector<ValueAndProb<double>> kIncSortedValuesAndProbs;
