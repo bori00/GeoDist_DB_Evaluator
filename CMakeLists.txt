@@ -12,6 +12,7 @@ include_directories(
     src/reliability/config
     src/reliability/mttr_success_prob
     src/reliability/api
+    src/performance
     src/performance/workload/config
     src/performance/workload/contention
     src/performance/latency
@@ -63,8 +64,8 @@ add_library(performance
         src/performance/latency/SpannerNetworkingOnlyLatencyEstimator.h
         src/performance/latency/SpannerWithStallTimeLatencyEstimator.cpp
         src/performance/latency/SpannerWithStallTimeLatencyEstimator.h
-        src/performance/latency/LatencyBenchmark.cpp
-        src/performance/latency/LatencyBenchmark.h
+        src/performance/LatencyBenchmark.cpp
+        src/performance/LatencyBenchmark.h
         src/performance/io/BenchmarkCsvWriter.cpp
         src/performance/io/BenchmarkCsvWriter.h
         src/performance/workload/config/Environment.h
