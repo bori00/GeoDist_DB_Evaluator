@@ -1,10 +1,10 @@
-#include "TransactionRuntimeCalculator.h"
+#include "latency_utils.h"
 #include <map>
 #include <vector>
 #include <stdexcept>
 #include <cmath>
 
-namespace performance {
+namespace performance::utils {
 
 namespace {
 
@@ -28,7 +28,7 @@ std::vector<ValueAndProb<double>> Convolve(
 
 } // namespace
 
-DistributionOfLatency TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(
+DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     const std::shared_ptr<Latency>& success_latency,
     const std::shared_ptr<Latency>& abort_latency,
     const std::shared_ptr<AbortRate>& abort_rate) {
@@ -40,7 +40,7 @@ DistributionOfLatency TransactionRuntimeCalculator::CalculateExpectedTotalRuntim
         throw std::invalid_argument("abort_latency pointer cannot be null");
     }
     if (!abort_rate) {
-        throw std::invalid_argument("AbortRate pointer cannot be null");
+        throw std::invalid_argument("abort_rate pointer cannot be null");
     }
 
     std::vector<ValueAndProb<double>> success_dist = success_latency->GetDistribution();
@@ -94,4 +94,4 @@ DistributionOfLatency TransactionRuntimeCalculator::CalculateExpectedTotalRuntim
     return DistributionOfLatency(mixture_map).Normalize();
 }
 
-} // namespace performance
+} // namespace performance::utils

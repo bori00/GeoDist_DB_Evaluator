@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
-#include "TransactionRuntimeCalculator.h"
+#include "latency_utils.h"
 #include <memory>
 #include <vector>
 
-namespace performance {
+namespace performance::utils {
 
-TEST(TransactionRuntimeCalculatorTest, ConstantLatencyAndConstantAbortRateTest) {
+TEST(LatencyUtilsTest, ConstantLatencyAndConstantAbortRateTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
     auto abort_rate = std::make_shared<AbortRate>(0.3);
@@ -28,7 +28,7 @@ TEST(TransactionRuntimeCalculatorTest, ConstantLatencyAndConstantAbortRateTest) 
     // - Latency 300.0: 0.00567 / 0.999271 = 0.00567414
     // - Latency 350.0: 0.001701 / 0.999271 = 0.00170224
 
-    DistributionOfLatency total_runtime_dist = TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(
+    DistributionOfLatency total_runtime_dist = CalculateExpectedTotalRuntimeWithRetries(
         success_latency, abort_latency, abort_rate
     );
 
@@ -54,7 +54,7 @@ TEST(TransactionRuntimeCalculatorTest, ConstantLatencyAndConstantAbortRateTest) 
     EXPECT_NEAR(dist[5].prob, 0.00170224, 1e-6);
 }
 
-TEST(TransactionRuntimeCalculatorTest, AttemptSpecificAbortRateTest) {
+TEST(LatencyUtilsTest, AttemptSpecificAbortRateTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
     auto abort_rate = std::make_shared<AbortRate>(std::vector<double>{0.5, 0.2});
@@ -66,7 +66,7 @@ TEST(TransactionRuntimeCalculatorTest, AttemptSpecificAbortRateTest) {
     //
     // Sum of collected probabilities = 0.5 + 0.4 + 0.1 = 1.0.
 
-    DistributionOfLatency total_runtime_dist = TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(
+    DistributionOfLatency total_runtime_dist = CalculateExpectedTotalRuntimeWithRetries(
         success_latency, abort_latency, abort_rate
     );
 
@@ -83,7 +83,7 @@ TEST(TransactionRuntimeCalculatorTest, AttemptSpecificAbortRateTest) {
     EXPECT_DOUBLE_EQ(dist[2].prob, 0.1);
 }
 
-TEST(TransactionRuntimeCalculatorTest, LatencyDistributionInputTest) {
+TEST(LatencyUtilsTest, LatencyDistributionInputTest) {
     auto success_latency = std::make_shared<DistributionOfLatency>(std::vector<ValueAndProb<double>>{
         {10.0, 0.4}, {20.0, 0.6}
     });
@@ -124,7 +124,7 @@ TEST(TransactionRuntimeCalculatorTest, LatencyDistributionInputTest) {
     //
     // Sum of collected success probabilities = sum_{i=1}^{10} 0.5^i = 1 - 0.5^10 = 1023 / 1024 = 0.9990234375.
 
-    DistributionOfLatency total_runtime_dist = TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(
+    DistributionOfLatency total_runtime_dist = CalculateExpectedTotalRuntimeWithRetries(
         success_latency, abort_latency, abort_rate
     );
 
@@ -143,32 +143,32 @@ TEST(TransactionRuntimeCalculatorTest, LatencyDistributionInputTest) {
     EXPECT_NEAR(dist[2].prob, 0.1 / total_prob, 1e-6);
 }
 
-TEST(TransactionRuntimeCalculatorTest, AlwaysAbortsThrowsTest) {
+TEST(LatencyUtilsTest, AlwaysAbortsThrowsTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
     auto abort_rate = std::make_shared<AbortRate>(1.0);
 
     EXPECT_THROW({
-        TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(success_latency, abort_latency, abort_rate);
+        CalculateExpectedTotalRuntimeWithRetries(success_latency, abort_latency, abort_rate);
     }, std::runtime_error);
 }
 
-TEST(TransactionRuntimeCalculatorTest, NullInputsThrowTest) {
+TEST(LatencyUtilsTest, NullInputsThrowTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
     auto abort_rate = std::make_shared<AbortRate>(0.3);
 
     EXPECT_THROW({
-        TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(nullptr, abort_latency, abort_rate);
+        CalculateExpectedTotalRuntimeWithRetries(nullptr, abort_latency, abort_rate);
     }, std::invalid_argument);
 
     EXPECT_THROW({
-        TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(success_latency, nullptr, abort_rate);
+        CalculateExpectedTotalRuntimeWithRetries(success_latency, nullptr, abort_rate);
     }, std::invalid_argument);
 
     EXPECT_THROW({
-        TransactionRuntimeCalculator::CalculateExpectedTotalRuntime(success_latency, abort_latency, nullptr);
+        CalculateExpectedTotalRuntimeWithRetries(success_latency, abort_latency, nullptr);
     }, std::invalid_argument);
 }
 
-} // namespace performance
+} // namespace performance::utils
