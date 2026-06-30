@@ -253,23 +253,23 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyEstimator::CalculateAbortRat
         // Abort scenarios / latencies collection
         double count_rw_p1 = aborter_concurrent_p1 * pct_p1_to_write;
         double p_abort_rw_p1 = 1.0 - std::pow(1.0 - p_rw, count_rw_p1);
-        double latency_rw_p1 = time_to_our_read_locks + 0.5 * aborter_d_p1;
+        double latency_rw_p1 = time_to_our_read_locks + 0.5 * pct_p1_to_write * aborter_d_p1;
 
         double count_rw_read = aborter_concurrent_read * pct_read_to_write;
         double p_abort_rw_read = 1.0 - std::pow(1.0 - p_rw, count_rw_read);
-        double latency_rw_read = time_to_our_read_locks + 0.5 * aborter_d_read;
+        double latency_rw_read = time_to_our_read_locks + 0.5 * pct_read_to_write * aborter_d_read;
 
         double count_wr_p1 = aborter_concurrent_p1 * pct_p1_to_read;
         double p_abort_wr_p1 = 1.0 - std::pow(1.0 - p_wr, count_wr_p1);
-        double latency_wr_p1 = time_to_our_write_locks + 0.5 * aborter_d_p1;
+        double latency_wr_p1 = time_to_our_write_locks + 0.5 * pct_p1_to_read * aborter_d_p1;
 
         double count_ww_p1 = aborter_concurrent_p1 * pct_p1_to_write_ww;
         double p_abort_ww_p1 = 1.0 - std::pow(1.0 - p_ww, count_ww_p1);
-        double latency_ww_p1 = time_to_our_write_locks + 0.5 * aborter_d_p1;
+        double latency_ww_p1 = time_to_our_write_locks + 0.5 * pct_p1_to_write_ww * aborter_d_p1;
 
         double count_ww_read = aborter_concurrent_read * pct_read_to_write_ww;
         double p_abort_ww_read = 1.0 - std::pow(1.0 - p_ww, count_ww_read);
-        double latency_ww_read = time_to_our_write_locks + 0.5 * aborter_d_read;
+        double latency_ww_read = time_to_our_write_locks + 0.5 * pct_read_to_write_ww * aborter_d_read;
 
         if (p_abort_rw_p1 > 1e-9) abort_scenarios.push_back({latency_rw_p1, p_abort_rw_p1});
         if (p_abort_rw_read > 1e-9) abort_scenarios.push_back({latency_rw_read, p_abort_rw_read});

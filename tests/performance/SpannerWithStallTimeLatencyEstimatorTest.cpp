@@ -533,20 +533,20 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortLatencyDistributi
     // - pct_p1_to_write = max(0, 100 - max(0, 100 - 206)) / 100 = 1.0
     // - count_rw_p1 = 2.0 * 1.0 = 2.0
     // - p_abort_rw_p1 = 1 - 0.9^2 = 0.19
-    // - latency_rw_p1 = 100.0 + 0.5 * 100 = 150.0 ms
+    // - latency_rw_p1 = 100.0 + 0.5 * 1.0 * 100 = 150.0 ms
     //
     // Threat 2: RW conflict when aborter is in Read locks phase
     // - pct_read_to_write = max(0, 206 - 100) / 206 = 106.0 / 206.0
     // - count_rw_read = 3.0 * (106 / 206) = 1.54368932 (numerically ~1.540798)
     // - p_abort_rw_read = 1 - 0.9^1.54368932 = 0.15034527 (numerically ~0.1500912)
-    // - latency_rw_read = 100.0 + 0.5 * 206 = 203.0 ms
+    // - latency_rw_read = 100.0 + 0.5 * (106/206) * 206 = 153.0 ms
     //
     // Other threats (WR and WW) have 0.0 probability because the aborter always requests
     // their locks (read locks at ~100ms, write locks at ~306ms max) before we hold our
     // write locks (acquired at 306ms), hence no overlap with our held write locks.
     //
     // Max latency distribution calculation (grouped descending):
-    // - P(Max latency = 203.0) = P(Abort at 203.0) = 0.1500912
+    // - P(Max latency = 153.0) = P(Abort at 153.0) = 0.1500912
     // - P(Max latency = 150.0) = (1 - 0.1500912) * P(Abort at 150.0)
     //                          = 0.8499088 * 0.19 = 0.1614827
     // - P(Survival) = 1 - 0.1500912 - 0.1614827 = 0.6884261
@@ -555,7 +555,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortLatencyDistributi
     //
     // Normalization of abort latencies (filtering out 0.0):
     // - At 150.0: 0.1614827 / 0.3115739 = 0.5182511
-    // - At 203.0: 0.1500912 / 0.3115739 = 0.4817489
+    // - At 153.0: 0.1500912 / 0.3115739 = 0.4817489
 
     auto abort_dist = CallCalculateAbortRateAndDistribution(
         estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix
@@ -564,7 +564,7 @@ TEST_F(SpannerWithStallTimeLatencyEstimatorTest, CalculateAbortLatencyDistributi
     ASSERT_EQ(abort_dist.size(), 2);
     EXPECT_DOUBLE_EQ(abort_dist[0].value, 150.0);
     EXPECT_NEAR(abort_dist[0].prob, 0.5182511, 1e-5);
-    EXPECT_DOUBLE_EQ(abort_dist[1].value, 203.0);
+    EXPECT_DOUBLE_EQ(abort_dist[1].value, 153.0);
     EXPECT_NEAR(abort_dist[1].prob, 0.4817489, 1e-5);
 }
 
