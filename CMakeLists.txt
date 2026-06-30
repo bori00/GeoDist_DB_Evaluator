@@ -64,6 +64,8 @@ add_library(performance
         src/performance/latency_and_abort/LatencyAndAbortEstimator.h
         src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.cpp
