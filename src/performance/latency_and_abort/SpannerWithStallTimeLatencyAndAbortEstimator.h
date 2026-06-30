@@ -38,6 +38,8 @@ struct AbortRateAndDistribution {
 
 class SpannerWithStallTimeLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
+    static constexpr double kAbortRateThreshold = 0.01;
+
     SpannerWithStallTimeLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override {
@@ -52,32 +54,12 @@ public:
         return abort_rates;
     }
 
-    /**
-     * @brief Gets the precalculated Wound-Wait abort probability for a given transaction type index.
-     */
-    double GetAbortProbabilityForTransactionType(size_t index) const {
-        return abort_probabilities.at(index);
-    }
-
-    /**
-     * @brief Gets the precalculated Wound-Wait abort probability for a given transaction type.
-     */
-    double GetAbortProbabilityForTransactionType(const TxnType& txn_type) const {
-        for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
-            if (kWorkload.kTxnTypes[i].kTxnType == txn_type) {
-                return abort_probabilities.at(i);
-            }
-        }
-        throw std::invalid_argument("Transaction type not found in workload");
-    }
-
 private:
     friend class SpannerWithStallTimeLatencyAndAbortEstimatorTest;
 
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
     std::vector<std::shared_ptr<AbortRate>> abort_rates;
-    std::vector<double> abort_probabilities;
 
     /**
      * @brief Calculates the expected number of concurrent transactions of the given transaction type 
@@ -119,7 +101,15 @@ private:
         size_t aborted_idx,
         double success_latency_ms,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
-        const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const;
+        const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix,
+        bool calculate_latency = true) const;
+
+    /**
+     * @brief Discounts the concurrent counts by multiplying each phase's count by the corresponding abort rate.
+     */
+    std::vector<PhaseConcurrentCounts> GetDiscountedConcurrentCounts(
+        const std::vector<PhaseConcurrentCounts>& original_counts,
+        const std::vector<double>& abort_rates) const;
 
     /**
      * @brief Calculates the success latency distribution (including stalls) for a RW or WO transaction.
