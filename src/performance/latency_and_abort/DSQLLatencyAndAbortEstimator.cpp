@@ -70,15 +70,17 @@ void DSQLLatencyCategory::CalculateLatencies() const {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
-        success_latency_ms = base_read_time_ms + compute_time_ms +
+        double read_time_ms = access_type == TxnAccessType::WO ? 0 : base_read_time_ms;
+
+        success_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_durable_wrtt_count + t_ack_wrtt_count) * environment::kWRTTMs;
 
-        abort_latency_ms = base_read_time_ms + compute_time_ms +
+        abort_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_reject_wrtt_count) * environment::kWRTTMs;
 
-        overlap_time_ms = base_read_time_ms + compute_time_ms +
+        overlap_time_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count * environment::kWRTTMs);
     }
 
