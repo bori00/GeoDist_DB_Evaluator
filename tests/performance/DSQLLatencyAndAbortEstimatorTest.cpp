@@ -72,31 +72,31 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
 
     // Case 1: SR - Home (Single-Region Home)
     // Timing multipliers: decide=0.0, aggregate=0.0, durable=1.0, ack=0.0, reject=0.0
-    // success = 6 + 6 + (0.0 + 0.0 + 1.0 + 0.0) * 200 = 12 + 200 = 212.0 ms
-    // abort   = 6 + 6 + (0.0 + 0.0 + 0.0) * 200 = 12.0 ms
-    // overlap = 6 + 6 + (0.0 * 200) = 12.0 ms
+    // success = 106 + 6 + (0.0 + 0.0 + 1.0 + 0.0) * 200 = 12 + 200 = 312.0 ms
+    // abort   = 106 + 6 + (0.0 + 0.0 + 0.0) * 200 = 112.0 ms
+    // overlap = 106 + 6 + (0.0 * 200) = 112.0 ms
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_a(geo_a, access_pattern_sr);
     DSQLLatencyCategory category_a(txn_a);
     category_a.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.success_latency_ptr)->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.abort_latency_ptr)->kLatencyMs, 12.0);
-    EXPECT_DOUBLE_EQ(category_a.overlap_time_ms, 12.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.success_latency_ptr)->kLatencyMs, 312.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_a.abort_latency_ptr)->kLatencyMs, 112.0);
+    EXPECT_DOUBLE_EQ(category_a.overlap_time_ms, 112.0);
 
     // Case 2: MR - Remote (Multi-Region Remote)
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.5, reject=0.5
-    // success = 6 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 12 + 2.5 * 200 = 512.0 ms
-    // abort   = 6 + 6 + (0.5 + 0.5 + 0.5) * 200 = 12 + 1.5 * 200 = 312.0 ms
-    // overlap = 6 + 6 + (0.5 * 200) = 12 + 100 = 112.0 ms
+    // success = 106 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 12 + 2.5 * 200 = 612.0 ms
+    // abort   = 106 + 6 + (0.5 + 0.5 + 0.5) * 200 = 12 + 1.5 * 200 = 412.0 ms
+    // overlap = 106 + 6 + (0.5 * 200) = 12 + 100 = 212.0 ms
     TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
     TxnType txn_c(geo_c, access_pattern_mr);
     DSQLLatencyCategory category_c(txn_c);
     category_c.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.success_latency_ptr)->kLatencyMs, 512.0);
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.abort_latency_ptr)->kLatencyMs, 312.0);
-    EXPECT_DOUBLE_EQ(category_c.overlap_time_ms, 112.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.success_latency_ptr)->kLatencyMs, 612.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.abort_latency_ptr)->kLatencyMs, 412.0);
+    EXPECT_DOUBLE_EQ(category_c.overlap_time_ms, 212.0);
 }
 
 // 3. Verify the math for calculated latency metrics in DSQLLatencyCategory
@@ -142,10 +142,10 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
 // abort_rate = 1.0 - (1.0 - Pcon)^(overlap_time_seconds * THR)
 //
 // For SR - Home (category_a):
-// - overlap_time_ms = 12.0 ms -> overlap_time_seconds = 0.012
+// - overlap_time_ms = 112.0 ms -> overlap_time_seconds = 0.112
 // - Pcon = 0.05
 // - THR = 10.0
-// abort_rate = 1.0 - (1.0 - 0.05)^(0.012 * 10.0) = 1.0 - 0.95^0.12
+// abort_rate = 1.0 - (1.0 - 0.05)^(0.112 * 10.0) = 1.0 - 0.95^1.12
 TEST(DSQLLatencyAndAbortEstimatorTest, GetAbortProbabilityMath) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -154,7 +154,7 @@ TEST(DSQLLatencyAndAbortEstimatorTest, GetAbortProbabilityMath) {
     DSQLLatencyCategory category_a(txn_a);
     category_a.CalculateLatencies();
 
-    double expected_abort_rate = 1.0 - std::pow(0.95, 0.12);
+    double expected_abort_rate = 1.0 - std::pow(0.95, 1.12);
     EXPECT_NEAR(category_a.GetAbortProbability(0.05, 10.0), expected_abort_rate, 1e-6);
 }
 
@@ -213,10 +213,10 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     ASSERT_NE(const_lat_abort_a, nullptr);
     ASSERT_NE(const_lat_abort_c, nullptr);
 
-    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 512.0);
-    EXPECT_DOUBLE_EQ(const_lat_abort_a->kLatencyMs, 12.0);
-    EXPECT_DOUBLE_EQ(const_lat_abort_c->kLatencyMs, 312.0);
+    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 312.0);
+    EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 612.0);
+    EXPECT_DOUBLE_EQ(const_lat_abort_a->kLatencyMs, 112.0);
+    EXPECT_DOUBLE_EQ(const_lat_abort_c->kLatencyMs, 412.0);
 
     // Verify retrieved abort rates (should all be 0.0 as default for DSQL static evaluation)
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
@@ -268,9 +268,9 @@ TEST(DSQLLatencyAndAbortEstimatorTest, ROTransactionsEquivalence) {
     cat_a.CalculateLatencies();
     cat_b.CalculateLatencies();
 
-    // Latency should only include read time (6.0 ms) and compute time (6.0 ms)
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.success_latency_ptr)->kLatencyMs, 12.0);
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.success_latency_ptr)->kLatencyMs, 12.0);
+    // Latency should only include read time (106.0 ms) and compute time (6.0 ms)
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.success_latency_ptr)->kLatencyMs, 112.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.success_latency_ptr)->kLatencyMs, 112.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_a.abort_latency_ptr)->kLatencyMs, 0.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_b.abort_latency_ptr)->kLatencyMs, 0.0);
     EXPECT_DOUBLE_EQ(cat_a.overlap_time_ms, 0.0);
