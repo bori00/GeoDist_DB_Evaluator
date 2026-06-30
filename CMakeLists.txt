@@ -60,6 +60,7 @@ add_library(performance
         src/performance/io/WorkloadJsonReader.cpp
         src/performance/io/WorkloadJsonReader.h
         src/performance/latency_and_abort/AbortRate.h
+        src/performance/latency_and_abort/LatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/LatencyAndAbortEstimator.h
         src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h

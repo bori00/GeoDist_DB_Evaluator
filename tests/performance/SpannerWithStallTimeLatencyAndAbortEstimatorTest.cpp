@@ -695,4 +695,25 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrent
     EXPECT_DOUBLE_EQ(discounted[1].no_locks_2_concurrent_txn_count, 160.0);
 }
 
+TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {
+    DBSize db_size(3, 100);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType txn_type(geo, access_pattern);
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
+    Workload workload(10, txn_types);
+
+    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+
+    auto overall_latencies = estimator.GetOverallLatencyForTransactionTypes();
+    ASSERT_EQ(overall_latencies.size(), 1);
+    ASSERT_NE(overall_latencies[0], nullptr);
+
+    auto dist_ptr = std::dynamic_pointer_cast<DistributionOfLatency>(overall_latencies[0]);
+    ASSERT_NE(dist_ptr, nullptr);
+    EXPECT_FALSE(dist_ptr->GetDistribution().empty());
+}
+
 }
