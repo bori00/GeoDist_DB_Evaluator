@@ -4,9 +4,9 @@
 
 #include "LatencyBenchmark.h"
 #include "BenchmarkConfig.h"
-#include "DSQLLatencyEstimator.h"
-#include "SpannerNetworkingOnlyLatencyEstimator.h"
-#include "SpannerWithStallTimeLatencyEstimator.h"
+#include "DSQLLatencyAndAbortEstimator.h"
+#include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
+#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 
 namespace performance {
 
@@ -17,15 +17,15 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
     for (const auto& model_name : config.GetModels()) {
         if (model_name == "DSQL") {
             AddModel("DSQL", [](const DBSize& db_size, const Workload& workload) {
-                return std::make_shared<DSQLLatencyEstimator>(db_size, workload);
+                return std::make_shared<DSQLLatencyAndAbortEstimator>(db_size, workload);
             });
         } else if (model_name == "SpannerNetworkingOnly") {
             AddModel("SpannerNetworkingOnly", [](const DBSize& db_size, const Workload& workload) {
-                return std::make_shared<SpannerNetworkingOnlyLatencyEstimator>(db_size, workload);
+                return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(db_size, workload);
             });
         } else if (model_name == "SpannerWithStallTime") {
             AddModel("SpannerWithStallTime", [](const DBSize& db_size, const Workload& workload) {
-                return std::make_shared<SpannerWithStallTimeLatencyEstimator>(db_size, workload);
+                return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, workload);
             });
         }
     }
@@ -45,13 +45,13 @@ void LatencyBenchmark::AddModel(const std::string& name, EstimatorCreator creato
 
 void LatencyBenchmark::AddDefaultModels() {
     AddModel("DSQL", [](const DBSize& db_size, const Workload& workload) {
-        return std::make_shared<DSQLLatencyEstimator>(db_size, workload);
+        return std::make_shared<DSQLLatencyAndAbortEstimator>(db_size, workload);
     });
     AddModel("SpannerNetworkingOnly", [](const DBSize& db_size, const Workload& workload) {
-        return std::make_shared<SpannerNetworkingOnlyLatencyEstimator>(db_size, workload);
+        return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(db_size, workload);
     });
     AddModel("SpannerWithStallTime", [](const DBSize& db_size, const Workload& workload) {
-        return std::make_shared<SpannerWithStallTimeLatencyEstimator>(db_size, workload);
+        return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, workload);
     });
 }
 

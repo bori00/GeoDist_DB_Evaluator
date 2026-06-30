@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "LatencyEstimator.h"
+#include "LatencyAndAbortEstimator.h"
 
 namespace performance {
 

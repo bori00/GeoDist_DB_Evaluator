@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "LatencyEstimator.h"
+#include "LatencyAndAbortEstimator.h"
 #include "TxnType.h"
 #include <map>
 #include <set>
@@ -47,9 +47,10 @@ struct SpannerNetworkingOnlyLatencyCategory {
     TransactionDataReplication replication;
 
 
-    // Precomputed latency objects
+    // Precomputed latency and abort rate objects
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
+    mutable std::shared_ptr<AbortRate> abort_rate_ptr;
 
     mutable double no_locks_phase_1_ms = 0.0;
     mutable double only_read_locks_ms = 0.0;
@@ -83,9 +84,9 @@ struct SpannerNetworkingOnlyLatencyCategory {
     double GetAbortProbability(double /* */, double txn_per_second) const;
 };
 
-class SpannerNetworkingOnlyLatencyEstimator : public CachingCategoricalLatencyEstimator<SpannerNetworkingOnlyLatencyCategory> {
+class SpannerNetworkingOnlyLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory> {
 public:
-    SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload);
+    SpannerNetworkingOnlyLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
 
     SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
 };

@@ -2,14 +2,14 @@
 // Created by bori on 6/26/26.
 //
 
-#include "DSQLLatencyEstimator.h"
+#include "DSQLLatencyAndAbortEstimator.h"
 #include <stdexcept>
 #include "../workload/config/TxnDataAccessPattern.h"
 
 namespace performance {
 
-DSQLLatencyEstimator::DSQLLatencyEstimator(const DBSize& db_size, const Workload& workload)
-    : CachingCategoricalLatencyEstimator<DSQLLatencyCategory>(db_size, workload) {
+DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
+    : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(db_size, workload) {
     PopulateCache();
 }
 
@@ -84,6 +84,7 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
+    abort_rate_ptr = std::make_shared<AbortRate>(0.0);
 }
 
 double DSQLLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {

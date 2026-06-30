@@ -12,6 +12,7 @@
 
 #include "Workload.h"
 #include "DBSize.h"
+#include "AbortRate.h"
 
 namespace performance {
 
@@ -152,16 +153,18 @@ private:
 };
 
 
-class LatencyEstimator {
+class LatencyAndAbortEstimator {
 public:
-    LatencyEstimator(const DBSize& db_size, const Workload& workload) :
+    LatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload) :
         kDBSize(db_size), kWorkload(workload) {}
 
-    virtual ~LatencyEstimator() = default;
+    virtual ~LatencyAndAbortEstimator() = default;
 
     virtual std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() = 0;
 
     virtual std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() = 0;
+
+    virtual std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() = 0;
 
 protected:
     const DBSize kDBSize;
@@ -169,10 +172,10 @@ protected:
 };
 
 template <typename CategoryT>
-class CachingCategoricalLatencyEstimator : public LatencyEstimator {
+class CachingCategoricalLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
-    CachingCategoricalLatencyEstimator(const DBSize& db_size, const Workload& workload)
-        : LatencyEstimator(db_size, workload) {
+    CachingCategoricalLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
+        : LatencyAndAbortEstimator(db_size, workload) {
     }
 
     void PopulateCache() {
@@ -206,6 +209,21 @@ public:
             auto it = categories_cache.find(relevant_geo);
             if (it != categories_cache.end()) {
                 results.push_back(it->abort_latency_ptr);
+            } else {
+                throw std::invalid_argument("Transaction category not found in cache");
+            }
+        }
+        return results;
+    }
+
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override {
+        std::vector<std::shared_ptr<AbortRate>> results;
+        results.reserve(kWorkload.kTxnTypes.size());
+        for (const auto& txn_type_data : kWorkload.kTxnTypes) {
+            CategoryT relevant_geo(txn_type_data.kTxnType);
+            auto it = categories_cache.find(relevant_geo);
+            if (it != categories_cache.end()) {
+                results.push_back(it->abort_rate_ptr);
             } else {
                 throw std::invalid_argument("Transaction category not found in cache");
             }

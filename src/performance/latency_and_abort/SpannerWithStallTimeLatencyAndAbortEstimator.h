@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "LatencyEstimator.h"
+#include "LatencyAndAbortEstimator.h"
 #include "TxnType.h"
 #include <map>
 #include <set>
@@ -14,7 +14,7 @@
 #include <tuple>
 #include <vector>
 #include "../workload/config/Environment.h"
-#include "SpannerNetworkingOnlyLatencyEstimator.h"
+#include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "../workload/contention/ConflictProbEvaluator.h"
 
 namespace performance {
@@ -36,9 +36,9 @@ struct AbortRateAndDistribution {
     DistributionOfLatency abort_latency_distribution;
 };
 
-class SpannerWithStallTimeLatencyEstimator : public LatencyEstimator {
+class SpannerWithStallTimeLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
-    SpannerWithStallTimeLatencyEstimator(const DBSize& db_size, const Workload& workload);
+    SpannerWithStallTimeLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override {
         return success_latencies;
@@ -46,6 +46,10 @@ public:
 
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override {
         return abort_latencies;
+    }
+
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override {
+        return abort_rates;
     }
 
     /**
@@ -68,10 +72,11 @@ public:
     }
 
 private:
-    friend class SpannerWithStallTimeLatencyEstimatorTest;
+    friend class SpannerWithStallTimeLatencyAndAbortEstimatorTest;
 
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
+    std::vector<std::shared_ptr<AbortRate>> abort_rates;
     std::vector<double> abort_probabilities;
 
     /**
@@ -134,7 +139,7 @@ private:
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const;
 
-    SpannerNetworkingOnlyLatencyEstimator networking_estimator;
+    SpannerNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
 };
 
 }

@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "LatencyEstimator.h"
+#include "LatencyAndAbortEstimator.h"
 #include "TxnType.h"
 #include <map>
 #include <set>
@@ -26,9 +26,10 @@ struct DSQLLatencyCategory {
     // can cause it not to be committed.
     mutable double overlap_time_ms = 0.0;
 
-    // Precomputed latency objects
+    // Precomputed latency and abort rate objects
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
+    mutable std::shared_ptr<AbortRate> abort_rate_ptr;
 
     explicit DSQLLatencyCategory(const TxnType& txn_type);
 
@@ -61,9 +62,9 @@ struct DSQLLatencyCategory {
     double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
 };
 
-class DSQLLatencyEstimator : public CachingCategoricalLatencyEstimator<DSQLLatencyCategory> {
+class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory> {
 public:
-    DSQLLatencyEstimator(const DBSize& db_size, const Workload& workload);
+    DSQLLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
 };
 
 }

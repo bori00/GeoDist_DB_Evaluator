@@ -15,7 +15,7 @@ include_directories(
     src/performance
     src/performance/workload/config
     src/performance/workload/contention
-    src/performance/latency
+    src/performance/latency_and_abort
     src/performance/io
 )
 
@@ -59,14 +59,14 @@ add_library(performance
         src/performance/workload/config/Workload.h
         src/performance/io/WorkloadJsonReader.cpp
         src/performance/io/WorkloadJsonReader.h
-        src/performance/latency/AbortRate.h
-        src/performance/latency/LatencyEstimator.h
-        src/performance/latency/DSQLLatencyEstimator.cpp
-        src/performance/latency/DSQLLatencyEstimator.h
-        src/performance/latency/SpannerNetworkingOnlyLatencyEstimator.cpp
-        src/performance/latency/SpannerNetworkingOnlyLatencyEstimator.h
-        src/performance/latency/SpannerWithStallTimeLatencyEstimator.cpp
-        src/performance/latency/SpannerWithStallTimeLatencyEstimator.h
+        src/performance/latency_and_abort/AbortRate.h
+        src/performance/latency_and_abort/LatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.h
         src/performance/LatencyBenchmark.cpp
         src/performance/LatencyBenchmark.h
         src/performance/io/BenchmarkCsvWriter.cpp
@@ -91,7 +91,7 @@ configure_file(
 target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 add_executable(comparison_tool src/reliability/reliability_main.cpp
-        src/performance/latency/LatencyEstimator.h
+        src/performance/latency_and_abort/LatencyAndAbortEstimator.h
         src/performance/workload/config/Environment.h)
 
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
@@ -125,9 +125,9 @@ add_executable(reliability_tests
         tests/performance/RegionalConflictProbEvaluatorTest.cpp
         tests/performance/ConcurrentTransactionCountEstimatorTest.cpp
         tests/performance/DistributionOfLatencyTest.cpp
-        tests/performance/DSQLLatencyEstimatorTest.cpp
-        tests/performance/SpannerNetworkingOnlyLatencyEstimatorTest.cpp
-        tests/performance/SpannerWithStallTimeLatencyEstimatorTest.cpp
+        tests/performance/DSQLLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SpannerNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SpannerWithStallTimeLatencyAndAbortEstimatorTest.cpp
         tests/performance/WorkloadJsonReaderTest.cpp
         tests/performance/LatencyBenchmarkTest.cpp)
 

@@ -2,7 +2,7 @@
 // Created by bori on 6/27/26.
 //
 
-#include "SpannerNetworkingOnlyLatencyEstimator.h"
+#include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include <stdexcept>
 #include <tuple>
 
@@ -71,18 +71,19 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
+    abort_rate_ptr = std::make_shared<AbortRate>(0.0);
 }
 
 double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double /* */, double txn_per_second) const {
     return 0.0;
 }
 
-SpannerNetworkingOnlyLatencyEstimator::SpannerNetworkingOnlyLatencyEstimator(const DBSize& db_size, const Workload& workload)
-    : CachingCategoricalLatencyEstimator<SpannerNetworkingOnlyLatencyCategory>(db_size, workload) {
+SpannerNetworkingOnlyLatencyAndAbortEstimator::SpannerNetworkingOnlyLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
+    : CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory>(db_size, workload) {
     PopulateCache();
 }
 
-SpannerPhaseLatencies SpannerNetworkingOnlyLatencyEstimator::GetPhaseLatencies(const TxnType& txn_type) const {
+SpannerPhaseLatencies SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLatencies(const TxnType& txn_type) const {
     SpannerNetworkingOnlyLatencyCategory cat(txn_type);
     auto it = categories_cache.find(cat);
     if (it != categories_cache.end()) {

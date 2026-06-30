@@ -7,7 +7,7 @@
 #include <vector>
 #include <memory>
 #include <functional>
-#include "LatencyEstimator.h"
+#include "LatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "DBSize.h"
 #include "ConflictProbEvaluator.h"
@@ -32,7 +32,7 @@ struct ConflictBenchmarkResult {
 
 class LatencyBenchmark {
 public:
-    using EstimatorCreator = std::function<std::shared_ptr<LatencyEstimator>(const DBSize&, const Workload&)>;
+    using EstimatorCreator = std::function<std::shared_ptr<LatencyAndAbortEstimator>(const DBSize&, const Workload&)>;
 
     LatencyBenchmark() = default;
     explicit LatencyBenchmark(const BenchmarkConfig& config);

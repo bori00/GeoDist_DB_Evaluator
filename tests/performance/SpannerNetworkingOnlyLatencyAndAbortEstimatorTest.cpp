@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "SpannerNetworkingOnlyLatencyEstimator.h"
+#include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
 #include <cmath>
@@ -8,7 +8,7 @@
 namespace performance {
 
 // 1. Verify Matches() method of SpannerNetworkingOnlyLatencyCategory matches correctly
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, CategoryMatching) {
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, CategoryMatching) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -40,7 +40,7 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, CategoryMatching) {
 }
 
 // 2. Verify that invalid category combinations throw std::invalid_argument when calculated.
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, InvalidCategoryThrows) {
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, InvalidCategoryThrows) {
     TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -59,7 +59,7 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, InvalidCategoryThrows) {
 // - kInRegionTxnReadTimeMs = 6.0 ms (base_read_time_ms)
 // - kComputeTimeMs = 6.0 ms (compute_time_ms)
 // - kWRTTMs = 200.0 ms (WRTT)
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, PrecomputedCategoryLatencies) {
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -88,7 +88,7 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, PrecomputedCategoryLatencies) {
 }
 
 // 4. Verify GetAbortProbability is constant zero
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, GetAbortProbabilityConstantZero) {
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, GetAbortProbabilityConstantZero) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
@@ -99,8 +99,8 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, GetAbortProbabilityConstantZero)
     EXPECT_DOUBLE_EQ(category_a.GetAbortProbability(0.05, 10.0), 0.0);
 }
 
-// 5. Verify the estimator correctly precomputes, caches, and retrieves correct latencies.
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
+// 5. Verify the estimator correctly precomputes, caches, and retrieves correct latencies and abort rates.
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     DBSize db_size(3, 100);
 
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
@@ -122,21 +122,25 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
     };
     Workload workload(100, txn_types);
 
-    SpannerNetworkingOnlyLatencyEstimator estimator(db_size, workload);
+    SpannerNetworkingOnlyLatencyAndAbortEstimator estimator(db_size, workload);
 
     auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
     auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
+    auto abort_rates = estimator.GetAbortRateForTransactionTypes();
 
     ASSERT_EQ(success_latencies.size(), 3);
     ASSERT_EQ(abort_latencies.size(), 3);
+    ASSERT_EQ(abort_rates.size(), 3);
 
     // Verify caching: txn_type_a and txn_type_b must share the exact same precomputed latency pointer
     EXPECT_EQ(success_latencies[0], success_latencies[1]);
     EXPECT_EQ(abort_latencies[0], abort_latencies[1]);
+    EXPECT_EQ(abort_rates[0], abort_rates[1]);
 
     // Verify different categories: txn_type_c (MR, Remote, MRR) must have a different latency pointer.
     EXPECT_NE(success_latencies[0], success_latencies[2]);
     EXPECT_NE(abort_latencies[0], abort_latencies[2]);
+    EXPECT_NE(abort_rates[0], abort_rates[2]);
 
     // Verify retrieved latency values
     auto const_lat_succ_a = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[0]);
@@ -147,10 +151,15 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, EstimatorCachingAndRetrieval) {
 
     EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 18.0);
     EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 906.0);
+
+    // Verify retrieved abort rates (should all be 0.0 as default for SpannerNetworkingOnly static evaluation)
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
+    EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.0);
+    EXPECT_DOUBLE_EQ(abort_rates[2]->GetRate(0), 0.0);
 }
 
 // 6. Verify that read-only, write-only, and read-write flags are correctly parsed from data access patterns.
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, AccessPatternParsing) {
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, AccessPatternParsing) {
     auto read_only_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 0);
     auto write_only_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 3);
     auto read_write_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 3);
@@ -177,7 +186,7 @@ TEST(SpannerNetworkingOnlyLatencyEstimatorTest, AccessPatternParsing) {
 }
 
 // 7. Verify that all RO transactions are considered equivalent regardless of distribution, locality, replication
-TEST(SpannerNetworkingOnlyLatencyEstimatorTest, ROTransactionsLatencyAndOrdering) {
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, ROTransactionsLatencyAndOrdering) {
     auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 0); // RO
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, ro_pattern, ro_pattern);

@@ -2,7 +2,7 @@
 // Created by bori on 6/27/26.
 //
 
-#include "SpannerWithStallTimeLatencyEstimator.h"
+#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -16,7 +16,7 @@
 
 namespace performance {
 
-std::vector<ValueAndProb<double>> SpannerWithStallTimeLatencyEstimator::CalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events) {
+std::vector<ValueAndProb<double>> SpannerWithStallTimeLatencyAndAbortEstimator::CalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events) {
     std::map<double, std::vector<double>, std::greater<double>> grouped_events;
     for (const auto& ev : events) {
         grouped_events[ev.value].push_back(ev.prob);
@@ -57,7 +57,7 @@ std::vector<ValueAndProb<double>> SpannerWithStallTimeLatencyEstimator::Calculat
     return distribution;
 }
 
-DistributionOfLatency SpannerWithStallTimeLatencyEstimator::ConvolveLatencyDistributions(
+DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::ConvolveLatencyDistributions(
     const std::vector<ValueAndProb<double>>& dist_read_locks,
     const std::vector<ValueAndProb<double>>& dist_write_locks) {
 
@@ -82,7 +82,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyEstimator::ConvolveLatencyDistr
     return DistributionOfLatency(values_and_probs);
 }
 
-BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
+BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
     if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
         bl.additional_latency_by_read_lock_ms = 0.0;
@@ -98,7 +98,7 @@ BlockerLatencies SpannerWithStallTimeLatencyEstimator::GetAdditionalLatencyCause
     return bl;
 }
 
-PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) const {
+PhaseConcurrentCounts SpannerWithStallTimeLatencyAndAbortEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) const {
     PhaseConcurrentCounts cc;
     if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
         cc.no_locks_1_concurrent_txn_count = 0.0;
@@ -122,8 +122,8 @@ PhaseConcurrentCounts SpannerWithStallTimeLatencyEstimator::GetPhaseConcurrentCo
     return cc;
 }
 
-SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const DBSize& db_size, const Workload& workload)
-    : LatencyEstimator(db_size, workload), networking_estimator(db_size, workload) {
+SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
+    : LatencyAndAbortEstimator(db_size, workload), networking_estimator(db_size, workload) {
 
     double transaction_count_per_second = workload.kTxnPerSecond;
 
@@ -133,6 +133,7 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
     size_t num_txns = kWorkload.kTxnTypes.size();
     success_latencies.resize(num_txns);
     abort_latencies.resize(num_txns);
+    abort_rates.resize(num_txns);
     abort_probabilities.resize(num_txns);
 
     // 1. Precalculate concurrent counts for each txn type in the workload
@@ -171,6 +172,7 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
             success_latencies[i] = std::make_shared<ConstantLatency>(base_success_latency_ms);
             abort_latencies[i] = std::make_shared<ConstantLatency>(base_abort_latency_ms);
             abort_probabilities[i] = 0.0;
+            abort_rates[i] = std::make_shared<AbortRate>(0.0);
         } else {
             DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(
                 i, base_success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix
@@ -181,12 +183,13 @@ SpannerWithStallTimeLatencyEstimator::SpannerWithStallTimeLatencyEstimator(const
                 i, base_success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix
             );
             abort_probabilities[i] = res.abort_rate;
+            abort_rates[i] = std::make_shared<AbortRate>(res.abort_rate);
             abort_latencies[i] = std::make_shared<DistributionOfLatency>(res.abort_latency_distribution);
         }
     }
 }
 
-AbortRateAndDistribution SpannerWithStallTimeLatencyEstimator::CalculateAbortRateAndDistribution(
+AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::CalculateAbortRateAndDistribution(
     size_t aborted_idx,
     double success_latency_ms,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
@@ -298,7 +301,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyEstimator::CalculateAbortRat
 }
 
 std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
-SpannerWithStallTimeLatencyEstimator::CalculateReadAndWriteStallDistributions(
+SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistributions(
     size_t blocked_idx,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
@@ -345,7 +348,7 @@ SpannerWithStallTimeLatencyEstimator::CalculateReadAndWriteStallDistributions(
     };
 }
 
-DistributionOfLatency SpannerWithStallTimeLatencyEstimator::CalculateSuccessLatencyDistribution(
+DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::CalculateSuccessLatencyDistribution(
     size_t blocked_idx,
     double base_success_latency_ms,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
