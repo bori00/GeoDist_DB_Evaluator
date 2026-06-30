@@ -59,6 +59,7 @@ add_library(performance
         src/performance/workload/config/Workload.h
         src/performance/io/WorkloadJsonReader.cpp
         src/performance/io/WorkloadJsonReader.h
+        src/performance/latency/AbortRate.h
         src/performance/latency/LatencyEstimator.h
         src/performance/latency/DSQLLatencyEstimator.cpp
         src/performance/latency/DSQLLatencyEstimator.h
@@ -119,6 +120,7 @@ add_executable(reliability_tests
         tests/reliability/MTTRSuccessProbEvaluatorFactoryTest.cpp
         tests/reliability/AvailabilityCalculatorTest.cpp
         tests/reliability/DurabilityCalculatorTest.cpp
+        tests/performance/AbortRateTest.cpp
         tests/performance/ConflictProbEvaluatorTest.cpp
         tests/performance/RegionalConflictProbEvaluatorTest.cpp
         tests/performance/ConcurrentTransactionCountEstimatorTest.cpp
