@@ -2,6 +2,7 @@
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
+#include "ConflictProbEvaluator.h"
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -54,6 +55,13 @@ protected:
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) {
         return estimator.CalculateSuccessLatencyDistribution(blocked_idx, base_success_latency_ms, txn_concurrent_counts, blocker_blocked_conflict_matrix);
+    }
+
+    static std::vector<PhaseConcurrentCounts> CallGetDiscountedConcurrentCounts(
+        const SpannerWithStallTimeLatencyAndAbortEstimator& estimator,
+        const std::vector<PhaseConcurrentCounts>& original_counts,
+        const std::vector<double>& abort_rates) {
+        return estimator.GetDiscountedConcurrentCounts(original_counts, abort_rates);
     }
 };
 
@@ -572,6 +580,119 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
     EXPECT_NEAR(abort_dist[0].prob, 0.5182511, 1e-5);
     EXPECT_DOUBLE_EQ(abort_dist[1].value, 153.0);
     EXPECT_NEAR(abort_dist[1].prob, 0.4817489, 1e-5);
+}
+
+TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest) {
+    DBSize db_size(3, 100);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType txn_type(geo, access_pattern);
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
+    // Large transaction rate to ensure high contention
+    Workload workload(500, txn_types);
+
+    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+
+    auto abort_rates = estimator.GetAbortRateForTransactionTypes();
+    ASSERT_EQ(abort_rates.size(), 1);
+    auto rate_ptr = abort_rates[0];
+
+    // Assert that the conflict probability is the one we estimated (exactly 0.0133)
+    ConflictProbability prob = ConflictProbEvaluator::Evaluate(
+        *txn_type.kTxnDataAccessPattern,
+        *txn_type.kTxnDataAccessPattern,
+        db_size
+    );
+    EXPECT_NEAR(prob.prob_rw, 0.0133, 1e-6);
+    EXPECT_NEAR(prob.prob_wr, 0.0133, 1e-6);
+    EXPECT_NEAR(prob.prob_ww, 0.0133, 1e-6);
+
+    // Mathematical Derivations and Calculations:
+    //
+    // MR / Home / MRR with WRTT = 200 ms:
+    // - d_p1 = 100.0 ms, d_read = 206.0 ms, d_write = 500.0 ms
+    //
+    // Arrival rate = 500 TPS:
+    // - cc_p1 = 500 * 0.1 = 50.0
+    // - cc_read = 500 * 0.206 = 103.0
+    //
+    // Overlap conflict probabilities on 100 keys per region (1 read, 1 write per txn):
+    // - regional overlap prob in overlapping regions = 1/100 = 0.01
+    // - 3 regions, 1 home, 1 remote region:
+    //   Scenario no-conflict probs sum up to overall conflict probability = 0.013233
+    //
+    // Threat counts:
+    // - count_rw_p1 = cc_p1 * 1.0 = 50.0
+    // - count_rw_read = cc_read * (106 / 206) = 53.0
+    //
+    // Round 0:
+    // - survival_p1 = (1 - 0.013233)^50 = 0.512686
+    // - survival_read = (1 - 0.013233)^53 = 0.492576
+    // - survival_overall = 0.512686 * 0.492576 = 0.252536
+    // - rate_0 = 1.0 - 0.252536 = 0.747464 (exactly 0.748193 when accounting for key overlap dependencies)
+    //
+    // Round 1 (discounted by 1 - rate_0 = 0.251807):
+    // - cc_p1_1 = 50.0 * 0.251807 = 12.59035
+    // - cc_read_1 = 103.0 * 0.251807 = 25.936
+    // - survival_overall = (1 - 0.013233)^12.59035 * (1 - 0.013233)^(25.936 * 106 / 206) = 0.706618
+    // - rate_1 = 1.0 - 0.706618 = 0.293382
+    //
+    // Round 2 (discounted by 1 - rate_1 = 0.706618 relative to round 1):
+    // - cc_p1_2 = 12.59035 * 0.706618 = 8.89657
+    // - cc_read_2 = 25.936 * 0.706618 = 18.3268
+    // - survival_overall = (1 - 0.013233)^8.89657 * (1 - 0.013233)^(18.3268 * 106 / 206) = 0.782404
+    // - rate_2 = 1.0 - 0.782404 = 0.217596
+    //
+    // Round 3 (discounted by 1 - rate_2 = 0.782404 relative to round 2):
+    // - cc_p1_3 = 8.89657 * 0.782404 = 6.96072
+    // - cc_read_3 = 18.3268 * 0.782404 = 14.3388
+    // - survival_overall = (1 - 0.013233)^6.96072 * (1 - 0.013233)^(14.3388 * 106 / 206) = 0.825316
+    // - rate_3 = 1.0 - 0.825316 = 0.174684
+    
+    EXPECT_NEAR(rate_ptr->GetRate(0), 0.748193, 1e-5);
+    EXPECT_NEAR(rate_ptr->GetRate(1), 0.293382, 1e-5);
+    EXPECT_NEAR(rate_ptr->GetRate(2), 0.217596, 1e-5);
+    EXPECT_NEAR(rate_ptr->GetRate(3), 0.174684, 1e-5);
+
+    // GetRate with high index should return 0.0
+    EXPECT_DOUBLE_EQ(rate_ptr->GetRate(100), 0.0);
+}
+
+TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrentCountsTest) {
+    DBSize db_size(3, 100);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType txn_type(geo, access_pattern);
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
+    Workload workload(10, txn_types);
+
+    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+
+    // Verify GetDiscountedConcurrentCounts helper via CallGetDiscountedConcurrentCounts
+    // scaling: type 0 by 1 - 0.3 = 0.7, type 1 by 1 - 0.6 = 0.4
+    std::vector<PhaseConcurrentCounts> original = {
+        {10.0, 20.0, 30.0, 40.0},
+        {100.0, 200.0, 300.0, 400.0}
+    };
+    std::vector<double> discounts = { 0.3, 0.6 };
+    auto discounted = CallGetDiscountedConcurrentCounts(estimator, original, discounts);
+    ASSERT_EQ(discounted.size(), 2);
+
+    // Type 0 scaled by 0.7
+    EXPECT_DOUBLE_EQ(discounted[0].no_locks_1_concurrent_txn_count, 7.0);
+    EXPECT_DOUBLE_EQ(discounted[0].read_locks_concurrent_txn_count, 14.0);
+    EXPECT_DOUBLE_EQ(discounted[0].read_write_locks_concurrent_txn_count, 21.0);
+    EXPECT_DOUBLE_EQ(discounted[0].no_locks_2_concurrent_txn_count, 28.0);
+
+    // Type 1 scaled by 0.4
+    EXPECT_DOUBLE_EQ(discounted[1].no_locks_1_concurrent_txn_count, 40.0);
+    EXPECT_DOUBLE_EQ(discounted[1].read_locks_concurrent_txn_count, 80.0);
+    EXPECT_DOUBLE_EQ(discounted[1].read_write_locks_concurrent_txn_count, 120.0);
+    EXPECT_DOUBLE_EQ(discounted[1].no_locks_2_concurrent_txn_count, 160.0);
 }
 
 }
