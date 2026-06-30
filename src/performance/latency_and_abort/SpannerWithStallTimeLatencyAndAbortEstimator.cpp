@@ -75,11 +75,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::ConvolveLate
         }
     }
 
-    std::vector<ValueAndProb<double>> values_and_probs;
-    for (const auto& pair : total_add_dist) {
-        values_and_probs.emplace_back(pair.first, pair.second);
-    }
-    return DistributionOfLatency(values_and_probs);
+    return DistributionOfLatency(total_add_dist);
 }
 
 BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
@@ -345,7 +341,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
     double abort_rate = 1.0 - prob_survival_overall;
 
     if (!calculate_latency) {
-        return {abort_rate, DistributionOfLatency({})};
+        return {abort_rate, DistributionOfLatency(std::vector<ValueAndProb<double>>{})};
     }
 
     auto max_abort_dist = CalculateMaxLatencyDistribution(abort_scenarios);

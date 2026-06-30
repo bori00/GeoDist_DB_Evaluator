@@ -67,6 +67,8 @@ add_library(performance
         src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/TransactionRuntimeCalculator.cpp
+        src/performance/latency_and_abort/TransactionRuntimeCalculator.h
         src/performance/LatencyBenchmark.cpp
         src/performance/LatencyBenchmark.h
         src/performance/io/BenchmarkCsvWriter.cpp
@@ -128,6 +130,7 @@ add_executable(reliability_tests
         tests/performance/DSQLLatencyAndAbortEstimatorTest.cpp
         tests/performance/SpannerNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/SpannerWithStallTimeLatencyAndAbortEstimatorTest.cpp
+        tests/performance/TransactionRuntimeCalculatorTest.cpp
         tests/performance/WorkloadJsonReaderTest.cpp
         tests/performance/LatencyBenchmarkTest.cpp)
 

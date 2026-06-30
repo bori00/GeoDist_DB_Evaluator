@@ -4,6 +4,7 @@
 
 #pragma once
 #include <unordered_map>
+#include <map>
 #include <vector>
 #include <set>
 #include <algorithm>
@@ -58,21 +59,34 @@ struct ValueAndProb {
 class Latency {
 public:
     virtual ~Latency() = default;
+    virtual const std::vector<ValueAndProb<double>>& GetDistribution() const = 0;
 };
 
 class ConstantLatency : public Latency {
 public:
     explicit ConstantLatency(double k_latency_ms)
-        : kLatencyMs(k_latency_ms) {
+        : kLatencyMs(k_latency_ms), kDistribution({{k_latency_ms, 1.0}}) {
     }
 
     const double kLatencyMs;
+
+    const std::vector<ValueAndProb<double>>& GetDistribution() const override {
+        return kDistribution;
+    }
+
+private:
+    const std::vector<ValueAndProb<double>> kDistribution;
 };
 
 class DistributionOfLatency : public Latency {
 public:
     explicit DistributionOfLatency(const std::vector<ValueAndProb<double>>& values_and_probs) :
         kIncSortedValuesAndProbs(GetSortedValuesAndProbs(values_and_probs)),
+        kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {
+    }
+
+    explicit DistributionOfLatency(const std::map<double, double>& values_and_probs) :
+        kIncSortedValuesAndProbs(MapToSortedVector(values_and_probs)),
         kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {
     }
 
@@ -88,7 +102,7 @@ public:
         return kPercentiles;
     }
 
-    const std::vector<ValueAndProb<double>>& GetDistribution() const {
+    const std::vector<ValueAndProb<double>>& GetDistribution() const override {
         return kIncSortedValuesAndProbs;
     }
 
@@ -121,6 +135,22 @@ public:
         return DistributionOfLatency(filtered);
     }
 
+    DistributionOfLatency Normalize() const {
+        double total_prob = 0.0;
+        for (const auto& vp : kIncSortedValuesAndProbs) {
+            total_prob += vp.prob;
+        }
+        if (total_prob < 1e-9) {
+            throw std::runtime_error("Cannot normalize a distribution with total probability close to 0");
+        }
+        std::vector<ValueAndProb<double>> normalized;
+        normalized.reserve(kIncSortedValuesAndProbs.size());
+        for (const auto& vp : kIncSortedValuesAndProbs) {
+            normalized.emplace_back(vp.value, vp.prob / total_prob);
+        }
+        return DistributionOfLatency(normalized);
+    }
+
 private:
     static inline const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};
     const std::vector<ValueAndProb<double>> kIncSortedValuesAndProbs;
@@ -130,6 +160,15 @@ private:
         std::vector<ValueAndProb<double>> sortedValuesAndProbs(values_and_probs);
         std::sort(sortedValuesAndProbs.begin(), sortedValuesAndProbs.end());
         return sortedValuesAndProbs;
+    }
+
+    static std::vector<ValueAndProb<double>> MapToSortedVector(const std::map<double, double>& values_and_probs) {
+        std::vector<ValueAndProb<double>> sorted_vps;
+        sorted_vps.reserve(values_and_probs.size());
+        for (const auto& pair : values_and_probs) {
+            sorted_vps.emplace_back(pair.first, pair.second);
+        }
+        return sorted_vps;
     }
 
     static std::unordered_map<double, double> GetPercentiles(const std::vector<ValueAndProb<double>>& sorted_values_and_probs) {

@@ -73,4 +73,30 @@ TEST(DistributionOfLatencyTest, FiltersOutZeroAndNormalizesFallback) {
     EXPECT_DOUBLE_EQ(dist_vals[0].prob, 1.0);
 }
 
+TEST(DistributionOfLatencyTest, NormalizeTest) {
+    std::vector<ValueAndProb<double>> vps = {
+        {10.0, 0.2},
+        {20.0, 0.3}
+    };
+    DistributionOfLatency dist(vps);
+    auto normalized = dist.Normalize();
+    auto dist_vals = normalized.GetDistribution();
+    ASSERT_EQ(dist_vals.size(), 2);
+    EXPECT_DOUBLE_EQ(dist_vals[0].value, 10.0);
+    EXPECT_NEAR(dist_vals[0].prob, 0.4, 1e-9);
+    EXPECT_DOUBLE_EQ(dist_vals[1].value, 20.0);
+    EXPECT_NEAR(dist_vals[1].prob, 0.6, 1e-9);
+}
+
+TEST(DistributionOfLatencyTest, NormalizeThrowsOnZeroTotalProbTest) {
+    std::vector<ValueAndProb<double>> vps = {
+        {10.0, 0.0},
+        {20.0, 0.0}
+    };
+    DistributionOfLatency dist(vps);
+    EXPECT_THROW({
+        dist.Normalize();
+    }, std::runtime_error);
+}
+
 }
