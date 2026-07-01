@@ -373,4 +373,65 @@ TEST_F(ConflictProbEvaluatorTest, ThrowsOnMixedPatterns) {
     }, std::invalid_argument);
 }
 
+TEST_F(ConflictProbEvaluatorTest, PerTableConflictTest) {
+    auto global_a_1 = std::make_shared<TxnGlobalDataAccessPattern>(2, 3);
+    auto global_b_1 = std::make_shared<TxnGlobalDataAccessPattern>(1, 2);
+
+    auto global_a_2 = std::make_shared<TxnGlobalDataAccessPattern>(0, 1);
+    auto global_b_2 = std::make_shared<TxnGlobalDataAccessPattern>(4, 0);
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_a = {
+        {"table1", global_a_1},
+        {"table2", global_a_2}
+    };
+    TxnPerTableDataAccessPattern blocker(map_a);
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_b = {
+        {"table1", global_b_1},
+        {"table2", global_b_2}
+    };
+    TxnPerTableDataAccessPattern blocked(map_b);
+
+    DBSize db_size{3, 100};
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(blocker, blocked, db_size);
+
+    ConflictProbability cp1 = ConflictProbEvaluator::Evaluate(*global_a_1, *global_b_1, db_size);
+    ConflictProbability cp2 = ConflictProbEvaluator::Evaluate(*global_a_2, *global_b_2, db_size);
+
+    EXPECT_DOUBLE_EQ(cp.prob_rw, 1.0 - (1.0 - cp1.prob_rw) * (1.0 - cp2.prob_rw));
+    EXPECT_DOUBLE_EQ(cp.prob_wr, 1.0 - (1.0 - cp1.prob_wr) * (1.0 - cp2.prob_wr));
+    EXPECT_DOUBLE_EQ(cp.prob_ww, 1.0 - (1.0 - cp1.prob_ww) * (1.0 - cp2.prob_ww));
+}
+
+TEST_F(ConflictProbEvaluatorTest, PerTableJsonParsingTest) {
+    Json::Value val;
+    val["distribution"] = "SR";
+    val["locality"] = "Home";
+    val["replication"] = "SRR";
+    val["PerTablePattern"]["tables"]["users"]["GlobalPattern"]["read_key_count"] = 5;
+    val["PerTablePattern"]["tables"]["users"]["GlobalPattern"]["write_key_count"] = 2;
+    val["PerTablePattern"]["tables"]["orders"]["GlobalPattern"]["read_key_count"] = 10;
+    val["PerTablePattern"]["tables"]["orders"]["GlobalPattern"]["write_key_count"] = 0;
+
+    auto txn_type = TxnType::FromJson(val);
+    auto per_table = std::dynamic_pointer_cast<const TxnPerTableDataAccessPattern>(txn_type.kTxnDataAccessPattern);
+    ASSERT_NE(per_table, nullptr);
+    ASSERT_EQ(per_table->patterns.size(), 2);
+
+    auto it_users = per_table->patterns.find("users");
+    ASSERT_NE(it_users, per_table->patterns.end());
+    auto users_global = std::dynamic_pointer_cast<const TxnGlobalDataAccessPattern>(it_users->second);
+    ASSERT_NE(users_global, nullptr);
+    EXPECT_EQ(users_global->kReadKeyCount, 5);
+    EXPECT_EQ(users_global->kWriteKeyCount, 2);
+
+    auto it_orders = per_table->patterns.find("orders");
+    ASSERT_NE(it_orders, per_table->patterns.end());
+    auto orders_global = std::dynamic_pointer_cast<const TxnGlobalDataAccessPattern>(it_orders->second);
+    ASSERT_NE(orders_global, nullptr);
+    EXPECT_EQ(orders_global->kReadKeyCount, 10);
+    EXPECT_EQ(orders_global->kWriteKeyCount, 0);
+}
+
 }

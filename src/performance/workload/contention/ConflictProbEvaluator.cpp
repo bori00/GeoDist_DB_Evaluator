@@ -20,12 +20,17 @@ namespace performance {
         const auto *hr_blocked = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocked);
         const auto *g_blocker = dynamic_cast<const TxnGlobalDataAccessPattern*>(&txn_pattern_blocker);
         const auto *g_blocked = dynamic_cast<const TxnGlobalDataAccessPattern*>(&txn_pattern_blocked);
+        const auto *pt_blocker = dynamic_cast<const TxnPerTableDataAccessPattern*>(&txn_pattern_blocker);
+        const auto *pt_blocked = dynamic_cast<const TxnPerTableDataAccessPattern*>(&txn_pattern_blocked);
 
         if (hr_blocker != nullptr && hr_blocked != nullptr) {
             return GetHomeRemoteToHomeRemote(*hr_blocker, *hr_blocked, db_size);
         }
         if (g_blocker != nullptr && g_blocked != nullptr) {
             return GetGlobalToGlobal(*g_blocker, *g_blocked, db_size);
+        }
+        if (pt_blocker != nullptr && pt_blocked != nullptr) {
+            return GetPerTableToPerTable(*pt_blocker, *pt_blocked, db_size);
         }
 
         throw std::invalid_argument("Unsupported or mixed data access pattern types");
@@ -118,5 +123,50 @@ namespace performance {
         double total_ways = GetBinomial(total_region_count, blocked_home_count) * GetBinomial(total_region_count - blocked_home_count, blocked_remote_count);
 
         return blocked_home_ways * blocked_remote_ways / total_ways;
+    }
+
+    ConflictProbability ConflictProbEvaluator::GetPerTableToPerTable(const TxnPerTableDataAccessPattern &txn_blocker,
+                                                                     const TxnPerTableDataAccessPattern &txn_blocked,
+                                                                     DBSize db_size) {
+        double no_conflict_rw = 1.0;
+        double no_conflict_wr = 1.0;
+        double no_conflict_ww = 1.0;
+
+        std::set<std::string> all_tables;
+        for (const auto& pair : txn_blocker.patterns) {
+            all_tables.insert(pair.first);
+        }
+        for (const auto& pair : txn_blocked.patterns) {
+            all_tables.insert(pair.first);
+        }
+
+        for (const auto& table : all_tables) {
+            std::shared_ptr<const AbstractTxnDataAccessPattern> blocker_pat;
+            auto it_b = txn_blocker.patterns.find(table);
+            if (it_b != txn_blocker.patterns.end()) {
+                blocker_pat = it_b->second;
+            }
+
+            std::shared_ptr<const AbstractTxnDataAccessPattern> blocked_pat;
+            auto it_a = txn_blocked.patterns.find(table);
+            if (it_a != txn_blocked.patterns.end()) {
+                blocked_pat = it_a->second;
+            }
+
+            if (!blocker_pat || !blocked_pat) {
+                continue;
+            }
+
+            ConflictProbability cp = Evaluate(*blocker_pat, *blocked_pat, db_size);
+            no_conflict_rw *= (1.0 - cp.prob_rw);
+            no_conflict_wr *= (1.0 - cp.prob_wr);
+            no_conflict_ww *= (1.0 - cp.prob_ww);
+        }
+
+        return ConflictProbability(
+            1.0 - no_conflict_rw,
+            1.0 - no_conflict_wr,
+            1.0 - no_conflict_ww
+        );
     }
 }

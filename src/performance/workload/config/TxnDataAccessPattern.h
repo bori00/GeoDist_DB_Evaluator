@@ -7,6 +7,9 @@
 #include <json/json.h>
 #include <memory>
 #include <stdexcept>
+#include <map>
+#include <string>
+#include <set>
 
 namespace performance {
 
@@ -221,6 +224,87 @@ inline std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> TxnHomeRemoteRegion
     return std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
         home_count, remote_count, std::move(home_pat), std::move(remote_pat)
     );
+}
+
+class TxnPerTableDataAccessPattern : public AbstractTxnDataAccessPattern {
+private:
+    static TxnAccessType DetermineAccessType(const std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>>& patterns) {
+        bool has_ro = false;
+        bool has_wo = false;
+        bool has_rw = false;
+        for (const auto& pair : patterns) {
+            if (!pair.second) continue;
+            if (pair.second->kAccessType == TxnAccessType::RW) has_rw = true;
+            else if (pair.second->kAccessType == TxnAccessType::RO) has_ro = true;
+            else if (pair.second->kAccessType == TxnAccessType::WO) has_wo = true;
+        }
+        if (has_rw || (has_ro && has_wo)) {
+            return TxnAccessType::RW;
+        }
+        if (has_wo) {
+            return TxnAccessType::WO;
+        }
+        return TxnAccessType::RO;
+    }
+
+public:
+    explicit TxnPerTableDataAccessPattern(std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> patterns)
+        : AbstractTxnDataAccessPattern(DetermineAccessType(patterns)),
+          patterns(std::move(patterns)) {}
+
+    const std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> patterns;
+
+    int GetTotalReadKeyCount() const override {
+        int total = 0;
+        for (const auto& pair : patterns) {
+            if (pair.second) {
+                total += pair.second->GetTotalReadKeyCount();
+            }
+        }
+        return total;
+    }
+
+    int GetTotalWriteKeyCount() const override {
+        int total = 0;
+        for (const auto& pair : patterns) {
+            if (pair.second) {
+                total += pair.second->GetTotalWriteKeyCount();
+            }
+        }
+        return total;
+    }
+
+    static std::shared_ptr<TxnPerTableDataAccessPattern> FromJson(const Json::Value& val);
+};
+
+inline std::shared_ptr<TxnPerTableDataAccessPattern> TxnPerTableDataAccessPattern::FromJson(const Json::Value& val) {
+    if (!val.isObject()) {
+        throw std::invalid_argument("TxnPerTableDataAccessPattern must be a JSON object");
+    }
+    if (!val.isMember("tables") || !val["tables"].isObject()) {
+        throw std::invalid_argument("TxnPerTableDataAccessPattern missing 'tables' object");
+    }
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> patterns;
+    const auto& tables_val = val["tables"];
+    for (const auto& name : tables_val.getMemberNames()) {
+        const auto& table_pat_val = tables_val[name];
+        if (!table_pat_val.isObject()) {
+            throw std::invalid_argument("Table pattern must be an object");
+        }
+        std::shared_ptr<AbstractTxnDataAccessPattern> access_pat;
+        if (table_pat_val.isMember("HomeRemoteRegionPattern")) {
+            access_pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(table_pat_val["HomeRemoteRegionPattern"]);
+        } else if (table_pat_val.isMember("GlobalPattern")) {
+            access_pat = TxnGlobalDataAccessPattern::FromJson(table_pat_val["GlobalPattern"]);
+        } else if (table_pat_val.isMember("PerTablePattern")) {
+            access_pat = TxnPerTableDataAccessPattern::FromJson(table_pat_val["PerTablePattern"]);
+        } else {
+            throw std::invalid_argument("Table pattern JSON must contain a class type indicator (e.g., 'HomeRemoteRegionPattern', 'GlobalPattern')");
+        }
+        patterns[name] = std::move(access_pat);
+    }
+    return std::make_shared<TxnPerTableDataAccessPattern>(std::move(patterns));
 }
 
 }
