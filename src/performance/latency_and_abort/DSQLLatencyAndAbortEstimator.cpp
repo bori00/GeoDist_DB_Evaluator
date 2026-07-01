@@ -5,6 +5,9 @@
 #include "DSQLLatencyAndAbortEstimator.h"
 #include <stdexcept>
 #include "../workload/config/TxnDataAccessPattern.h"
+#include "../workload/contention/ConflictProbEvaluator.h"
+#include "../workload/contention/ConcurrentTransactionCountEstimator.h"
+#include <cmath>
 
 namespace performance {
 
@@ -13,7 +16,37 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(const DBSize& db_size
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
     for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
-        abort_rates_.push_back(std::make_shared<AbortRate>(0.0));
+        const auto& txn_A_data = workload.kTxnTypes[i];
+        const auto& txn_A = txn_A_data.kTxnType;
+
+        DSQLLatencyCategory category_A(txn_A);
+        auto it = categories_cache.find(category_A);
+        if (it == categories_cache.end()) {
+            throw std::runtime_error("DSQL category not found in cache");
+        }
+        double overlap_time_ms = it->overlap_time_ms;
+
+        double prob_no_abort_overall = 1.0;
+
+        for (size_t j = 0; j < workload.kTxnTypes.size(); ++j) {
+            const auto& txn_B_data = workload.kTxnTypes[j];
+            const auto& txn_B = txn_B_data.kTxnType;
+
+            double txn_B_tps = workload.kTxnPerSecond * txn_B_data.kProportion;
+            double nr_concurrent_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, overlap_time_ms);
+
+            ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+                *txn_B.kTxnDataAccessPattern,
+                *txn_A.kTxnDataAccessPattern,
+                db_size
+            );
+
+            double p_ww_conflict = cp.prob_ww;
+            prob_no_abort_overall *= std::pow(1.0 - p_ww_conflict, nr_concurrent_B);
+        }
+
+        double abort_rate = 1.0 - prob_no_abort_overall;
+        abort_rates_.push_back(std::make_shared<AbortRate>(abort_rate));
     }
 }
 
