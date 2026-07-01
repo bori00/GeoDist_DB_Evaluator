@@ -248,4 +248,107 @@ TEST(WorkloadJsonReaderTest, ParseGlobalPattern) {
     EXPECT_EQ(parsed_pat->kWriteKeyCount, 24);
 }
 
+TEST(WorkloadJsonReaderTest, ParsePerTableWorkload) {
+    const std::string filename = "test_per_table_workload.json";
+    std::ofstream file(filename);
+    file << R"({
+  "name": "test_per_table_workload",
+  "db_size": {
+    "region_count": 3,
+    "tables": {
+      "users": {
+        "keys_per_region_count": 100
+      },
+      "orders": {
+        "keys_per_region_count": 50
+      }
+    }
+  },
+  "txn_per_second": 100,
+  "txn_types": [
+    {
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "PerTablePattern": {
+        "tables": {
+          "users": {
+            "GlobalPattern": {
+              "read_key_count": 5,
+              "write_key_count": 2
+            }
+          },
+          "orders": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 1,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 2,
+                  "write_key_count": 1
+                }
+              },
+              "remote_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+})";
+    file.close();
+
+    auto workload = WorkloadJsonReader::ReadWorkload(filename);
+    std::remove(filename.c_str());
+
+    ASSERT_NE(workload, nullptr);
+    EXPECT_EQ(workload->name, "test_per_table_workload");
+    EXPECT_EQ(workload->db_size->kRegionCount, 3);
+
+    auto mt_db = dynamic_cast<const MultiTableDBSize*>(workload->db_size.get());
+    ASSERT_NE(mt_db, nullptr);
+    ASSERT_EQ(mt_db->table_sizes.size(), 2);
+    
+    auto it_users = mt_db->table_sizes.find("users");
+    ASSERT_NE(it_users, mt_db->table_sizes.end());
+    auto users_db = dynamic_cast<const GlobalDBSize*>(it_users->second.get());
+    ASSERT_NE(users_db, nullptr);
+    EXPECT_EQ(users_db->kRegionCount, 3);
+    EXPECT_EQ(users_db->kKeysPerRegionCount, 100);
+
+    auto it_orders = mt_db->table_sizes.find("orders");
+    ASSERT_NE(it_orders, mt_db->table_sizes.end());
+    auto orders_db = dynamic_cast<const GlobalDBSize*>(it_orders->second.get());
+    ASSERT_NE(orders_db, nullptr);
+    EXPECT_EQ(orders_db->kRegionCount, 3);
+    EXPECT_EQ(orders_db->kKeysPerRegionCount, 50);
+
+    EXPECT_EQ(workload->workload->kTxnPerSecond, 100);
+    ASSERT_EQ(workload->workload->kTxnTypes.size(), 1);
+
+    auto* pat = dynamic_cast<const TxnPerTableDataAccessPattern*>(workload->workload->kTxnTypes[0].kTxnType.kTxnDataAccessPattern.get());
+    ASSERT_NE(pat, nullptr);
+    ASSERT_EQ(pat->patterns.size(), 2);
+
+    auto it_pat_users = pat->patterns.find("users");
+    ASSERT_NE(it_pat_users, pat->patterns.end());
+    auto users_pat = dynamic_cast<const TxnGlobalDataAccessPattern*>(it_pat_users->second.get());
+    ASSERT_NE(users_pat, nullptr);
+    EXPECT_EQ(users_pat->kReadKeyCount, 5);
+    EXPECT_EQ(users_pat->kWriteKeyCount, 2);
+
+    auto it_pat_orders = pat->patterns.find("orders");
+    ASSERT_NE(it_pat_orders, pat->patterns.end());
+    auto orders_pat = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(it_pat_orders->second.get());
+    ASSERT_NE(orders_pat, nullptr);
+    EXPECT_EQ(orders_pat->kHomeRegionCount, 1);
+    EXPECT_EQ(orders_pat->kRemoteRegionCount, 1);
+}
+
 } // namespace performance
