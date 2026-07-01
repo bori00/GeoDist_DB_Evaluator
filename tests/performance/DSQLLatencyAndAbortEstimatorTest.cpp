@@ -196,10 +196,54 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     EXPECT_DOUBLE_EQ(const_lat_abort_a->kLatencyMs, 112.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_c->kLatencyMs, 412.0);
 
-    // Verify retrieved abort rates (should all be 0.0 as default for DSQL static evaluation)
-    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
-    EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.0);
-    EXPECT_DOUBLE_EQ(abort_rates[2]->GetRate(0), 0.0);
+    // Verify retrieved abort rates
+    //
+    // Abort Rate Calculation Explanation:
+    // For a transaction type i, its overall abort rate is computed as:
+    //   abort_rate_i = 1.0 - product_over_j [ (1.0 - p_conflict_ij) ^ N_j ]
+    // where:
+    //   - p_conflict_ij is the write-write conflict probability (cp.prob_ww) between blocker j and blocked i.
+    //   - N_j is the expected number of commits of type j during i's overlap time (T_overlap_i).
+    //     N_j = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(throughput_j, T_overlap_i)
+    //
+    // Setup details:
+    // - total throughput = 100 txn/sec
+    // - Region count = 3, Keys per region = 100
+    // - Txn type proportions: A (SR Home) = 0.3, B (SR Home) = 0.3, C (MR Remote) = 0.4
+    // - Txn throughputs: A = 30, B = 30, C = 40
+    //
+    // Overlap times:
+    // - For A and B (SR Home): T_overlap = read_time (106ms) + compute_time (6ms) + decide_wrtt (0 * 200ms) = 112ms
+    // - For C (MR Remote): T_overlap = read_time (106ms) + compute_time (6ms) + decide_wrtt (0.5 * 200ms) = 212ms
+    //
+    // Hypergeometric conflict probability (cp.prob_ww) calculations:
+    // - between SR (A/B) and SR (A/B):
+    //   - regional overlap probability is 1/3 (since both are in one of 3 regions chosen uniformly at random)
+    //   - write key overlap in the same region: GetProbOfKeyOverlap(100, 1, 1) = 0.01
+    //   - overall cp.prob_ww = (1/3) * 0.01 = 1/300 = 0.00333333
+    // - between MR (C) and SR (A/B):
+    //   - regional overlap probability is 2/3 (C chooses 2 regions, A chooses 1; probability of overlap is 2/3)
+    //   - overall cp.prob_ww = (2/3) * 0.01 = 2/300 = 0.00666667
+    // - between MR (C) and MR (C):
+    //   - overlap region options: 2 regions overlap (prob 1/3) or 1 region overlap (prob 2/3)
+    //   - overall cp.prob_ww = (1/3)*(1 - (0.99)^2) + (2/3)*(0.01) = 0.0066 + 0.006667 = 0.013267
+    //
+    // Plunging these into the formulas:
+    // - For A and B (SR Home, overlap = 112ms):
+    //   - committed A commits = 30 * 0.112 = 3.36, conflict = 1/300
+    //   - committed B commits = 30 * 0.112 = 3.36, conflict = 1/300
+    //   - committed C commits = 40 * 0.112 = 4.48, conflict = 2/300
+    //   - survival prob = (1 - 1/300)^3.36 * (1 - 1/300)^3.36 * (1 - 2/300)^4.48 = 0.948945
+    //   - abort rate = 1 - 0.948945 = 0.05105466...
+    // - For C (MR Remote, overlap = 212ms):
+    //   - committed A commits = 30 * 0.212 = 6.36, conflict = 2/300
+    //   - committed B commits = 30 * 0.212 = 6.36, conflict = 2/300
+    //   - committed C commits = 40 * 0.212 = 8.48, conflict = 0.013267
+    //   - survival prob = (1 - 2/300)^6.36 * (1 - 2/300)^6.36 * (1 - 0.013267)^8.48 = 0.819857
+    //   - abort rate = 1 - 0.819857 = 0.18014243...
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.051054663717776561);
+    EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.051054663717776561);
+    EXPECT_DOUBLE_EQ(abort_rates[2]->GetRate(0), 0.18014243911259986);
 }
 
 // 6. Verify that read-only, write-only, and read-write flags are correctly parsed from data access patterns.
