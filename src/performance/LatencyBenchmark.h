@@ -21,6 +21,8 @@ struct BenchmarkResult {
     std::string model_name;
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
+    std::vector<std::shared_ptr<Latency>> overall_latencies;
+    std::vector<std::shared_ptr<AbortRate>> abort_rates;
 };
 
 struct ConflictBenchmarkResult {

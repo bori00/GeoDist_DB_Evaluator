@@ -36,10 +36,15 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
 
     // 4. Save results to CSV
     std::string csv_path = "test_benchmark_results.csv";
-    bool success = BenchmarkCsvWriter::WriteResults(csv_path, results);
+    bool success = BenchmarkCsvWriter::WriteLatencyResults(csv_path, results);
     EXPECT_TRUE(success);
 
-    // 5. Verify file was created and is not empty
+    // Test writing abort probability results
+    std::string abort_csv_path = "test_benchmark_abort_probs.csv";
+    bool abort_success = BenchmarkCsvWriter::WriteAbortProbabilityResults(abort_csv_path, results);
+    EXPECT_TRUE(abort_success);
+
+    // 5. Verify files were created and are not empty
     std::ifstream file(csv_path);
     ASSERT_TRUE(file.is_open());
     
@@ -58,8 +63,16 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     EXPECT_TRUE(has_data);
     file.close();
 
+    // Verify abort probability file has correct header
+    std::ifstream abort_file(abort_csv_path);
+    ASSERT_TRUE(abort_file.is_open());
+    std::getline(abort_file, line);
+    EXPECT_EQ(line, "workload,model,txn_index,txn_category,attempt,abort_probability");
+    abort_file.close();
+
     // Clean up
     std::remove(csv_path.c_str());
+    std::remove(abort_csv_path.c_str());
 }
 
 TEST(LatencyBenchmarkTest, ReadBenchmarkConfig) {

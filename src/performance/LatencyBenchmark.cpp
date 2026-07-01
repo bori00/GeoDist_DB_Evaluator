@@ -67,12 +67,16 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                 auto estimator = creator(*b_workload->db_size, *b_workload->workload);
                 auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
                 auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
+                auto overall_lats = estimator->GetOverallLatencyForTransactionTypes();
+                auto abort_rates = estimator->GetAbortRateForTransactionTypes();
                 
                 results.push_back({
                     b_workload,
                     model_name,
                     success_lats,
-                    abort_lats
+                    abort_lats,
+                    overall_lats,
+                    abort_rates
                 });
             } catch (...) {
                 // If a model is not supported for a particular workload configuration, skip

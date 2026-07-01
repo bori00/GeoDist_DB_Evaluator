@@ -38,7 +38,11 @@ static LatencyRow ExtractRow(const std::shared_ptr<Latency>& latency) {
     throw std::runtime_error("Unknown Latency subclass type");
 }
 
-bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::vector<BenchmarkResult>& results) {
+bool BenchmarkCsvWriter::WriteLatencyResults(const std::string& filepath,
+                                             const std::vector<BenchmarkResult>& results,
+                                             bool write_success,
+                                             bool write_abort,
+                                             bool write_overall) {
     std::ofstream file(filepath);
     if (!file.is_open()) {
         return false;
@@ -60,7 +64,7 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
             category_str = dist + "_" + loc + "_" + rep;
 
             // Success latency row
-            if (i < result.success_latencies.size() && result.success_latencies[i]) {
+            if (write_success && i < result.success_latencies.size() && result.success_latencies[i]) {
                 try {
                     LatencyRow row = ExtractRow(result.success_latencies[i]);
                     file << workload_ptr->name << ","
@@ -81,7 +85,7 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
             }
 
             // Abort latency row
-            if (i < result.abort_latencies.size() && result.abort_latencies[i]) {
+            if (write_abort && i < result.abort_latencies.size() && result.abort_latencies[i]) {
                 try {
                     LatencyRow row = ExtractRow(result.abort_latencies[i]);
                     file << workload_ptr->name << ","
@@ -98,6 +102,76 @@ bool BenchmarkCsvWriter::WriteResults(const std::string& filepath, const std::ve
                          << row.p100 << "\n";
                 } catch (...) {
                     // Skip if failed to parse
+                }
+            }
+
+            // Overall latency row
+            if (write_overall && i < result.overall_latencies.size() && result.overall_latencies[i]) {
+                try {
+                    LatencyRow row = ExtractRow(result.overall_latencies[i]);
+                    file << workload_ptr->name << ","
+                         << result.model_name << ","
+                         << i << ","
+                         << category_str << ","
+                         << "Overall,"
+                         << row.avg << ","
+                         << row.p25 << ","
+                         << row.p50 << ","
+                         << row.p75 << ","
+                         << row.p90 << ","
+                         << row.p99 << ","
+                         << row.p100 << "\n";
+                } catch (...) {
+                    // Skip if failed to parse
+                }
+            }
+        }
+    }
+
+    file.close();
+    return true;
+}
+
+bool BenchmarkCsvWriter::WriteAbortProbabilityResults(const std::string& filepath, const std::vector<BenchmarkResult>& results) {
+    std::ofstream file(filepath);
+    if (!file.is_open()) {
+        return false;
+    }
+
+    // Write header
+    file << "workload,model,txn_index,txn_category,attempt,abort_probability\n";
+
+    for (const auto& result : results) {
+        const auto& workload_ptr = result.workload;
+        if (!workload_ptr || !workload_ptr->workload) continue;
+        for (size_t i = 0; i < workload_ptr->workload->kTxnTypes.size(); ++i) {
+            const auto& txn_type_data = workload_ptr->workload->kTxnTypes[i];
+            std::string category_str;
+            const auto& geo = txn_type_data.kTxnType.kTxnGeoCategory;
+            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
+            std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
+            category_str = dist + "_" + loc + "_" + rep;
+
+            if (i < result.abort_rates.size() && result.abort_rates[i]) {
+                const auto& rate_obj = result.abort_rates[i];
+                if (rate_obj->IsConstant()) {
+                    file << workload_ptr->name << ","
+                         << result.model_name << ","
+                         << i << ","
+                         << category_str << ","
+                         << 0 << ","
+                         << rate_obj->GetConstantRate() << "\n";
+                } else {
+                    const auto& rates = rate_obj->GetAttemptRates();
+                    for (size_t attempt = 0; attempt < rates.size(); ++attempt) {
+                        file << workload_ptr->name << ","
+                             << result.model_name << ","
+                             << i << ","
+                             << category_str << ","
+                             << attempt << ","
+                             << rates[attempt] << "\n";
+                    }
                 }
             }
         }

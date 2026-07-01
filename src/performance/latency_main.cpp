@@ -41,7 +41,7 @@ int main(int argc, char* argv[]) {
         auto results = benchmark.Run();
 
         std::cout << "Saving latency results to CSV: " << output_path << "\n";
-        if (performance::BenchmarkCsvWriter::WriteResults(output_path, results)) {
+        if (performance::BenchmarkCsvWriter::WriteLatencyResults(output_path, results)) {
             std::cout << "Latency results written to " << output_path << "\n";
         } else {
             std::cerr << "Error: Failed to write latency results to " << output_path << "\n";
