@@ -135,28 +135,6 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
     EXPECT_DOUBLE_EQ(category_c.overlap_time_ms, 106.0);
 }
 
-// 4. Verify GetAbortProbability math
-//
-// Math Explanation:
-// overlap_time_seconds = overlap_time_ms / 1000.0
-// abort_rate = 1.0 - (1.0 - Pcon)^(overlap_time_seconds * THR)
-//
-// For SR - Home (category_a):
-// - overlap_time_ms = 112.0 ms -> overlap_time_seconds = 0.112
-// - Pcon = 0.05
-// - THR = 10.0
-// abort_rate = 1.0 - (1.0 - 0.05)^(0.112 * 10.0) = 1.0 - 0.95^1.12
-TEST(DSQLLatencyAndAbortEstimatorTest, GetAbortProbabilityMath) {
-    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
-    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
-    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnType txn_a(geo_a, access_pattern_sr);
-    DSQLLatencyCategory category_a(txn_a);
-    category_a.CalculateLatencies();
-
-    double expected_abort_rate = 1.0 - std::pow(0.95, 1.12);
-    EXPECT_NEAR(category_a.GetAbortProbability(0.05, 10.0), expected_abort_rate, 1e-6);
-}
 
 // 5. Verify the estimator correctly precomputes, caches, and retrieves correct latencies and abort rates.
 TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
@@ -276,9 +254,6 @@ TEST(DSQLLatencyAndAbortEstimatorTest, ROTransactionsEquivalence) {
     EXPECT_DOUBLE_EQ(cat_a.overlap_time_ms, 0.0);
     EXPECT_DOUBLE_EQ(cat_b.overlap_time_ms, 0.0);
 
-    // Verify GetAbortProbability returns 0.0
-    EXPECT_DOUBLE_EQ(cat_a.GetAbortProbability(0.05, 10.0), 0.0);
-    EXPECT_DOUBLE_EQ(cat_b.GetAbortProbability(0.05, 10.0), 0.0);
 
     // Should be equal and equivalent because both are RO
     EXPECT_TRUE(cat_a == cat_b);

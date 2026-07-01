@@ -92,6 +92,7 @@ void DSQLLatencyCategory::CalculateLatencies() const {
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
+
 std::vector<std::shared_ptr<AbortRate>> DSQLLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
     return abort_rates_;
 }

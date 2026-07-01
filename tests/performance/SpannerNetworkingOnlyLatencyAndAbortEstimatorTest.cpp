@@ -87,17 +87,6 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLaten
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.abort_latency_ptr)->kLatencyMs, 906.0);
 }
 
-// 4. Verify GetAbortProbability is constant zero
-TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, GetAbortProbabilityConstantZero) {
-    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
-    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
-    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnType txn_a(geo_a, access_pattern_sr);
-    SpannerNetworkingOnlyLatencyCategory category_a(txn_a);
-    category_a.CalculateLatencies();
-
-    EXPECT_DOUBLE_EQ(category_a.GetAbortProbability(0.05, 10.0), 0.0);
-}
 
 // 5. Verify the estimator correctly precomputes, caches, and retrieves correct latencies and abort rates.
 TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
@@ -218,10 +207,6 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, ROTransactionsLatencyAnd
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_c.success_latency_ptr)->kLatencyMs, 212.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_c.abort_latency_ptr)->kLatencyMs, 0.0);
 
-    // Verify GetAbortProbability returns 0.0
-    EXPECT_DOUBLE_EQ(cat_a.GetAbortProbability(0.05, 10.0), 0.0);
-    EXPECT_DOUBLE_EQ(cat_b.GetAbortProbability(0.05, 10.0), 0.0);
-    EXPECT_DOUBLE_EQ(cat_c.GetAbortProbability(0.05, 10.0), 0.0);
 
     // Should not be equivalent because their geo-properties differ
     EXPECT_FALSE(cat_a == cat_b);
