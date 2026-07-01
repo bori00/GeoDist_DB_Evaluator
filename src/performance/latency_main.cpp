@@ -10,7 +10,7 @@
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cout << "Usage: " << argv[0] << " <config_json_path> [output_latency_csv_path] [output_conflict_csv_path]\n";
+        std::cout << "Usage: " << argv[0] << " <config_json_path> [output_latency_csv_path] [output_conflict_csv_path] [output_abort_probability_csv_path]\n";
         std::cout << "\nExample config JSON structure:\n";
         std::cout << R"({
   "workload_filepaths": [
@@ -28,6 +28,7 @@ int main(int argc, char* argv[]) {
     std::string config_path = argv[1];
     std::string output_path = (argc >= 3) ? argv[2] : "benchmark_results.csv";
     std::string conflict_path = (argc >= 4) ? argv[3] : "conflict_results.csv";
+    std::string abort_path = (argc >= 5) ? argv[4] : "abort_probability_results.csv";
 
     try {
         std::cout << "Loading benchmark configuration from: " << config_path << "\n";
@@ -57,6 +58,15 @@ int main(int argc, char* argv[]) {
             std::cout << "Conflict results written to " << conflict_path << "\n";
         } else {
             std::cerr << "Error: Failed to write conflict results to " << conflict_path << "\n";
+            return 1;
+        }
+
+        // 3. Save abort probability results
+        std::cout << "Saving abort probability results to CSV: " << abort_path << "\n";
+        if (performance::BenchmarkCsvWriter::WriteAbortProbabilityResults(abort_path, results)) {
+            std::cout << "Abort probability results written to " << abort_path << "\n";
+        } else {
+            std::cerr << "Error: Failed to write abort probability results to " << abort_path << "\n";
             return 1;
         }
 
