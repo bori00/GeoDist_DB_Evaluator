@@ -73,8 +73,8 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
-SpannerNetworkingOnlyLatencyAndAbortEstimator::SpannerNetworkingOnlyLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
-    : CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory>(db_size, workload) {
+SpannerNetworkingOnlyLatencyAndAbortEstimator::SpannerNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
+    : CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory>(std::move(db_size), workload) {
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
     for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {

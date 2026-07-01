@@ -5,6 +5,7 @@
 #include "RegionalConflictProbEvaluator.h"
 #include "TxnDataAccessPattern.h"
 #include "DBSize.h"
+#include "Workload.h"
 
 namespace performance {
 
@@ -109,7 +110,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroKeys) {
     auto empty_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, empty_pattern, empty_pattern);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, empty_pattern, empty_pattern);
-    DBSize db_size{5, 10};
+    GlobalDBSize db_size{5, 10};
 
     ConflictProbability prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
     EXPECT_DOUBLE_EQ(prob.prob_rw, 0.0);
@@ -122,7 +123,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ZeroRegions) {
     auto pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 2);
     TxnHomeRemoteRegionDataAccessPattern pattern_a(0, 0, pattern, pattern);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(0, 0, pattern, pattern);
-    DBSize db_size{5, 10};
+    GlobalDBSize db_size{5, 10};
 
     ConflictProbability prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
     EXPECT_DOUBLE_EQ(prob.prob_rw, 0.0);
@@ -160,7 +161,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_SingleRegion_Equivalence) {
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_reg, pattern_a_reg);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 0, pattern_b_reg, pattern_b_reg);
     
-    DBSize db_size{1, 3}; // 1 region, 3 keys
+    GlobalDBSize db_size{1, 3}; // 1 region, 3 keys
 
     ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
 
@@ -184,7 +185,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_reg, pattern_a_reg);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 0, pattern_b_reg, pattern_b_reg);
     
-    DBSize db_size{2, 10}; // 2 regions, 10 keys
+    GlobalDBSize db_size{2, 10}; // 2 regions, 10 keys
 
     ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
     ConflictProbability regional_prob = RegionalConflictProbEvaluator::Evaluate(*pattern_a_reg, *pattern_b_reg, 10);
@@ -222,7 +223,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_DisjointProbability
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 0, pattern_a_home, pattern_a_remote);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
 
-    DBSize db_size{2, 2}; // 2 regions, 2 keys per region
+    GlobalDBSize db_size{2, 2}; // 2 regions, 2 keys per region
 
     ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
 
@@ -269,7 +270,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_TwoRegions_HomeRemoteDisjointO
     TxnHomeRemoteRegionDataAccessPattern pattern_a(1, 1, pattern_a_home, pattern_a_remote);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
 
-    DBSize db_size{2, 10}; // 2 regions, 10 keys per region
+    GlobalDBSize db_size{2, 10}; // 2 regions, 10 keys per region
 
     ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
 
@@ -301,7 +302,7 @@ TEST_F(ConflictProbEvaluatorTest, OverallConflict_ThreeRegions_HomeRemoteDisjoin
     TxnHomeRemoteRegionDataAccessPattern pattern_a(2, 1, pattern_a_home, pattern_a_remote);
     TxnHomeRemoteRegionDataAccessPattern pattern_b(1, 1, pattern_b_home, pattern_b_remote);
 
-    DBSize db_size{3, 10}; // 3 regions, 10 keys per region
+    GlobalDBSize db_size{3, 10}; // 3 regions, 10 keys per region
 
     ConflictProbability overall_prob = ConflictProbEvaluator::Evaluate(pattern_a, pattern_b, db_size);
 
@@ -317,7 +318,7 @@ TEST_F(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
     TxnHomeRemoteRegionDataAccessPattern valid_pattern(1, 1, home_pattern, remote_pattern);
     DummyDataAccessPattern invalid_pattern;
     
-    DBSize db_size{100, 10};
+    GlobalDBSize db_size{100, 10};
 
     // First argument invalid
     EXPECT_THROW({
@@ -336,7 +337,7 @@ TEST_F(ConflictProbEvaluatorTest, ThrowsOnUnsupportedPatterns) {
 }
 
 TEST_F(ConflictProbEvaluatorTest, EvaluateGlobalPattern) {
-    DBSize db_size{3, 100}; // 300 total keys
+    GlobalDBSize db_size{3, 100}; // 300 total keys
     
     // Blocker: GlobalPattern accessing 10 reads, 20 writes
     TxnGlobalDataAccessPattern blocker(10, 20);
@@ -360,7 +361,7 @@ TEST_F(ConflictProbEvaluatorTest, ThrowsOnMixedPatterns) {
     TxnHomeRemoteRegionDataAccessPattern regional_pat(1, 1, home_pattern, remote_pattern);
     TxnGlobalDataAccessPattern global_pat(10, 20);
 
-    DBSize db_size{3, 100};
+    GlobalDBSize db_size{3, 100};
 
     // Blocker regional, blocked global -> should throw
     EXPECT_THROW({
@@ -392,12 +393,53 @@ TEST_F(ConflictProbEvaluatorTest, PerTableConflictTest) {
     };
     TxnPerTableDataAccessPattern blocked(map_b);
 
-    DBSize db_size{3, 100};
+    std::map<std::string, std::shared_ptr<const DBSize>> table_sizes;
+    auto db_size_t1 = std::make_shared<const GlobalDBSize>(3, 100);
+    auto db_size_t2 = std::make_shared<const GlobalDBSize>(3, 100);
+    table_sizes["table1"] = db_size_t1;
+    table_sizes["table2"] = db_size_t2;
+    MultiTableDBSize db_size(3, table_sizes);
 
     ConflictProbability cp = ConflictProbEvaluator::Evaluate(blocker, blocked, db_size);
 
-    ConflictProbability cp1 = ConflictProbEvaluator::Evaluate(*global_a_1, *global_b_1, db_size);
-    ConflictProbability cp2 = ConflictProbEvaluator::Evaluate(*global_a_2, *global_b_2, db_size);
+    ConflictProbability cp1 = ConflictProbEvaluator::Evaluate(*global_a_1, *global_b_1, *db_size_t1);
+    ConflictProbability cp2 = ConflictProbEvaluator::Evaluate(*global_a_2, *global_b_2, *db_size_t2);
+
+    EXPECT_DOUBLE_EQ(cp.prob_rw, 1.0 - (1.0 - cp1.prob_rw) * (1.0 - cp2.prob_rw));
+    EXPECT_DOUBLE_EQ(cp.prob_wr, 1.0 - (1.0 - cp1.prob_wr) * (1.0 - cp2.prob_wr));
+    EXPECT_DOUBLE_EQ(cp.prob_ww, 1.0 - (1.0 - cp1.prob_ww) * (1.0 - cp2.prob_ww));
+}
+
+TEST_F(ConflictProbEvaluatorTest, PerTableConflictDifferentSizesTest) {
+    auto global_a_1 = std::make_shared<TxnGlobalDataAccessPattern>(2, 3);
+    auto global_b_1 = std::make_shared<TxnGlobalDataAccessPattern>(1, 2);
+
+    auto global_a_2 = std::make_shared<TxnGlobalDataAccessPattern>(0, 1);
+    auto global_b_2 = std::make_shared<TxnGlobalDataAccessPattern>(4, 0);
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_a = {
+        {"table1", global_a_1},
+        {"table2", global_a_2}
+    };
+    TxnPerTableDataAccessPattern blocker(map_a);
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_b = {
+        {"table1", global_b_1},
+        {"table2", global_b_2}
+    };
+    TxnPerTableDataAccessPattern blocked(map_b);
+
+    std::map<std::string, std::shared_ptr<const DBSize>> table_sizes;
+    auto db_size_t1 = std::make_shared<const GlobalDBSize>(3, 100);
+    auto db_size_t2 = std::make_shared<const GlobalDBSize>(3, 50);
+    table_sizes["table1"] = db_size_t1;
+    table_sizes["table2"] = db_size_t2;
+    MultiTableDBSize db_size(3, table_sizes);
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(blocker, blocked, db_size);
+
+    ConflictProbability cp1 = ConflictProbEvaluator::Evaluate(*global_a_1, *global_b_1, *db_size_t1);
+    ConflictProbability cp2 = ConflictProbEvaluator::Evaluate(*global_a_2, *global_b_2, *db_size_t2);
 
     EXPECT_DOUBLE_EQ(cp.prob_rw, 1.0 - (1.0 - cp1.prob_rw) * (1.0 - cp2.prob_rw));
     EXPECT_DOUBLE_EQ(cp.prob_wr, 1.0 - (1.0 - cp1.prob_wr) * (1.0 - cp2.prob_wr));
@@ -432,6 +474,66 @@ TEST_F(ConflictProbEvaluatorTest, PerTableJsonParsingTest) {
     ASSERT_NE(orders_global, nullptr);
     EXPECT_EQ(orders_global->kReadKeyCount, 10);
     EXPECT_EQ(orders_global->kWriteKeyCount, 0);
+}
+
+TEST_F(ConflictProbEvaluatorTest, PerTableWorkloadWithGlobalDBSizeThrowsTest) {
+    Json::Value val;
+    val["name"] = "test_invalid_per_table_workload";
+
+    val["db_size"]["region_count"] = 3;
+    val["db_size"]["keys_per_region_count"] = 100;
+
+    val["txn_per_second"] = 100;
+
+    Json::Value txn;
+    txn["proportion"] = 1.0;
+    txn["distribution"] = "SR";
+    txn["locality"] = "Home";
+    txn["replication"] = "SRR";
+    txn["PerTablePattern"]["tables"]["users"]["GlobalPattern"]["read_key_count"] = 5;
+    txn["PerTablePattern"]["tables"]["users"]["GlobalPattern"]["write_key_count"] = 2;
+
+    val["txn_types"].append(txn);
+
+    EXPECT_THROW({
+        BenchmarkWorkload::FromJson(val);
+    }, std::invalid_argument);
+}
+
+TEST_F(ConflictProbEvaluatorTest, PerTableWorkloadWithMultiTableDBSizePassesTest) {
+    Json::Value val;
+    val["name"] = "test_valid_per_table_workload";
+
+    val["db_size"]["region_count"] = 3;
+    val["db_size"]["tables"]["users"]["keys_per_region_count"] = 100;
+
+    val["txn_per_second"] = 100;
+
+    Json::Value txn;
+    txn["proportion"] = 1.0;
+    txn["distribution"] = "SR";
+    txn["locality"] = "Home";
+    txn["replication"] = "SRR";
+    txn["PerTablePattern"]["tables"]["users"]["GlobalPattern"]["read_key_count"] = 5;
+    txn["PerTablePattern"]["tables"]["users"]["GlobalPattern"]["write_key_count"] = 2;
+
+    val["txn_types"].append(txn);
+
+    EXPECT_NO_THROW({
+        auto bw = BenchmarkWorkload::FromJson(val);
+        EXPECT_EQ(bw.db_size->kRegionCount, 3);
+        EXPECT_NE(dynamic_cast<const MultiTableDBSize*>(bw.db_size.get()), nullptr);
+    });
+}
+
+TEST_F(ConflictProbEvaluatorTest, MultiTableDBSizeRegionCountValidationTest) {
+    std::map<std::string, std::shared_ptr<const DBSize>> table_sizes;
+    table_sizes["users"] = std::make_shared<const GlobalDBSize>(3, 100);
+    table_sizes["orders"] = std::make_shared<const GlobalDBSize>(4, 100);
+
+    EXPECT_THROW({
+        MultiTableDBSize db_size(3, table_sizes);
+    }, std::invalid_argument);
 }
 
 }

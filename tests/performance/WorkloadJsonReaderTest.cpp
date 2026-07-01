@@ -76,7 +76,9 @@ TEST(WorkloadJsonReaderTest, ReadValidWorkload) {
     ASSERT_NE(workload, nullptr);
     EXPECT_EQ(workload->name, "test_valid_workload");
     EXPECT_EQ(workload->db_size->kRegionCount, 3);
-    EXPECT_EQ(workload->db_size->kKeysPerRegionCount, 100);
+    auto global_db = dynamic_cast<const GlobalDBSize*>(workload->db_size.get());
+    ASSERT_NE(global_db, nullptr);
+    EXPECT_EQ(global_db->kKeysPerRegionCount, 100);
 
     EXPECT_EQ(workload->workload->kTxnPerSecond, 100);
     ASSERT_EQ(workload->workload->kTxnTypes.size(), 2);

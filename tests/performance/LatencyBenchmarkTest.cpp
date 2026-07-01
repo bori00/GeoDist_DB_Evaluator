@@ -18,7 +18,7 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
         {txn_type, 1.0}
     };
     auto workload = std::make_shared<Workload>(10, txn_types);
-    auto db_size = std::make_shared<DBSize>(3, 100);
+    auto db_size = std::make_shared<GlobalDBSize>(3, 100);
 
     // 2. Setup benchmark
     LatencyBenchmark benchmark;
@@ -114,7 +114,9 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfig) {
         ASSERT_NE(workloads[0], nullptr);
         EXPECT_EQ(workloads[0]->name, "test_valid_workload");
         EXPECT_EQ(workloads[0]->db_size->kRegionCount, 3);
-        EXPECT_EQ(workloads[0]->db_size->kKeysPerRegionCount, 100);
+        auto global_db = dynamic_cast<const GlobalDBSize*>(workloads[0]->db_size.get());
+        ASSERT_NE(global_db, nullptr);
+        EXPECT_EQ(global_db->kKeysPerRegionCount, 100);
 
         const auto& models = config.GetModels();
         ASSERT_EQ(models.size(), 2);
@@ -210,7 +212,7 @@ TEST(LatencyBenchmarkTest, RunConflictEvaluationAndWriteCsv) {
         {txn_b, 0.5}
     };
     auto workload = std::make_shared<Workload>(10, txn_types);
-    auto db_size = std::make_shared<DBSize>(3, 100);
+    auto db_size = std::make_shared<GlobalDBSize>(3, 100);
 
     LatencyBenchmark benchmark;
     benchmark.AddWorkload("test_conflict_workload", workload, db_size);

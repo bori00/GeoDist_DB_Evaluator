@@ -194,8 +194,8 @@ private:
 
 class LatencyAndAbortEstimator {
 public:
-    LatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload) :
-        kDBSize(db_size), kWorkload(workload) {}
+    LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload) :
+        kDBSize(std::move(db_size)), kWorkload(workload) {}
 
     virtual ~LatencyAndAbortEstimator() = default;
 
@@ -208,15 +208,15 @@ public:
     std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes();
 
 protected:
-    const DBSize kDBSize;
+    const std::shared_ptr<const DBSize> kDBSize;
     const Workload kWorkload;
 };
 
 template <typename CategoryT>
 class CachingCategoricalLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
-    CachingCategoricalLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
-        : LatencyAndAbortEstimator(db_size, workload) {
+    CachingCategoricalLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
+        : LatencyAndAbortEstimator(std::move(db_size), workload) {
     }
 
     void PopulateCache() {

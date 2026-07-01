@@ -90,7 +90,7 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLaten
 
 // 5. Verify the estimator correctly precomputes, caches, and retrieves correct latencies and abort rates.
 TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
 
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);

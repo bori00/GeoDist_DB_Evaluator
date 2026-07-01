@@ -40,7 +40,7 @@ class SpannerWithStallTimeLatencyAndAbortEstimator : public LatencyAndAbortEstim
 public:
     static constexpr double kAbortRateThreshold = 0.01;
 
-    SpannerWithStallTimeLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
+    SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override {
         return success_latencies;

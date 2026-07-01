@@ -34,7 +34,7 @@ struct ConflictBenchmarkResult {
 
 class LatencyBenchmark {
 public:
-    using EstimatorCreator = std::function<std::shared_ptr<LatencyAndAbortEstimator>(const DBSize&, const Workload&)>;
+    using EstimatorCreator = std::function<std::shared_ptr<LatencyAndAbortEstimator>(std::shared_ptr<const DBSize>, const Workload&)>;
 
     LatencyBenchmark() = default;
     explicit LatencyBenchmark(const BenchmarkConfig& config);

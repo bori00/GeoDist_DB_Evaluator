@@ -16,16 +16,16 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
     }
     for (const auto& model_name : config.GetModels()) {
         if (model_name == "DSQL") {
-            AddModel("DSQL", [](const DBSize& db_size, const Workload& workload) {
-                return std::make_shared<DSQLLatencyAndAbortEstimator>(db_size, workload);
+            AddModel("DSQL", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<DSQLLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         } else if (model_name == "SpannerNetworkingOnly") {
-            AddModel("SpannerNetworkingOnly", [](const DBSize& db_size, const Workload& workload) {
-                return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(db_size, workload);
+            AddModel("SpannerNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         } else if (model_name == "SpannerWithStallTime") {
-            AddModel("SpannerWithStallTime", [](const DBSize& db_size, const Workload& workload) {
-                return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, workload);
+            AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -44,14 +44,14 @@ void LatencyBenchmark::AddModel(const std::string& name, EstimatorCreator creato
 }
 
 void LatencyBenchmark::AddDefaultModels() {
-    AddModel("DSQL", [](const DBSize& db_size, const Workload& workload) {
-        return std::make_shared<DSQLLatencyAndAbortEstimator>(db_size, workload);
+    AddModel("DSQL", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<DSQLLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
-    AddModel("SpannerNetworkingOnly", [](const DBSize& db_size, const Workload& workload) {
-        return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(db_size, workload);
+    AddModel("SpannerNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
-    AddModel("SpannerWithStallTime", [](const DBSize& db_size, const Workload& workload) {
-        return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, workload);
+    AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
 }
 
@@ -64,7 +64,7 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
             const auto& creator = model_pair.second;
             
             try {
-                auto estimator = creator(*b_workload->db_size, *b_workload->workload);
+                auto estimator = creator(b_workload->db_size, *b_workload->workload);
                 auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
                 auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
                 auto overall_lats = estimator->GetOverallLatencyForTransactionTypes();

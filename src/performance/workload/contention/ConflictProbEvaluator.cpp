@@ -14,7 +14,7 @@
 namespace performance {
     ConflictProbability ConflictProbEvaluator::Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
         const AbstractTxnDataAccessPattern &txn_pattern_blocked,
-        DBSize db_size) {
+        const DBSize& db_size) {
         
         const auto *hr_blocker = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocker);
         const auto *hr_blocked = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocked);
@@ -38,8 +38,12 @@ namespace performance {
 
     ConflictProbability ConflictProbEvaluator::GetGlobalToGlobal(const TxnGlobalDataAccessPattern &txn_blocker,
                                                                  const TxnGlobalDataAccessPattern &txn_blocked,
-                                                                 DBSize db_size) {
-        int total_keys = db_size.kTotalKeysCount;
+                                                                 const DBSize& db_size) {
+        const auto* global_db = dynamic_cast<const GlobalDBSize*>(&db_size);
+        if (!global_db) {
+            throw std::invalid_argument("Expected GlobalDBSize when evaluating global access patterns");
+        }
+        int total_keys = global_db->kTotalKeysCount;
         double prob_rw = GetProbOfKeyOverlap(total_keys, txn_blocker.kReadKeyCount, txn_blocked.kWriteKeyCount);
         double prob_wr = GetProbOfKeyOverlap(total_keys, txn_blocker.kWriteKeyCount, txn_blocked.kReadKeyCount);
         double prob_ww = GetProbOfKeyOverlap(total_keys, txn_blocker.kWriteKeyCount, txn_blocked.kWriteKeyCount);
@@ -49,7 +53,11 @@ namespace performance {
 
     ConflictProbability ConflictProbEvaluator::GetHomeRemoteToHomeRemote(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
                                                                    const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
-                                                                   DBSize db_size) {
+                                                                   const DBSize& db_size) {
+        const auto* global_db = dynamic_cast<const GlobalDBSize*>(&db_size);
+        if (!global_db) {
+            throw std::invalid_argument("Expected GlobalDBSize when evaluating home-remote access patterns");
+        }
         int total_region_count = db_size.kRegionCount;
         int blocker_home_count = txn_blocker.kHomeRegionCount;
         int blocker_remote_count = txn_blocker.kRemoteRegionCount;
@@ -58,13 +66,13 @@ namespace performance {
 
         // Evaluate regional conflict probabilities
         ConflictProbability p_hh = RegionalConflictProbEvaluator::Evaluate(
-            *txn_blocker.kHomeRegionDataAccessPattern, *txn_blocked.kHomeRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kHomeRegionDataAccessPattern, *txn_blocked.kHomeRegionDataAccessPattern, global_db->kKeysPerRegionCount);
         ConflictProbability p_hr = RegionalConflictProbEvaluator::Evaluate(
-            *txn_blocker.kHomeRegionDataAccessPattern, *txn_blocked.kRemoteRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kHomeRegionDataAccessPattern, *txn_blocked.kRemoteRegionDataAccessPattern, global_db->kKeysPerRegionCount);
         ConflictProbability p_rh = RegionalConflictProbEvaluator::Evaluate(
-            *txn_blocker.kRemoteRegionDataAccessPattern, *txn_blocked.kHomeRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kRemoteRegionDataAccessPattern, *txn_blocked.kHomeRegionDataAccessPattern, global_db->kKeysPerRegionCount);
         ConflictProbability p_rr = RegionalConflictProbEvaluator::Evaluate(
-            *txn_blocker.kRemoteRegionDataAccessPattern, *txn_blocked.kRemoteRegionDataAccessPattern, db_size.kKeysPerRegionCount);
+            *txn_blocker.kRemoteRegionDataAccessPattern, *txn_blocked.kRemoteRegionDataAccessPattern, global_db->kKeysPerRegionCount);
 
         double total_no_conflict_rw = 0.0;
         double total_no_conflict_wr = 0.0;
@@ -127,7 +135,12 @@ namespace performance {
 
     ConflictProbability ConflictProbEvaluator::GetPerTableToPerTable(const TxnPerTableDataAccessPattern &txn_blocker,
                                                                      const TxnPerTableDataAccessPattern &txn_blocked,
-                                                                     DBSize db_size) {
+                                                                     const DBSize& db_size) {
+        const auto* mt_db_size = dynamic_cast<const MultiTableDBSize*>(&db_size);
+        if (mt_db_size == nullptr) {
+            throw std::invalid_argument("Expected MultiTableDBSize when evaluating per-table access patterns");
+        }
+
         double no_conflict_rw = 1.0;
         double no_conflict_wr = 1.0;
         double no_conflict_ww = 1.0;
@@ -157,7 +170,12 @@ namespace performance {
                 continue;
             }
 
-            ConflictProbability cp = Evaluate(*blocker_pat, *blocked_pat, db_size);
+            auto it_size = mt_db_size->table_sizes.find(table);
+            if (it_size == mt_db_size->table_sizes.end() || !it_size->second) {
+                throw std::invalid_argument("Table size not found for table: " + table);
+            }
+            const DBSize& table_db_size = *it_size->second;
+            ConflictProbability cp = Evaluate(*blocker_pat, *blocked_pat, table_db_size);
             no_conflict_rw *= (1.0 - cp.prob_rw);
             no_conflict_wr *= (1.0 - cp.prob_wr);
             no_conflict_ww *= (1.0 - cp.prob_ww);

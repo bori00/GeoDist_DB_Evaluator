@@ -76,14 +76,23 @@ struct BenchmarkWorkload {
         if (!val.isMember("db_size") || !val["db_size"].isObject()) {
             throw std::invalid_argument("BenchmarkWorkload missing object 'db_size'");
         }
-        const auto& db_size_val = val["db_size"];
-        if (!db_size_val.isMember("region_count") || !db_size_val["region_count"].isInt() ||
-            !db_size_val.isMember("keys_per_region_count") || !db_size_val["keys_per_region_count"].isInt()) {
-            throw std::invalid_argument("db_size missing 'region_count' or 'keys_per_region_count'");
-        }
-        auto db_size = std::make_shared<const DBSize>(db_size_val["region_count"].asInt(), db_size_val["keys_per_region_count"].asInt());
+        auto db_size = DBSize::FromJson(val["db_size"]);
 
         auto workload = std::make_shared<const Workload>(Workload::FromJson(val));
+
+        bool has_per_table_pattern = false;
+        for (const auto& txn_type_data : workload->kTxnTypes) {
+            if (dynamic_cast<const TxnPerTableDataAccessPattern*>(txn_type_data.kTxnType.kTxnDataAccessPattern.get()) != nullptr) {
+                has_per_table_pattern = true;
+                break;
+            }
+        }
+
+        if (has_per_table_pattern) {
+            if (dynamic_cast<const MultiTableDBSize*>(db_size.get()) == nullptr) {
+                throw std::invalid_argument("Workload has a per-table access pattern, but the db_size is not defined per table (MultiTableDBSize)");
+            }
+        }
 
         return {name, std::move(workload), std::move(db_size)};
     }

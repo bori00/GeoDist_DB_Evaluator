@@ -11,8 +11,8 @@
 
 namespace performance {
 
-DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
-    : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(db_size, workload) {
+DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
+    : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(std::move(db_size), workload) {
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
     for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
@@ -38,7 +38,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(const DBSize& db_size
             ConflictProbability cp = ConflictProbEvaluator::Evaluate(
                 *txn_B.kTxnDataAccessPattern,
                 *txn_A.kTxnDataAccessPattern,
-                db_size
+                *kDBSize
             );
 
             double p_ww_conflict = cp.prob_ww;

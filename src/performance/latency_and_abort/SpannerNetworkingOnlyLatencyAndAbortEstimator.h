@@ -84,7 +84,7 @@ struct SpannerNetworkingOnlyLatencyCategory {
 
 class SpannerNetworkingOnlyLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory> {
 public:
-    SpannerNetworkingOnlyLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
+    SpannerNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
 

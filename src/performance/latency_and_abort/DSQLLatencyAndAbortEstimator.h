@@ -72,7 +72,7 @@ struct DSQLLatencyCategory {
 
 class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory> {
 public:
-    DSQLLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
+    DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
 

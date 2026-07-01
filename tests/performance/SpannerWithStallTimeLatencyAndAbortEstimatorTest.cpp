@@ -72,7 +72,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, InvalidCategoryThrows) 
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     TxnType invalid_txn(invalid_geo, access_pattern);
 
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     std::vector<TxnTypeAndData> txn_types = {
         {invalid_txn, 1.0}
     };
@@ -85,7 +85,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, InvalidCategoryThrows) 
 
 // 2. Verify RO transaction latencies and abort probability (both should be constant and zero-aborted)
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
 
     auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 0); // read-only pattern
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
@@ -141,7 +141,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetPhaseConcurrentCount
     TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_sr_home(geo_sr, access_pattern_sr);
 
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     std::vector<TxnTypeAndData> txn_types = {
         {txn_mr, 0.5},
         {txn_sr_home, 0.5}
@@ -176,7 +176,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetPhaseConcurrentCount
 
 // 6. Test GetAdditionalLatencyCausedByBlockerTxn function
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByBlockerTxnTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
@@ -297,7 +297,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ConvolveLatencyDistribu
 
 // 9. Test CalculateAbortRate function
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortRateTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -364,7 +364,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortRateTest)
 
 // 10. Test CalculateReadAndWriteStallDistributions function
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteStallDistributionsTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -436,7 +436,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteSt
 
 // 11. Test CalculateSuccessLatencyDistribution function
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateSuccessLatencyDistributionTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -522,7 +522,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
 
     std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
     Workload workload(10, txn_types);
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
 
     SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
 
@@ -583,7 +583,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
@@ -603,7 +603,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest
     ConflictProbability prob = ConflictProbEvaluator::Evaluate(
         *txn_type.kTxnDataAccessPattern,
         *txn_type.kTxnDataAccessPattern,
-        db_size
+        *db_size
     );
     EXPECT_NEAR(prob.prob_rw, 0.0133, 1e-6);
     EXPECT_NEAR(prob.prob_wr, 0.0133, 1e-6);
@@ -661,7 +661,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrentCountsTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
@@ -696,7 +696,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrent
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {
-    DBSize db_size(3, 100);
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);

@@ -133,8 +133,8 @@ std::vector<PhaseConcurrentCounts> SpannerWithStallTimeLatencyAndAbortEstimator:
     return discounted;
 }
 
-SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
-    : LatencyAndAbortEstimator(db_size, workload), networking_estimator(db_size, workload) {
+SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
+    : LatencyAndAbortEstimator(db_size, workload), networking_estimator(std::move(db_size), workload) {
 
     double transaction_count_per_second = workload.kTxnPerSecond;
 
@@ -164,7 +164,7 @@ SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbor
             blocker_blocked_conflict_matrix[i][j] = ConflictProbEvaluator::Evaluate(
                 *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, // blocker
                 *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern, // blocked
-                db_size
+                *kDBSize
             );
         }
     }
