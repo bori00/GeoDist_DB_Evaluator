@@ -11,6 +11,10 @@ namespace performance {
 DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
     : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(db_size, workload) {
     PopulateCache();
+    abort_rates_.reserve(workload.kTxnTypes.size());
+    for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
+        abort_rates_.push_back(std::make_shared<AbortRate>(0.0));
+    }
 }
 
 DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type)
@@ -86,18 +90,10 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
-    abort_rate_ptr = std::make_shared<AbortRate>(0.0);
 }
 
-double DSQLLatencyCategory::GetAbortProbability(double prob_ww_conflict, double txn_per_second) const {
-    double prob_abort;
-    if (access_type == TxnAccessType::RO) {
-        prob_abort = 0.0;
-    } else {
-        double overlap_time_seconds = overlap_time_ms / 1000.0;
-        prob_abort = 1.0 - std::pow(1.0 - prob_ww_conflict, overlap_time_seconds * txn_per_second);
-    }
-    return prob_abort;
+std::vector<std::shared_ptr<AbortRate>> DSQLLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
+    return abort_rates_;
 }
 
 }

@@ -135,7 +135,7 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, EstimatorCachingAndRetri
     // Verify caching: txn_type_a and txn_type_b must share the exact same precomputed latency pointer
     EXPECT_EQ(success_latencies[0], success_latencies[1]);
     EXPECT_EQ(abort_latencies[0], abort_latencies[1]);
-    EXPECT_EQ(abort_rates[0], abort_rates[1]);
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), abort_rates[1]->GetRate(0));
 
     // Verify different categories: txn_type_c (MR, Remote, MRR) must have a different latency pointer.
     EXPECT_NE(success_latencies[0], success_latencies[2]);

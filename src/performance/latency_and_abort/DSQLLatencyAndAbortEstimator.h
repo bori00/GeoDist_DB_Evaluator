@@ -36,10 +36,9 @@ struct DSQLLatencyCategory {
     // can cause it not to be committed.
     mutable double overlap_time_ms = 0.0;
 
-    // Precomputed latency and abort rate objects
+    // Precomputed latency objects
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
-    mutable std::shared_ptr<AbortRate> abort_rate_ptr;
 
     explicit DSQLLatencyCategory(const TxnType& txn_type);
 
@@ -69,12 +68,16 @@ struct DSQLLatencyCategory {
 
     bool Matches(const TxnType& txn_type) const;
     void CalculateLatencies() const;
-    double GetAbortProbability(double prob_ww_conflict, double txn_per_second) const;
 };
 
 class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory> {
 public:
     DSQLLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload);
+
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
+
+private:
+    std::vector<std::shared_ptr<AbortRate>> abort_rates_;
 };
 
 }

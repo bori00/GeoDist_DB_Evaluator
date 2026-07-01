@@ -257,21 +257,6 @@ public:
         return results;
     }
 
-    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override {
-        std::vector<std::shared_ptr<AbortRate>> results;
-        results.reserve(kWorkload.kTxnTypes.size());
-        for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-            CategoryT relevant_geo(txn_type_data.kTxnType);
-            auto it = categories_cache.find(relevant_geo);
-            if (it != categories_cache.end()) {
-                results.push_back(it->abort_rate_ptr);
-            } else {
-                throw std::invalid_argument("Transaction category not found in cache");
-            }
-        }
-        return results;
-    }
-
 protected:
     std::set<CategoryT> categories_cache;
 };

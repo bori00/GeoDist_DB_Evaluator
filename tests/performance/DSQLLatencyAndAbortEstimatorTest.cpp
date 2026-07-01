@@ -195,7 +195,7 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     // because they map to the same DSQLLatencyCategory (SR, Home).
     EXPECT_EQ(success_latencies[0], success_latencies[1]);
     EXPECT_EQ(abort_latencies[0], abort_latencies[1]);
-    EXPECT_EQ(abort_rates[0], abort_rates[1]);
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), abort_rates[1]->GetRate(0));
 
     // Verify different categories: txn_type_c (MR, Remote) must have a different latency pointer.
     EXPECT_NE(success_latencies[0], success_latencies[2]);

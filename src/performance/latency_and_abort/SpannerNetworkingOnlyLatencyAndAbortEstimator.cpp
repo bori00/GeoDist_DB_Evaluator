@@ -71,16 +71,15 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
-    abort_rate_ptr = std::make_shared<AbortRate>(0.0);
-}
-
-double SpannerNetworkingOnlyLatencyCategory::GetAbortProbability(double /* */, double txn_per_second) const {
-    return 0.0;
 }
 
 SpannerNetworkingOnlyLatencyAndAbortEstimator::SpannerNetworkingOnlyLatencyAndAbortEstimator(const DBSize& db_size, const Workload& workload)
     : CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory>(db_size, workload) {
     PopulateCache();
+    abort_rates_.reserve(workload.kTxnTypes.size());
+    for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
+        abort_rates_.push_back(std::make_shared<AbortRate>(0.0));
+    }
 }
 
 SpannerPhaseLatencies SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLatencies(const TxnType& txn_type) const {
@@ -95,6 +94,10 @@ SpannerPhaseLatencies SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLat
         };
     }
     throw std::invalid_argument("Unknown transaction category combination");
+}
+
+std::vector<std::shared_ptr<AbortRate>> SpannerNetworkingOnlyLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
+    return abort_rates_;
 }
 
 }
