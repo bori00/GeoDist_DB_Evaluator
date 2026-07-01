@@ -633,28 +633,28 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest
     // - survival_overall = 0.512686 * 0.492576 = 0.252536
     // - rate_0 = 1.0 - 0.252536 = 0.747464 (exactly 0.748193 when accounting for key overlap dependencies)
     //
-    // Round 1 (discounted by 1 - rate_0 = 0.251807):
-    // - cc_p1_1 = 50.0 * 0.251807 = 12.59035
-    // - cc_read_1 = 103.0 * 0.251807 = 25.936
-    // - survival_overall = (1 - 0.013233)^12.59035 * (1 - 0.013233)^(25.936 * 106 / 206) = 0.706618
-    // - rate_1 = 1.0 - 0.706618 = 0.293382
+    // Round 1 (discounted by rate_0 = 0.748193):
+    // - cc_p1_1 = 50.0 * 0.748193 = 37.40965
+    // - cc_read_1 = 103.0 * 0.748193 = 77.06388
+    // - survival_overall = (1 - 0.013233)^37.40965 * (1 - 0.013233)^(77.06388 * 106 / 206) = 0.356356
+    // - rate_1 = 1.0 - 0.356356 = 0.643644
     //
-    // Round 2 (discounted by 1 - rate_1 = 0.706618 relative to round 1):
-    // - cc_p1_2 = 12.59035 * 0.706618 = 8.89657
-    // - cc_read_2 = 25.936 * 0.706618 = 18.3268
-    // - survival_overall = (1 - 0.013233)^8.89657 * (1 - 0.013233)^(18.3268 * 106 / 206) = 0.782404
-    // - rate_2 = 1.0 - 0.782404 = 0.217596
+    // Round 2 (discounted by rate_1 = 0.643644 relative to round 1):
+    // - cc_p1_2 = 37.40965 * 0.643644 = 24.078
+    // - cc_read_2 = 77.06388 * 0.643644 = 49.6017
+    // - survival_overall = (1 - 0.013233)^24.078 * (1 - 0.013233)^(49.6017 * 106 / 206) = 0.514722
+    // - rate_2 = 1.0 - 0.514722 = 0.485278
     //
-    // Round 3 (discounted by 1 - rate_2 = 0.782404 relative to round 2):
-    // - cc_p1_3 = 8.89657 * 0.782404 = 6.96072
-    // - cc_read_3 = 18.3268 * 0.782404 = 14.3388
-    // - survival_overall = (1 - 0.013233)^6.96072 * (1 - 0.013233)^(14.3388 * 106 / 206) = 0.825316
-    // - rate_3 = 1.0 - 0.825316 = 0.174684
+    // Round 3 (discounted by rate_2 = 0.485278 relative to round 2):
+    // - cc_p1_3 = 24.078 * 0.485278 = 11.6843
+    // - cc_read_3 = 49.6017 * 0.485278 = 24.0706
+    // - survival_overall = (1 - 0.013233)^11.6843 * (1 - 0.013233)^(24.0706 * 106 / 206) = 0.724490
+    // - rate_3 = 1.0 - 0.724490 = 0.275510
     
     EXPECT_NEAR(rate_ptr->GetRate(0), 0.748193, 1e-5);
-    EXPECT_NEAR(rate_ptr->GetRate(1), 0.293382, 1e-5);
-    EXPECT_NEAR(rate_ptr->GetRate(2), 0.217596, 1e-5);
-    EXPECT_NEAR(rate_ptr->GetRate(3), 0.174684, 1e-5);
+    EXPECT_NEAR(rate_ptr->GetRate(1), 0.6436444193847759, 1e-5);
+    EXPECT_NEAR(rate_ptr->GetRate(2), 0.48527844337677895, 1e-5);
+    EXPECT_NEAR(rate_ptr->GetRate(3), 0.27551018851766862, 1e-5);
 
     // GetRate with high index should return 0.0
     EXPECT_DOUBLE_EQ(rate_ptr->GetRate(100), 0.0);
@@ -673,7 +673,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrent
     SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
 
     // Verify GetDiscountedConcurrentCounts helper via CallGetDiscountedConcurrentCounts
-    // scaling: type 0 by 1 - 0.3 = 0.7, type 1 by 1 - 0.6 = 0.4
+    // scaling: type 0 by 0.3, type 1 by 0.6
     std::vector<PhaseConcurrentCounts> original = {
         {10.0, 20.0, 30.0, 40.0},
         {100.0, 200.0, 300.0, 400.0}
@@ -682,17 +682,17 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrent
     auto discounted = CallGetDiscountedConcurrentCounts(estimator, original, discounts);
     ASSERT_EQ(discounted.size(), 2);
 
-    // Type 0 scaled by 0.7
-    EXPECT_DOUBLE_EQ(discounted[0].no_locks_1_concurrent_txn_count, 7.0);
-    EXPECT_DOUBLE_EQ(discounted[0].read_locks_concurrent_txn_count, 14.0);
-    EXPECT_DOUBLE_EQ(discounted[0].read_write_locks_concurrent_txn_count, 21.0);
-    EXPECT_DOUBLE_EQ(discounted[0].no_locks_2_concurrent_txn_count, 28.0);
+    // Type 0 scaled by 0.3
+    EXPECT_DOUBLE_EQ(discounted[0].no_locks_1_concurrent_txn_count, 3.0);
+    EXPECT_DOUBLE_EQ(discounted[0].read_locks_concurrent_txn_count, 6.0);
+    EXPECT_DOUBLE_EQ(discounted[0].read_write_locks_concurrent_txn_count, 9.0);
+    EXPECT_DOUBLE_EQ(discounted[0].no_locks_2_concurrent_txn_count, 12.0);
 
-    // Type 1 scaled by 0.4
-    EXPECT_DOUBLE_EQ(discounted[1].no_locks_1_concurrent_txn_count, 40.0);
-    EXPECT_DOUBLE_EQ(discounted[1].read_locks_concurrent_txn_count, 80.0);
-    EXPECT_DOUBLE_EQ(discounted[1].read_write_locks_concurrent_txn_count, 120.0);
-    EXPECT_DOUBLE_EQ(discounted[1].no_locks_2_concurrent_txn_count, 160.0);
+    // Type 1 scaled by 0.6
+    EXPECT_DOUBLE_EQ(discounted[1].no_locks_1_concurrent_txn_count, 60.0);
+    EXPECT_DOUBLE_EQ(discounted[1].read_locks_concurrent_txn_count, 120.0);
+    EXPECT_DOUBLE_EQ(discounted[1].read_write_locks_concurrent_txn_count, 180.0);
+    EXPECT_DOUBLE_EQ(discounted[1].no_locks_2_concurrent_txn_count, 240.0);
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {

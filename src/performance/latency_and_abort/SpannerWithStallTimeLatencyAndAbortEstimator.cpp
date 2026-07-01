@@ -124,7 +124,7 @@ std::vector<PhaseConcurrentCounts> SpannerWithStallTimeLatencyAndAbortEstimator:
 
     std::vector<PhaseConcurrentCounts> discounted = original_counts;
     for (size_t i = 0; i < original_counts.size(); ++i) {
-        double factor = 1.0 - abort_rates[i];
+        double factor = abort_rates[i];
         discounted[i].no_locks_1_concurrent_txn_count *= factor;
         discounted[i].read_locks_concurrent_txn_count *= factor;
         discounted[i].read_write_locks_concurrent_txn_count *= factor;
