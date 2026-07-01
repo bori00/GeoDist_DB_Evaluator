@@ -351,4 +351,22 @@ TEST(WorkloadJsonReaderTest, ParsePerTableWorkload) {
     EXPECT_EQ(orders_pat->kRemoteRegionCount, 1);
 }
 
+TEST(WorkloadJsonReaderTest, ReadTpccStyleWorkload) {
+    const std::string filename = "workloads/TPCC-style/tpcc_workload_10tps_3W.json";
+    auto workload = WorkloadJsonReader::ReadWorkload(filename);
+    ASSERT_NE(workload, nullptr);
+    EXPECT_EQ(workload->name, "TPCC-style-workload");
+    EXPECT_EQ(workload->db_size->kRegionCount, 3);
+    EXPECT_EQ(workload->workload->kTxnPerSecond, 10);
+    ASSERT_EQ(workload->workload->kTxnTypes.size(), 4);
+
+    // NewOrder-Home
+    EXPECT_DOUBLE_EQ(workload->workload->kTxnTypes[0].kProportion, 0.45);
+    EXPECT_EQ(workload->workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::SR);
+    
+    // NewOrder-Remote
+    EXPECT_DOUBLE_EQ(workload->workload->kTxnTypes[1].kProportion, 0.05);
+    EXPECT_EQ(workload->workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::MR);
+}
+
 } // namespace performance

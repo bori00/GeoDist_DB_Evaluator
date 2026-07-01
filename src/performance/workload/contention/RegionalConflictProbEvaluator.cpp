@@ -13,7 +13,7 @@ namespace performance {
 ConflictProbability RegionalConflictProbEvaluator::Evaluate(
     const AbstractTxnRegionalDataAccessPattern &txn_pattern_blocker,
     const AbstractTxnRegionalDataAccessPattern &txn_pattern_blocked,
-    int keys_per_region_count) {
+    int64_t keys_per_region_count) {
 
     const auto *txn_blocker = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(&txn_pattern_blocker);
     const auto *txn_blocked = dynamic_cast<const FixedUniformTxnRegionalDataAccessPattern*>(&txn_pattern_blocked);
@@ -28,7 +28,7 @@ ConflictProbability RegionalConflictProbEvaluator::Evaluate(
 ConflictProbability RegionalConflictProbEvaluator::GetFixedUniform(
     const FixedUniformTxnRegionalDataAccessPattern &txn_blocker,
     const FixedUniformTxnRegionalDataAccessPattern &txn_blocked,
-    int keys_per_region_count) {
+    int64_t keys_per_region_count) {
 
     double prob_rw = GetProbOfKeyOverlap(keys_per_region_count, txn_blocker.kReadKeyCount, txn_blocked.kWriteKeyCount);
     double prob_wr = GetProbOfKeyOverlap(keys_per_region_count, txn_blocker.kWriteKeyCount, txn_blocked.kReadKeyCount);

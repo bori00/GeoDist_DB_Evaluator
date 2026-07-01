@@ -43,7 +43,7 @@ namespace performance {
         if (!global_db) {
             throw std::invalid_argument("Expected GlobalDBSize when evaluating global access patterns");
         }
-        int total_keys = global_db->kTotalKeysCount;
+        int64_t total_keys = global_db->kTotalKeysCount;
         double prob_rw = GetProbOfKeyOverlap(total_keys, txn_blocker.kReadKeyCount, txn_blocked.kWriteKeyCount);
         double prob_wr = GetProbOfKeyOverlap(total_keys, txn_blocker.kWriteKeyCount, txn_blocked.kReadKeyCount);
         double prob_ww = GetProbOfKeyOverlap(total_keys, txn_blocker.kWriteKeyCount, txn_blocked.kWriteKeyCount);
