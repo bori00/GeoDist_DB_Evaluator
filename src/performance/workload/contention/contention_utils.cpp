@@ -4,7 +4,6 @@
 
 #include "contention_utils.h"
 #include <boost/math/special_functions/binomial.hpp>
-#include <algorithm>
 
 namespace performance {
 
@@ -28,6 +27,11 @@ namespace performance {
             total_key_count, 
             key_set_2_count
         );
+
+        // Note: (no_overlap_combinations / total_combinations) should always be betwene 0 and 1,
+        // so this should not overflow
+        // The risk is only loosing precision and approximating a very low number with 0.0,
+        // but this is ok from our application's perspective.
 
         return 1.0 - (no_overlap_combinations / total_combinations);
     }

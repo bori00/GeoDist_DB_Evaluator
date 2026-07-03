@@ -6,6 +6,7 @@
 #include "TxnDataAccessPattern.h"
 #include "DBSize.h"
 #include "Workload.h"
+#include "contention_utils.h"
 
 namespace performance {
 
@@ -534,6 +535,13 @@ TEST_F(ConflictProbEvaluatorTest, MultiTableDBSizeRegionCountValidationTest) {
     EXPECT_THROW({
         MultiTableDBSize db_size(3, table_sizes);
     }, std::invalid_argument);
+}
+
+TEST(ContentionUtilsTest, GetProbOfKeyOverlapOverflow) {
+    // Large values that cause binomial_coefficient to overflow double limit (~1.79e308)
+    EXPECT_THROW({
+        GetProbOfKeyOverlap(1000000, 100, 10000);
+    }, std::overflow_error);
 }
 
 }

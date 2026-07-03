@@ -81,6 +81,9 @@ add_library(performance
         src/performance/workload/config/Environment.h
 )
 
+target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
+target_compile_definitions(performance PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
+
 target_link_libraries(performance PUBLIC PkgConfig::JSONCPP)
 
 target_link_libraries(reliability PRIVATE Boost::boost)
