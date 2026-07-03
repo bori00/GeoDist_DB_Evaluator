@@ -355,7 +355,7 @@ TEST(WorkloadJsonReaderTest, ReadTpccStyleWorkload) {
     const std::string filename = "workloads/TPCC-style/tpcc_workload_10tps_3W.json";
     auto workload = WorkloadJsonReader::ReadWorkload(filename);
     ASSERT_NE(workload, nullptr);
-    EXPECT_EQ(workload->name, "TPCC-style-workload");
+    EXPECT_EQ(workload->name, "TPCC-style-workload-10tps-3W");
     EXPECT_EQ(workload->db_size->kRegionCount, 3);
     EXPECT_EQ(workload->workload->kTxnPerSecond, 10);
     ASSERT_EQ(workload->workload->kTxnTypes.size(), 4);

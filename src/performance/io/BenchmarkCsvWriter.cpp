@@ -49,7 +49,7 @@ bool BenchmarkCsvWriter::WriteLatencyResults(const std::string& filepath,
     }
 
     // Write header
-    file << "workload,model,txn_index,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100\n";
+    file << "workload,model,txn_index,txn_name,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100\n";
 
     for (const auto& result : results) {
         const auto& workload_ptr = result.workload;
@@ -70,6 +70,7 @@ bool BenchmarkCsvWriter::WriteLatencyResults(const std::string& filepath,
                     file << workload_ptr->name << ","
                          << result.model_name << ","
                          << i << ","
+                         << txn_type_data.kTxnType.kName << ","
                          << category_str << ","
                          << "Success,"
                          << row.avg << ","
@@ -91,6 +92,7 @@ bool BenchmarkCsvWriter::WriteLatencyResults(const std::string& filepath,
                     file << workload_ptr->name << ","
                          << result.model_name << ","
                          << i << ","
+                         << txn_type_data.kTxnType.kName << ","
                          << category_str << ","
                          << "Abort,"
                          << row.avg << ","
@@ -112,6 +114,7 @@ bool BenchmarkCsvWriter::WriteLatencyResults(const std::string& filepath,
                     file << workload_ptr->name << ","
                          << result.model_name << ","
                          << i << ","
+                         << txn_type_data.kTxnType.kName << ","
                          << category_str << ","
                          << "Overall,"
                          << row.avg << ","
@@ -139,7 +142,7 @@ bool BenchmarkCsvWriter::WriteAbortProbabilityResults(const std::string& filepat
     }
 
     // Write header
-    file << "workload,model,txn_index,txn_category,attempt,abort_probability\n";
+    file << "workload,model,txn_index,txn_name,txn_category,attempt,abort_probability\n";
 
     for (const auto& result : results) {
         const auto& workload_ptr = result.workload;
@@ -159,6 +162,7 @@ bool BenchmarkCsvWriter::WriteAbortProbabilityResults(const std::string& filepat
                     file << workload_ptr->name << ","
                          << result.model_name << ","
                          << i << ","
+                         << txn_type_data.kTxnType.kName << ","
                          << category_str << ","
                          << 0 << ","
                          << rate_obj->GetConstantRate() << "\n";
@@ -168,6 +172,7 @@ bool BenchmarkCsvWriter::WriteAbortProbabilityResults(const std::string& filepat
                         file << workload_ptr->name << ","
                              << result.model_name << ","
                              << i << ","
+                             << txn_type_data.kTxnType.kName << ","
                              << category_str << ","
                              << attempt << ","
                              << rates[attempt] << "\n";
@@ -188,7 +193,7 @@ bool BenchmarkCsvWriter::WriteConflictResults(const std::string& filepath, const
     }
 
     // Write header
-    file << "workload,blocker_index,blocker_category,blocked_index,blocked_category,prob_rw,prob_wr,prob_ww\n";
+    file << "workload,blocker_index,blocker_name,blocker_category,blocked_index,blocked_name,blocked_category,prob_rw,prob_wr,prob_ww\n";
 
     for (const auto& result : results) {
         const auto& workload_ptr = result.workload;
@@ -219,8 +224,10 @@ bool BenchmarkCsvWriter::WriteConflictResults(const std::string& filepath, const
 
         file << workload_ptr->name << ","
              << i << ","
+             << txn_types[i].kTxnType.kName << ","
              << blocker_cat_str << ","
              << j << ","
+             << txn_types[j].kTxnType.kName << ","
              << blocked_cat_str << ","
              << result.conflict_prob.prob_rw << ","
              << result.conflict_prob.prob_wr << ","

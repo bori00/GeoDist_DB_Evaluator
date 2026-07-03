@@ -15,8 +15,9 @@ namespace performance {
 
 class TxnType {
 public:
-    TxnType(const TxnGeoCategory &k_txn_geo_category, std::shared_ptr<const AbstractTxnDataAccessPattern> k_txn_data_access_pattern)
-        : kTxnGeoCategory(k_txn_geo_category),
+    TxnType(const TxnGeoCategory &k_txn_geo_category, std::shared_ptr<const AbstractTxnDataAccessPattern> k_txn_data_access_pattern, std::string k_name = "")
+        : kName(std::move(k_name)),
+          kTxnGeoCategory(k_txn_geo_category),
           kTxnDataAccessPattern(std::move(k_txn_data_access_pattern)) {
 
         auto* home_remote_access_pattern = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(kTxnDataAccessPattern.get());
@@ -35,11 +36,13 @@ public:
         }
     }
 
+    const std::string kName;
     const TxnGeoCategory kTxnGeoCategory;
     const std::shared_ptr<const AbstractTxnDataAccessPattern> kTxnDataAccessPattern;
 
     bool operator==(const TxnType& other) const {
-        return kTxnGeoCategory.kDistribution == other.kTxnGeoCategory.kDistribution &&
+        return kName == other.kName &&
+               kTxnGeoCategory.kDistribution == other.kTxnGeoCategory.kDistribution &&
                kTxnGeoCategory.kDataReplication == other.kTxnGeoCategory.kDataReplication &&
                kTxnGeoCategory.kLocality == other.kTxnGeoCategory.kLocality &&
                kTxnDataAccessPattern == other.kTxnDataAccessPattern;
@@ -49,6 +52,11 @@ public:
         if (!val.isObject()) {
             throw std::invalid_argument("TxnType must be a JSON object");
         }
+        std::string name = "";
+        if (val.isMember("name") && val["name"].isString()) {
+            name = val["name"].asString();
+        }
+
         TxnGeoCategory geo = TxnGeoCategory::FromJson(val);
         
         std::shared_ptr<AbstractTxnDataAccessPattern> access_pat;
@@ -62,7 +70,7 @@ public:
             throw std::invalid_argument("TxnType JSON must contain a top-level class type indicator for AbstractTxnDataAccessPattern (e.g., 'HomeRemoteRegionPattern', 'GlobalPattern', 'PerTablePattern')");
         }
         
-        return TxnType(geo, std::move(access_pat));
+        return TxnType(geo, std::move(access_pat), name);
     }
 };
 

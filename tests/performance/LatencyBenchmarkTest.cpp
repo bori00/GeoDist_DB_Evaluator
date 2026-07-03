@@ -51,7 +51,7 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     std::string line;
     // Check header
     std::getline(file, line);
-    EXPECT_EQ(line, "workload,model,txn_index,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100");
+    EXPECT_EQ(line, "workload,model,txn_index,txn_name,txn_category,latency_type,avg,p25,p50,p75,p90,p99,p100");
 
     // Check at least one data row
     bool has_data = false;
@@ -67,7 +67,7 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     std::ifstream abort_file(abort_csv_path);
     ASSERT_TRUE(abort_file.is_open());
     std::getline(abort_file, line);
-    EXPECT_EQ(line, "workload,model,txn_index,txn_category,attempt,abort_probability");
+    EXPECT_EQ(line, "workload,model,txn_index,txn_name,txn_category,attempt,abort_probability");
     abort_file.close();
 
     // Clean up
@@ -246,7 +246,7 @@ TEST(LatencyBenchmarkTest, RunConflictEvaluationAndWriteCsv) {
     
     std::string line;
     std::getline(file, line);
-    EXPECT_EQ(line, "workload,blocker_index,blocker_category,blocked_index,blocked_category,prob_rw,prob_wr,prob_ww");
+    EXPECT_EQ(line, "workload,blocker_index,blocker_name,blocker_category,blocked_index,blocked_name,blocked_category,prob_rw,prob_wr,prob_ww");
     
     int row_count = 0;
     while (std::getline(file, line)) {
