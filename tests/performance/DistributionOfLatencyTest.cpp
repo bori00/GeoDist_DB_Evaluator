@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "LatencyAndAbortEstimator.h"
+#include <cmath>
+#include <limits>
 
 namespace performance {
 
@@ -97,6 +99,24 @@ TEST(DistributionOfLatencyTest, NormalizeThrowsOnZeroTotalProbTest) {
     EXPECT_THROW({
         dist.Normalize();
     }, std::runtime_error);
+}
+
+TEST(DistributionOfLatencyTest, GetAverageTest) {
+    std::vector<ValueAndProb<double>> vps = {
+        ValueAndProb<double>(20.0, 0.4),
+        ValueAndProb<double>(10.0, 0.3),
+        ValueAndProb<double>(30.0, 0.3)
+    };
+    DistributionOfLatency dist(vps);
+    EXPECT_DOUBLE_EQ(dist.GetAverage(), 20.0);
+}
+
+TEST(DistributionOfLatencyTest, GetAverageInfTest) {
+    std::vector<ValueAndProb<double>> vps = {
+        ValueAndProb<double>(std::numeric_limits<double>::infinity(), 1.0)
+    };
+    DistributionOfLatency dist(vps);
+    EXPECT_TRUE(std::isinf(dist.GetAverage()));
 }
 
 }

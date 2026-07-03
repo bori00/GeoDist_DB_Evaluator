@@ -106,6 +106,14 @@ public:
         return kIncSortedValuesAndProbs;
     }
 
+    double GetAverage() const {
+        double avg = 0.0;
+        for (const auto& vp : kIncSortedValuesAndProbs) {
+            avg += vp.value * vp.prob;
+        }
+        return avg;
+    }
+
     DistributionOfLatency Shift(double shift_ms) const {
         std::vector<ValueAndProb<double>> shifted_values;
         shifted_values.reserve(kIncSortedValuesAndProbs.size());
