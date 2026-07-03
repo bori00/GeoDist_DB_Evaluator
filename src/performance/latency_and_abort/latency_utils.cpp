@@ -88,7 +88,13 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
         }
     }
 
-    if (mixture_map.empty()) {
+    double sum_prob = 0.0;
+    for (const auto& pair : mixture_map) {
+        sum_prob += pair.second;
+    }
+
+    if (sum_prob < 1e-9) {
+        mixture_map.clear();
         mixture_map[std::numeric_limits<double>::infinity()] = 1.0;
     }
 
