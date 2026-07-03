@@ -1,5 +1,5 @@
 {
-  "name": "TPCC-style-workload",
+  "name": "TPCC-style-workload-100000tps-10W",
   "db_size": {
     "region_count": 3,
     "tables": {
