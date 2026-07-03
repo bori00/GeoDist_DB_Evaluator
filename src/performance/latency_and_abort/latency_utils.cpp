@@ -3,6 +3,7 @@
 #include <vector>
 #include <stdexcept>
 #include <cmath>
+#include <limits>
 
 namespace performance::utils {
 
@@ -88,7 +89,7 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     }
 
     if (mixture_map.empty()) {
-        throw std::runtime_error("Transaction always aborts, cannot calculate total runtime");
+        mixture_map[std::numeric_limits<double>::infinity()] = 1.0;
     }
 
     return DistributionOfLatency(mixture_map).Normalize();

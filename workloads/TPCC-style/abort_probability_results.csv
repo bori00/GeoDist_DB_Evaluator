@@ -935,6 +935,10 @@ TPCC-style-workload-1000tps-10000W,SpannerWithStallTime,2,Payment-CustomerLocal,
 TPCC-style-workload-1000tps-10000W,SpannerWithStallTime,2,Payment-CustomerLocal,SR_Home_MRR,1,0.000102869
 TPCC-style-workload-1000tps-10000W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,0,0.00549592
 TPCC-style-workload-1000tps-10000W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,1,3.0288e-05
+TPCC-style-workload-10000tps-3W,DSQL,0,NewOrder-Home,SR_Home_MRR,0,1
+TPCC-style-workload-10000tps-3W,DSQL,1,NewOrder-Remote,MR_Home_MRR,0,1
+TPCC-style-workload-10000tps-3W,DSQL,2,Payment-CustomerLocal,SR_Home_MRR,0,1
+TPCC-style-workload-10000tps-3W,DSQL,3,Payment-CustomerRemote,MR_Home_MRR,0,1
 TPCC-style-workload-10000tps-3W,SpannerNetworkingOnly,0,NewOrder-Home,SR_Home_MRR,0,0
 TPCC-style-workload-10000tps-3W,SpannerNetworkingOnly,1,NewOrder-Remote,MR_Home_MRR,0,0
 TPCC-style-workload-10000tps-3W,SpannerNetworkingOnly,2,Payment-CustomerLocal,SR_Home_MRR,0,0
@@ -1339,6 +1343,10 @@ TPCC-style-workload-10000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR
 TPCC-style-workload-10000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,97,1
 TPCC-style-workload-10000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,98,1
 TPCC-style-workload-10000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,99,1
+TPCC-style-workload-10000tps-10W,DSQL,0,NewOrder-Home,SR_Home_MRR,0,0.997948
+TPCC-style-workload-10000tps-10W,DSQL,1,NewOrder-Remote,MR_Home_MRR,0,0.999992
+TPCC-style-workload-10000tps-10W,DSQL,2,Payment-CustomerLocal,SR_Home_MRR,0,1
+TPCC-style-workload-10000tps-10W,DSQL,3,Payment-CustomerRemote,MR_Home_MRR,0,1
 TPCC-style-workload-10000tps-10W,SpannerNetworkingOnly,0,NewOrder-Home,SR_Home_MRR,0,0
 TPCC-style-workload-10000tps-10W,SpannerNetworkingOnly,1,NewOrder-Remote,MR_Home_MRR,0,0
 TPCC-style-workload-10000tps-10W,SpannerNetworkingOnly,2,Payment-CustomerLocal,SR_Home_MRR,0,0
@@ -2051,6 +2059,10 @@ TPCC-style-workload-10000tps-10000W,SpannerWithStallTime,2,Payment-CustomerLocal
 TPCC-style-workload-10000tps-10000W,SpannerWithStallTime,2,Payment-CustomerLocal,SR_Home_MRR,1,0.00997717
 TPCC-style-workload-10000tps-10000W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,0,0.0536197
 TPCC-style-workload-10000tps-10000W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,1,0.00295067
+TPCC-style-workload-100000tps-3W,DSQL,0,NewOrder-Home,SR_Home_MRR,0,1
+TPCC-style-workload-100000tps-3W,DSQL,1,NewOrder-Remote,MR_Home_MRR,0,1
+TPCC-style-workload-100000tps-3W,DSQL,2,Payment-CustomerLocal,SR_Home_MRR,0,1
+TPCC-style-workload-100000tps-3W,DSQL,3,Payment-CustomerRemote,MR_Home_MRR,0,1
 TPCC-style-workload-100000tps-3W,SpannerNetworkingOnly,0,NewOrder-Home,SR_Home_MRR,0,0
 TPCC-style-workload-100000tps-3W,SpannerNetworkingOnly,1,NewOrder-Remote,MR_Home_MRR,0,0
 TPCC-style-workload-100000tps-3W,SpannerNetworkingOnly,2,Payment-CustomerLocal,SR_Home_MRR,0,0
@@ -2455,6 +2467,10 @@ TPCC-style-workload-100000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,M
 TPCC-style-workload-100000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,97,1
 TPCC-style-workload-100000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,98,1
 TPCC-style-workload-100000tps-3W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,99,1
+TPCC-style-workload-100000tps-10W,DSQL,0,NewOrder-Home,SR_Home_MRR,0,1
+TPCC-style-workload-100000tps-10W,DSQL,1,NewOrder-Remote,MR_Home_MRR,0,1
+TPCC-style-workload-100000tps-10W,DSQL,2,Payment-CustomerLocal,SR_Home_MRR,0,1
+TPCC-style-workload-100000tps-10W,DSQL,3,Payment-CustomerRemote,MR_Home_MRR,0,1
 TPCC-style-workload-100000tps-10W,SpannerNetworkingOnly,0,NewOrder-Home,SR_Home_MRR,0,0
 TPCC-style-workload-100000tps-10W,SpannerNetworkingOnly,1,NewOrder-Remote,MR_Home_MRR,0,0
 TPCC-style-workload-100000tps-10W,SpannerNetworkingOnly,2,Payment-CustomerLocal,SR_Home_MRR,0,0
@@ -2859,6 +2875,10 @@ TPCC-style-workload-100000tps-10W,SpannerWithStallTime,3,Payment-CustomerRemote,
 TPCC-style-workload-100000tps-10W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,97,1
 TPCC-style-workload-100000tps-10W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,98,1
 TPCC-style-workload-100000tps-10W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,99,1
+TPCC-style-workload-100000tps-100W,DSQL,0,NewOrder-Home,SR_Home_MRR,0,0.997929
+TPCC-style-workload-100000tps-100W,DSQL,1,NewOrder-Remote,MR_Home_MRR,0,0.999992
+TPCC-style-workload-100000tps-100W,DSQL,2,Payment-CustomerLocal,SR_Home_MRR,0,1
+TPCC-style-workload-100000tps-100W,DSQL,3,Payment-CustomerRemote,MR_Home_MRR,0,1
 TPCC-style-workload-100000tps-100W,SpannerNetworkingOnly,0,NewOrder-Home,SR_Home_MRR,0,0
 TPCC-style-workload-100000tps-100W,SpannerNetworkingOnly,1,NewOrder-Remote,MR_Home_MRR,0,0
 TPCC-style-workload-100000tps-100W,SpannerNetworkingOnly,2,Payment-CustomerLocal,SR_Home_MRR,0,0

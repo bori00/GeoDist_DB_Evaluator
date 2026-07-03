@@ -2,6 +2,7 @@
 #include "latency_utils.h"
 #include <memory>
 #include <vector>
+#include <cmath>
 
 namespace performance::utils {
 
@@ -143,14 +144,16 @@ TEST(LatencyUtilsTest, LatencyDistributionInputTest) {
     EXPECT_NEAR(dist[2].prob, 0.1 / total_prob, 1e-6);
 }
 
-TEST(LatencyUtilsTest, AlwaysAbortsThrowsTest) {
+TEST(LatencyUtilsTest, AlwaysAbortsReturnsInfTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
     auto abort_rate = std::make_shared<AbortRate>(1.0);
 
-    EXPECT_THROW({
-        CalculateExpectedTotalRuntimeWithRetries(success_latency, abort_latency, abort_rate);
-    }, std::runtime_error);
+    DistributionOfLatency dist = CalculateExpectedTotalRuntimeWithRetries(success_latency, abort_latency, abort_rate);
+    const auto& distribution = dist.GetDistribution();
+    ASSERT_EQ(distribution.size(), 1);
+    EXPECT_TRUE(std::isinf(distribution[0].value));
+    EXPECT_DOUBLE_EQ(distribution[0].prob, 1.0);
 }
 
 TEST(LatencyUtilsTest, NullInputsThrowTest) {
