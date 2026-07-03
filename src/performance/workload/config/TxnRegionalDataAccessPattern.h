@@ -32,7 +32,7 @@ public:
  */
 class FixedUniformTxnRegionalDataAccessPattern : public AbstractTxnRegionalDataAccessPattern {
 public:
-    FixedUniformTxnRegionalDataAccessPattern(int k_read_key_count, int k_write_key_count)
+    FixedUniformTxnRegionalDataAccessPattern(unsigned int k_read_key_count, unsigned int k_write_key_count)
            : AbstractTxnRegionalDataAccessPattern(
                  (k_read_key_count > 0 && k_write_key_count > 0) ? TxnAccessType::RW :
                  (k_write_key_count > 0) ? TxnAccessType::WO : TxnAccessType::RO
@@ -41,20 +41,20 @@ public:
              kWriteKeyCount(k_write_key_count){
     }
 
-    const int kReadKeyCount;
-    const int kWriteKeyCount;
+    const unsigned int kReadKeyCount;
+    const unsigned int kWriteKeyCount;
 
     static FixedUniformTxnRegionalDataAccessPattern FromJson(const Json::Value& val) {
         if (!val.isObject()) {
             throw std::invalid_argument("FixedUniformTxnRegionalDataAccessPattern must be a JSON object");
         }
-        if (!val.isMember("read_key_count") || !val["read_key_count"].isInt() ||
-            !val.isMember("write_key_count") || !val["write_key_count"].isInt()) {
-            throw std::invalid_argument("FixedUniformTxnRegionalDataAccessPattern missing 'read_key_count' or 'write_key_count'");
+        if (!val.isMember("read_key_count") || !val["read_key_count"].isUInt() ||
+            !val.isMember("write_key_count") || !val["write_key_count"].isUInt()) {
+            throw std::invalid_argument("FixedUniformTxnRegionalDataAccessPattern missing 'read_key_count' or 'write_key_count' as unsigned integers");
         }
         return FixedUniformTxnRegionalDataAccessPattern(
-            val["read_key_count"].asInt(),
-            val["write_key_count"].asInt()
+            val["read_key_count"].asUInt(),
+            val["write_key_count"].asUInt()
         );
     }
 };

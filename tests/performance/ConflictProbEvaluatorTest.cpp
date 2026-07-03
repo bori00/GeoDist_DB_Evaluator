@@ -27,8 +27,8 @@ protected:
 class DummyDataAccessPattern : public AbstractTxnDataAccessPattern {
 public:
     virtual ~DummyDataAccessPattern() = default;
-    int GetTotalReadKeyCount() const override { return 0; }
-    int GetTotalWriteKeyCount() const override { return 0; }
+    unsigned int GetTotalReadKeyCount() const override { return 0; }
+    unsigned int GetTotalWriteKeyCount() const override { return 0; }
 };
 
 // ==========================================

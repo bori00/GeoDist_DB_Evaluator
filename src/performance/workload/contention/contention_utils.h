@@ -7,6 +7,6 @@
 
 namespace performance {
 
-double GetProbOfKeyOverlap(int64_t total_key_count, int key_set_1_count, int key_set_2_count);
+double GetProbOfKeyOverlap(unsigned int total_key_count, unsigned int key_set_1_count, unsigned int key_set_2_count);
 
 }

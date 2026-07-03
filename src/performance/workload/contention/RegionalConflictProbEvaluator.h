@@ -11,12 +11,12 @@ class RegionalConflictProbEvaluator {
 public:
     static ConflictProbability Evaluate(const AbstractTxnRegionalDataAccessPattern &txn_pattern_blocker,
                                          const AbstractTxnRegionalDataAccessPattern &txn_pattern_blocked,
-                                         int64_t keys_per_region_count);
+                                         unsigned int keys_per_region_count);
 
 private:
     static ConflictProbability GetFixedUniform(const FixedUniformTxnRegionalDataAccessPattern &txn_blocker,
                                                const FixedUniformTxnRegionalDataAccessPattern &txn_blocked,
-                                               int64_t keys_per_region_count);
+                                               unsigned int keys_per_region_count);
 };
 
 }

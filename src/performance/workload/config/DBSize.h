@@ -26,13 +26,13 @@ inline DBSize::~DBSize() = default;
 
 class GlobalDBSize : public DBSize {
 public:
-    GlobalDBSize(int region_count, int64_t keys_per_region)
+    GlobalDBSize(int region_count, unsigned int keys_per_region)
         : DBSize(region_count),
           kKeysPerRegionCount(keys_per_region),
-          kTotalKeysCount(static_cast<int64_t>(region_count) * keys_per_region) {}
+          kTotalKeysCount(static_cast<unsigned int>(region_count) * keys_per_region) {}
 
-    const int64_t kKeysPerRegionCount;
-    const int64_t kTotalKeysCount;
+    const unsigned int kKeysPerRegionCount;
+    const unsigned int kTotalKeysCount;
 };
 
 class MultiTableDBSize : public DBSize {
@@ -61,10 +61,10 @@ inline std::shared_ptr<const DBSize> DBSize::FromJson(const Json::Value& val) {
     int region_count = val["region_count"].asInt();
 
     if (val.isMember("keys_per_region_count")) {
-        if (!val["keys_per_region_count"].isInt64()) {
-            throw std::invalid_argument("db_size keys_per_region_count must be an integer");
+        if (!val["keys_per_region_count"].isUInt()) {
+            throw std::invalid_argument("db_size keys_per_region_count must be an unsigned integer");
         }
-        return std::make_shared<const GlobalDBSize>(region_count, val["keys_per_region_count"].asInt64());
+        return std::make_shared<const GlobalDBSize>(region_count, val["keys_per_region_count"].asUInt());
     } else if (val.isMember("tables")) {
         if (!val["tables"].isObject()) {
             throw std::invalid_argument("db_size 'tables' must be an object");
@@ -73,10 +73,10 @@ inline std::shared_ptr<const DBSize> DBSize::FromJson(const Json::Value& val) {
         const auto& tables_val = val["tables"];
         for (const auto& name : tables_val.getMemberNames()) {
             const auto& t_val = tables_val[name];
-            if (!t_val.isObject() || !t_val.isMember("keys_per_region_count") || !t_val["keys_per_region_count"].isInt64()) {
-                throw std::invalid_argument("Table db_size must specify keys_per_region_count");
+            if (!t_val.isObject() || !t_val.isMember("keys_per_region_count") || !t_val["keys_per_region_count"].isUInt()) {
+                throw std::invalid_argument("Table db_size must specify keys_per_region_count as an unsigned integer");
             }
-            table_sizes[name] = std::make_shared<const GlobalDBSize>(region_count, t_val["keys_per_region_count"].asInt64());
+            table_sizes[name] = std::make_shared<const GlobalDBSize>(region_count, t_val["keys_per_region_count"].asUInt());
         }
         return std::make_shared<const MultiTableDBSize>(region_count, std::move(table_sizes));
     } else {
