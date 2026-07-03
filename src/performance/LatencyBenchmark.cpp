@@ -1,12 +1,10 @@
-//
-// Created by bori on 6/29/26.
-//
-
 #include "LatencyBenchmark.h"
 #include "BenchmarkConfig.h"
 #include "DSQLLatencyAndAbortEstimator.h"
 #include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include <iostream>
+#include <cstdlib>
 
 namespace performance {
 
@@ -78,8 +76,12 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                     overall_lats,
                     abort_rates
                 });
+            } catch (const std::exception& e) {
+                std::cerr << "Error running model '" << model_name << "' on workload '" << b_workload->name << "': " << e.what() << "\n";
+                std::exit(1);
             } catch (...) {
-                // If a model is not supported for a particular workload configuration, skip
+                std::cerr << "Unknown error running model '" << model_name << "' on workload '" << b_workload->name << "'\n";
+                std::exit(1);
             }
         }
     }
@@ -106,8 +108,12 @@ std::vector<ConflictBenchmarkResult> LatencyBenchmark::RunConflictEvaluation() c
                         j,
                         cp
                     });
+                } catch (const std::exception& e) {
+                    std::cerr << "Error evaluating conflict between txn index " << i << " and " << j << " on workload '" << b_workload->name << "': " << e.what() << "\n";
+                    std::exit(1);
                 } catch (...) {
-                    // Skip if evaluation fails or is unsupported
+                    std::cerr << "Unknown error evaluating conflict between txn index " << i << " and " << j << " on workload '" << b_workload->name << "'\n";
+                    std::exit(1);
                 }
             }
         }
