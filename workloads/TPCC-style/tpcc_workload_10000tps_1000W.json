@@ -1,0 +1,268 @@
+{
+  "name": "TPCC-style-workload",
+  "db_size": {
+    "region_count": 3,
+    "tables": {
+      "Item": {
+        "keys_per_region_count": 33333
+      },
+      "Warehouse": {
+        "keys_per_region_count": 1000
+      },
+      "District": {
+        "keys_per_region_count": 10000
+      },
+      "Customer": {
+        "keys_per_region_count": 30000000
+      },
+      "Stock": {
+        "keys_per_region_count": 100000000
+      },
+      "Orders": {
+        "keys_per_region_count": 30000000
+      },
+      "New-Order": {
+        "keys_per_region_count": 9000000
+      },
+      "Order-Line": {
+        "keys_per_region_count": 300000000
+      },
+      "History": {
+        "keys_per_region_count": 30000000
+      }
+    }
+  },
+  "txn_per_second": 10000,
+  "txn_types": [
+    {
+      "name": "NewOrder-Home",
+      "proportion": 0.45,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "MRR",
+      "PerTablePattern": {
+        "tables": {
+          "Warehouse": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 0
+                }
+              }
+            }
+          },
+          "District": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "Customer": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 0
+                }
+              }
+            }
+          },
+          "Item": {
+            "GlobalPattern": {
+              "read_key_count": 10,
+              "write_key_count": 0
+            }
+          },
+          "Stock": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 10,
+                  "write_key_count": 10
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "NewOrder-Remote",
+      "proportion": 0.05,
+      "distribution": "MR",
+      "locality": "Home",
+      "replication": "MRR",
+      "PerTablePattern": {
+        "tables": {
+          "Warehouse": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 0
+                }
+              }
+            }
+          },
+          "District": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "Customer": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 0
+                }
+              }
+            }
+          },
+          "Item": {
+            "GlobalPattern": {
+              "read_key_count": 10,
+              "write_key_count": 0
+            }
+          },
+          "Stock": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 1,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 9,
+                  "write_key_count": 9
+                }
+              },
+              "remote_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Payment-CustomerLocal",
+      "proportion": 0.425,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "MRR",
+      "PerTablePattern": {
+        "tables": {
+          "Warehouse": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "District": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "Customer": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 3,
+                  "write_key_count": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Payment-CustomerRemote",
+      "proportion": 0.725,
+      "distribution": "MR",
+      "locality": "Home",
+      "replication": "MRR",
+      "PerTablePattern": {
+        "tables": {
+          "Warehouse": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "District": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "Customer": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 3,
+                  "write_key_count": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
