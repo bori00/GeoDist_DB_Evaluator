@@ -26,7 +26,7 @@ static LatencyRow ExtractRow(const std::shared_ptr<Latency>& latency) {
     } else if (auto dist_lat = std::dynamic_pointer_cast<DistributionOfLatency>(latency)) {
         double median = dist_lat->GetPercentile(0.50);
         return {
-            median, // avg is median for now
+            dist_lat->GetAverage(),
             dist_lat->GetPercentile(0.25),
             median,
             dist_lat->GetPercentile(0.75),

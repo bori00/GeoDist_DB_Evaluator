@@ -195,6 +195,10 @@ TPCC-style-workload-100tps-10000W,SpannerWithStallTime,0,NewOrder-Home,SR_Home_M
 TPCC-style-workload-100tps-10000W,SpannerWithStallTime,1,NewOrder-Remote,MR_Home_MRR,0,0.000550957
 TPCC-style-workload-100tps-10000W,SpannerWithStallTime,2,Payment-CustomerLocal,SR_Home_MRR,0,0.0018477
 TPCC-style-workload-100tps-10000W,SpannerWithStallTime,3,Payment-CustomerRemote,MR_Home_MRR,0,0.000550956
+TPCC-style-workload-1000tps-3W,DSQL,0,NewOrder-Home,SR_Home_MRR,0,0.873946
+TPCC-style-workload-1000tps-3W,DSQL,1,NewOrder-Remote,MR_Home_MRR,0,0.980163
+TPCC-style-workload-1000tps-3W,DSQL,2,Payment-CustomerLocal,SR_Home_MRR,0,1
+TPCC-style-workload-1000tps-3W,DSQL,3,Payment-CustomerRemote,MR_Home_MRR,0,1
 TPCC-style-workload-1000tps-3W,SpannerNetworkingOnly,0,NewOrder-Home,SR_Home_MRR,0,0
 TPCC-style-workload-1000tps-3W,SpannerNetworkingOnly,1,NewOrder-Remote,MR_Home_MRR,0,0
 TPCC-style-workload-1000tps-3W,SpannerNetworkingOnly,2,Payment-CustomerLocal,SR_Home_MRR,0,0

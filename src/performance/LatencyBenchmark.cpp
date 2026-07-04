@@ -1,12 +1,11 @@
-//
-// Created by bori on 6/29/26.
-//
-
 #include "LatencyBenchmark.h"
 #include "BenchmarkConfig.h"
 #include "DSQLLatencyAndAbortEstimator.h"
 #include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
+#include <iostream>
+#include <cstdlib>
 
 namespace performance {
 
@@ -26,6 +25,10 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
         } else if (model_name == "SpannerWithStallTime") {
             AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "SingleRegionAuroraDB") {
+            AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -53,6 +56,9 @@ void LatencyBenchmark::AddDefaultModels() {
     AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
+    AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
 }
 
 std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
@@ -78,8 +84,12 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                     overall_lats,
                     abort_rates
                 });
+            } catch (const std::exception& e) {
+                std::cerr << "Error running model '" << model_name << "' on workload '" << b_workload->name << "': " << e.what() << "\n";
+                std::exit(1);
             } catch (...) {
-                // If a model is not supported for a particular workload configuration, skip
+                std::cerr << "Unknown error running model '" << model_name << "' on workload '" << b_workload->name << "'\n";
+                std::exit(1);
             }
         }
     }
@@ -106,8 +116,12 @@ std::vector<ConflictBenchmarkResult> LatencyBenchmark::RunConflictEvaluation() c
                         j,
                         cp
                     });
+                } catch (const std::exception& e) {
+                    std::cerr << "Error evaluating conflict between txn index " << i << " and " << j << " on workload '" << b_workload->name << "': " << e.what() << "\n";
+                    std::exit(1);
                 } catch (...) {
-                    // Skip if evaluation fails or is unsupported
+                    std::cerr << "Unknown error evaluating conflict between txn index " << i << " and " << j << " on workload '" << b_workload->name << "'\n";
+                    std::exit(1);
                 }
             }
         }

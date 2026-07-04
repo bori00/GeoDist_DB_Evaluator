@@ -79,6 +79,8 @@ add_library(performance
         src/performance/io/BenchmarkConfig.cpp
         src/performance/io/BenchmarkConfig.h
         src/performance/workload/config/Environment.h
+        src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -134,6 +136,7 @@ add_executable(reliability_tests
         tests/performance/ConcurrentTransactionCountEstimatorTest.cpp
         tests/performance/DistributionOfLatencyTest.cpp
         tests/performance/DSQLLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SingleRegionAuroraDBLatencyAndAbortEstimatorTest.cpp
         tests/performance/SpannerNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/SpannerWithStallTimeLatencyAndAbortEstimatorTest.cpp
         tests/performance/latency_utils_test.cpp
