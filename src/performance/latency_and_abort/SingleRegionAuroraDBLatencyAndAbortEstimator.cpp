@@ -19,32 +19,27 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
     abort_latencies_.reserve(workload.kTxnTypes.size());
     abort_rates_.reserve(workload.kTxnTypes.size());
     pre_commit_in_DB_latencies_ms_.reserve(workload.kTxnTypes.size());
-    commit_in_DB_latencies_ms_.reserve(workload.kTxnTypes.size());
 
     // 1. First, calculate all latency distributions
     for (const auto& txn_type_data : workload.kTxnTypes) {
         const auto& txn_type = txn_type_data.kTxnType;
         
-        double success_latency_in_DB_ms = 0.0;
+        // Calculate abort latency / pre-commit latency in DB (does not include write time)
+        double abort_latency_in_DB_ms = 0.0;
         if (txn_type.kTxnDataAccessPattern->GetTotalReadKeyCount() > 0) {
-            success_latency_in_DB_ms += environment::kInRegionTxnReadTimeMs;
+            abort_latency_in_DB_ms += environment::kInRegionTxnReadTimeMs;
         }
-        success_latency_in_DB_ms += environment::kComputeTimeMs;
+        abort_latency_in_DB_ms += environment::kComputeTimeMs;
+
+        pre_commit_in_DB_latencies_ms_.push_back(abort_latency_in_DB_ms);
+
+        // Success latency in DB includes write time if it exists
+        double success_latency_in_DB_ms = abort_latency_in_DB_ms;
         if (txn_type.kTxnDataAccessPattern->GetTotalWriteKeyCount() > 0) {
             success_latency_in_DB_ms += environment::kInRegionTxnWriteTimeMs;
         }
         
         success_latencies_in_DB_.push_back(std::make_shared<ConstantLatency>(success_latency_in_DB_ms));
-
-        // Calculate commit and pre-commit latencies inside the DB
-        double commit_in_DB_latency_ms = 0.0;
-        if (txn_type.kTxnDataAccessPattern->GetTotalWriteKeyCount() > 0) {
-            commit_in_DB_latency_ms = environment::kInRegionTxnWriteTimeMs;
-        }
-        double pre_commit_in_DB_latency_ms = success_latency_in_DB_ms - commit_in_DB_latency_ms;
-
-        pre_commit_in_DB_latencies_ms_.push_back(pre_commit_in_DB_latency_ms);
-        commit_in_DB_latencies_ms_.push_back(commit_in_DB_latency_ms);
 
         // Calculate total success latency distribution
         std::vector<ValueAndProb<double>> success_dist;
@@ -58,13 +53,6 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
         }
         auto total_success_latency = std::make_shared<DistributionOfLatency>(success_dist);
         total_success_latencies_.push_back(total_success_latency);
-
-        // Calculate abort latency in DB (does not include write time)
-        double abort_latency_in_DB_ms = 0.0;
-        if (txn_type.kTxnDataAccessPattern->GetTotalReadKeyCount() > 0) {
-            abort_latency_in_DB_ms += environment::kInRegionTxnReadTimeMs;
-        }
-        abort_latency_in_DB_ms += environment::kComputeTimeMs;
 
         // Calculate total abort latency distribution
         std::vector<ValueAndProb<double>> abort_dist;
@@ -160,8 +148,5 @@ const std::vector<double>& SingleRegionAuroraDBLatencyAndAbortEstimator::GetPreC
     return pre_commit_in_DB_latencies_ms_;
 }
 
-const std::vector<double>& SingleRegionAuroraDBLatencyAndAbortEstimator::GetCommitInDBLatenciesMs() const {
-    return commit_in_DB_latencies_ms_;
-}
 
 } // namespace performance

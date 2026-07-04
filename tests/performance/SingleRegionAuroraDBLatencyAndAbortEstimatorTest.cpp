@@ -64,6 +64,22 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     EXPECT_DOUBLE_EQ(success_latencies_in_db[2]->GetDistribution()[0].value, 18.0);
     EXPECT_DOUBLE_EQ(success_latencies_in_db[3]->GetDistribution()[0].value, 6.0);
 
+    // Verify cached pre-commit latencies
+    auto pre_commit_latencies = estimator.GetPreCommitInDBLatenciesMs();
+    ASSERT_EQ(pre_commit_latencies.size(), 4);
+
+    // 1. Read-Only (success 12 ms, pre-commit 12 ms)
+    EXPECT_DOUBLE_EQ(pre_commit_latencies[0], 12.0);
+
+    // 2. Write-Only (success 12 ms, pre-commit 6 ms)
+    EXPECT_DOUBLE_EQ(pre_commit_latencies[1], 6.0);
+
+    // 3. Read-Write (success 18 ms, pre-commit 12 ms)
+    EXPECT_DOUBLE_EQ(pre_commit_latencies[2], 12.0);
+
+    // 4. Empty (success 6 ms, pre-commit 6 ms)
+    EXPECT_DOUBLE_EQ(pre_commit_latencies[3], 6.0);
+
     // Verify total success latencies (distributions with p=1/3 for local, p=2/3 for remote)
     // 1. Read-Only (12 ms in-DB, 212 ms remote)
     const auto& dist_ro = total_success_latencies[0]->GetDistribution();

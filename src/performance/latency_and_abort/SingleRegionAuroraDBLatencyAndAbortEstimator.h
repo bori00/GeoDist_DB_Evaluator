@@ -37,7 +37,8 @@ namespace performance {
  * 2. Term 2 & 3 (P_out_and_commit): Probability that at least one concurrent transaction of type C
  *    exhibits an outgoing RW antidependency T_b -> T_c AND commits before T_b finishes executing.
  *    - For a single transaction of type C, the probability of both conditions holding is:
- *      P_both = P_RW(B, C) * (D_b / (D_b + D_c))
+ *      P_both = P_RW(B, C) * (D_b_pre_commit / (D_b_pre_commit + D_c_pre_commit))
+ *      where D_b_pre_commit and D_c_pre_commit are the pre-commit latencies inside the DB (excluding write/commit time).
  *    - The expected concurrent transactions of type C is N_C = R_C * (D_b + D_c).
  *    - P_out_and_commit = 1 - \prod_C (1 - P_both)^N_C
  *
@@ -59,8 +60,6 @@ public:
 
     const std::vector<double>& GetPreCommitInDBLatenciesMs() const;
 
-    const std::vector<double>& GetCommitInDBLatenciesMs() const;
-
     double CalculateAbortProbability(size_t txn_B_idx) const;
 
 private:
@@ -69,7 +68,6 @@ private:
     std::vector<std::shared_ptr<Latency>> abort_latencies_;
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;
     std::vector<double> pre_commit_in_DB_latencies_ms_;
-    std::vector<double> commit_in_DB_latencies_ms_;
 };
 
 }
