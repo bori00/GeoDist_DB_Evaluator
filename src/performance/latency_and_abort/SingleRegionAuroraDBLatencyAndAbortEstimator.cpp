@@ -1,6 +1,9 @@
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include "../workload/config/Environment.h"
 #include "../workload/config/TxnDataAccessPattern.h"
+#include "../workload/contention/ConflictProbEvaluator.h"
+#include "../workload/contention/ConcurrentTransactionCountEstimator.h"
+#include <cmath>
 
 namespace performance {
 
@@ -16,6 +19,7 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
     abort_latencies_.reserve(workload.kTxnTypes.size());
     abort_rates_.reserve(workload.kTxnTypes.size());
 
+    // 1. First, calculate all latency distributions
     for (const auto& txn_type_data : workload.kTxnTypes) {
         const auto& txn_type = txn_type_data.kTxnType;
         
@@ -62,8 +66,65 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
         }
         auto total_abort_latency = std::make_shared<DistributionOfLatency>(abort_dist);
         abort_latencies_.push_back(total_abort_latency);
-        abort_rates_.push_back(std::make_shared<AbortRate>(0.0));
     }
+
+    // 2. Second, calculate all abort rates
+    for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
+        double p_abort = CalculateAbortProbability(i);
+        abort_rates_.push_back(std::make_shared<AbortRate>(p_abort));
+    }
+}
+
+double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(size_t txn_B_idx) const {
+    if (txn_B_idx >= kWorkload.kTxnTypes.size()) {
+        throw std::out_of_range("Transaction index out of range");
+    }
+
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    
+    double D_b = success_latencies_in_DB_[txn_B_idx]->GetAverage();
+
+    // 1. Term 1: P(there exists an RW antidependency T_a -> T_b)
+    // P_in = 1 - \prod_A (1 - P_RW(A, B))^(R_A * (D_a + D_b))
+    double p_no_in = 1.0;
+    for (size_t a_idx = 0; a_idx < num_txns; ++a_idx) {
+        const auto& txn_A = kWorkload.kTxnTypes[a_idx].kTxnType;
+        double D_a = success_latencies_in_DB_[a_idx]->GetAverage();
+        double R_A = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[a_idx].kProportion;
+        
+        ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+            *txn_A.kTxnDataAccessPattern,
+            *kWorkload.kTxnTypes[txn_B_idx].kTxnType.kTxnDataAccessPattern,
+            *kDBSize
+        );
+        double p_rw = cp.prob_rw;
+        double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, D_a + D_b);
+        p_no_in *= std::pow(1.0 - p_rw, nr_concurrent_A);
+    }
+    double p_in = 1.0 - p_no_in;
+
+    // 2 & 3. Term 2 & 3: Outgoing RW antidependency (T_b -> T_c) and commit probability
+    double p_no_out_and_commit = 1.0;
+    for (size_t c_idx = 0; c_idx < num_txns; ++c_idx) {
+        const auto& txn_C = kWorkload.kTxnTypes[c_idx].kTxnType;
+        double D_c = success_latencies_in_DB_[c_idx]->GetAverage();
+        double R_C = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[c_idx].kProportion;
+        
+        ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+            *kWorkload.kTxnTypes[txn_B_idx].kTxnType.kTxnDataAccessPattern,
+            *txn_C.kTxnDataAccessPattern,
+            *kDBSize
+        );
+        double p_rw = cp.prob_rw;
+        double nr_concurrent_C = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_C, D_b + D_c);
+        
+        // Probability that a single transaction of type C has an RW antidependency AND commits while B is executing
+        double p_both = p_rw * (D_b / (D_b + D_c));
+        p_no_out_and_commit *= std::pow(1.0 - p_both, nr_concurrent_C);
+    }
+    double p_out_and_commit = 1.0 - p_no_out_and_commit;
+
+    return p_in * p_out_and_commit;
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() {

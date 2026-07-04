@@ -37,6 +37,8 @@ public:
 
     const std::vector<std::shared_ptr<Latency>>& GetSuccessLatenciesInDB() const;
 
+    double CalculateAbortProbability(size_t txn_B_idx) const;
+
 private:
     std::vector<std::shared_ptr<Latency>> success_latencies_in_DB_;
     std::vector<std::shared_ptr<Latency>> total_success_latencies_;

@@ -60,6 +60,7 @@ class Latency {
 public:
     virtual ~Latency() = default;
     virtual const std::vector<ValueAndProb<double>>& GetDistribution() const = 0;
+    virtual double GetAverage() const = 0;
 };
 
 class ConstantLatency : public Latency {
@@ -72,6 +73,10 @@ public:
 
     const std::vector<ValueAndProb<double>>& GetDistribution() const override {
         return kDistribution;
+    }
+
+    double GetAverage() const override {
+        return kLatencyMs;
     }
 
 private:
@@ -106,7 +111,7 @@ public:
         return kIncSortedValuesAndProbs;
     }
 
-    double GetAverage() const {
+    double GetAverage() const override {
         double avg = 0.0;
         for (const auto& vp : kIncSortedValuesAndProbs) {
             avg += vp.value * vp.prob;
