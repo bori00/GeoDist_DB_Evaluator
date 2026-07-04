@@ -2,7 +2,10 @@
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
+#include "ConflictProbEvaluator.h"
+#include "ConcurrentTransactionCountEstimator.h"
 #include <memory>
+#include <iostream>
 
 namespace performance {
 
@@ -128,9 +131,20 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     EXPECT_DOUBLE_EQ(abort_dist_empty[1].prob, 2.0 / 3.0);
 
     // Verify abort rates
-    for (size_t i = 0; i < 4; ++i) {
-        EXPECT_DOUBLE_EQ(abort_rates[i]->GetRate(0), 0.0);
-    }
+    // RO: abort rate should be exactly 0
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
+    // WO: abort rate should be exactly 0
+    EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.0);
+    // RW: abort rate should be > 0 due to read/write conflict with itself/others
+    EXPECT_GT(abort_rates[2]->GetRate(0), 0.0);
+    // Empty: abort rate should be exactly 0
+    EXPECT_DOUBLE_EQ(abort_rates[3]->GetRate(0), 0.0);
+
+    // Double check that CalculateAbortProbability returns matching values
+    EXPECT_DOUBLE_EQ(estimator.CalculateAbortProbability(0), 0.0);
+    EXPECT_DOUBLE_EQ(estimator.CalculateAbortProbability(1), 0.0);
+    EXPECT_GT(estimator.CalculateAbortProbability(2), 0.0);
+    EXPECT_DOUBLE_EQ(estimator.CalculateAbortProbability(3), 0.0);
 }
 
 TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculationSingleRegion) {
@@ -170,6 +184,67 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     ASSERT_EQ(abort_dist.size(), 1);
     EXPECT_DOUBLE_EQ(abort_dist[0].value, 12.0);
     EXPECT_DOUBLE_EQ(abort_dist[0].prob, 1.0);
+}
+
+TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation) {
+    // Exact mathematical validation of the abort rate calculation under a simple workload:
+    // - Region count k = 1
+    // - Database total key count = 2
+    // - Workload: 100% ReadWrite transaction (1 read, 1 write)
+    // - Workload rate = 100 tps
+    //
+    // Latencies:
+    // - Read time: 6 ms, Compute time: 6 ms, Write time: 6 ms
+    // - In-DB latency D = 6 + 6 + 6 = 18 ms.
+    // - Since k = 1, average latency is 18 ms.
+    //
+    // Conflict Probability:
+    // - Using total keys = 2, read keys = 1, write keys = 1:
+    // - p_rw = 1 - (binomial(2-1, 1) / binomial(2, 1)) = 1 - (1/2) = 0.5
+    //
+    // Concurrency:
+    // - Overlap window is D_b + D_c = 18 + 18 = 36 ms.
+    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
+    //
+    // Term 1 (P_in):
+    // - p_no_in = (1 - 0.5) ^ 3.6 = 0.5 ^ 3.6
+    // - P_in = 1 - 0.5 ^ 3.6
+    //
+    // Term 2 & 3 (P_out_and_commit):
+    // - p_both = p_rw * (D_b / (D_b + D_c)) = 0.5 * (18 / 36) = 0.25
+    // - p_no_out_and_commit = (1 - 0.25) ^ 3.6 = 0.75 ^ 3.6
+    // - P_out_and_commit = 1 - 0.75 ^ 3.6
+    //
+    // Expected Abort Probability:
+    // - P_abort = P_in * P_out_and_commit
+    // - P_abort = (1 - 0.5^3.6) * (1 - 0.75^3.6)
+    // - 0.5^3.6 ≈ 0.0824692695586
+    // - 0.75^3.6 ≈ 0.354993906169
+    // - P_in ≈ 0.917530730441
+    // - P_out_and_commit ≈ 0.645006093831
+    // - P_abort ≈ 0.917530730441 * 0.645006093831 ≈ 0.591813190974
+
+    auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo, pattern, "ReadWrite");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_rw, 1.0}
+    };
+
+    auto workload = std::make_shared<Workload>(100, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 2); // k = 1 region, 2 total keys
+
+    SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
+
+    double calculated_abort_rate = estimator.CalculateAbortProbability(0);
+    double expected_abort_rate = 0.591813190974;
+
+    EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-9);
+    
+    auto abort_rates = estimator.GetAbortRateForTransactionTypes();
+    ASSERT_EQ(abort_rates.size(), 1);
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-9);
 }
 
 } // namespace performance

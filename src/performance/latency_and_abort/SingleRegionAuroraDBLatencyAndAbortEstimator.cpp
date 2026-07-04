@@ -81,7 +81,6 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     }
 
     size_t num_txns = kWorkload.kTxnTypes.size();
-    
     double D_b = success_latencies_in_DB_[txn_B_idx]->GetAverage();
 
     // 1. Term 1: P(there exists an RW antidependency T_a -> T_b)
