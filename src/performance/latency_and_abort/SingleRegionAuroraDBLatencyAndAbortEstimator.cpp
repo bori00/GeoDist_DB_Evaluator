@@ -103,6 +103,7 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     double p_in = 1.0 - p_no_in;
 
     // 2 & 3. Term 2 & 3: Outgoing RW antidependency (T_b -> T_c) and commit probability
+    // TODO: for the prob of C committing earlier, we should not consider the write time for either transaction
     double p_no_out_and_commit = 1.0;
     for (size_t c_idx = 0; c_idx < num_txns; ++c_idx) {
         const auto& txn_C = kWorkload.kTxnTypes[c_idx].kTxnType;
