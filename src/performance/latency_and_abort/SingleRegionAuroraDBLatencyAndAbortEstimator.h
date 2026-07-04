@@ -8,22 +8,42 @@
 namespace performance {
 
 /**
- * We assume a SSI CC algorithm, as in PostgreSQL with some simplifications.
+ * Estimator for a Single-Region Aurora-style DB setup using Serializable Snapshot Isolation (SSI).
  *
- * Recap of the SSI theorem (Fekete et al.): Every cycle in the serialization history graph contains a sequence of edges
- * T_a -(RW)-> T_b -(RW)-> T_c where each edge is an RW-antidependency. Furthermore, T_c must be the first transaction in
- * the cycle to commit.
+ * Latency Modeling:
+ * - Success Latency in DB: ReadTime (if reading) + ComputeTime + WriteTime (if writing).
+ * - Abort Latency in DB: ReadTime (if reading) + ComputeTime. Writes are omitted since aborted
+ *   transactions do not perform/commit writes.
+ * - Network Round-Trip time (WRTT): For k regions, we assume a client is co-located with the DB region
+ *   with probability 1/k (local txn, no extra network delay), and is in a remote region with probability
+ *   (k - 1)/k (incurring 1 WRTT).
+ * - Success/Abort Latency Distributions:
+ *   - Local transactions: latency_in_DB, with probability 1/k.
+ *   - Remote transactions: latency_in_DB + WRTT, with probability (k - 1)/k.
  *
- * Specifically, we model P(Abort of T_b) = P(there exists an RW antidependency T_a -> T_b) * P(there exists an RW antidependneyc T_b -> T_c) *
- * * P(T_c committed already, while T_b is still executing).
+ * Serializable Snapshot Isolation (SSI) Abort Probability Model:
+ * - Based on the SSI cycle theorem (Fekete et al.): Any serialization anomaly (cycle in the graph)
+ *   involves a dependency chain: T_a --(RW)--> T_b --(RW)--> T_c, where T_c is the first to commit.
+ * - We model the probability that transaction T_b aborts as:
+ *   P(Abort of T_b) = P(there exists an incoming RW antidependency T_a -> T_b) *
+ *                     P(there exists an outgoing RW antidependency T_b -> T_c AND T_c commits before T_b).
  *
- * Assuming transaction durations D_a, D_b, D_c, transaction rates R_a, R_b, R_c, and RW conflict probs P_RW(A, B), P_RW(B, C):
- * * The "overlap window" of T_a and T_b, to be concurrent, is D_a + D_b, the number of transactions of type A concurrent with B is
- *      R_A * (D_a + D_b). The prob that there is at least an incoming RW dependency of type A to B is 1 - (1 - P_RW(A, B))^(R_A * (D_a + D_b))
- * * Similarly, the probability of an outgoing RW dependency from B to a transaction of type C is 1 - (1 - P_RW(B, C))^(R_C * (D_b + D_c))
- * * The probability that a given concurrent transaction of type C commits before B can be estimated as D_b / (D_b + D_c). Assuming
- *      k concurrent transaction of type C which are involved in a chain, the probability that at least one of them commits while B is executing is
- *      1 - (D_c / (D_b + D_c))^k
+ * Mathematical Formulation:
+ * 1. Term 1 (P_in): Probability of at least one incoming RW antidependency from any concurrent T_a.
+ *    - For a transaction type A, the concurrency window with B is D_a + D_b.
+ *    - Expected concurrent transactions of type A is N_A = R_A * (D_a + D_b).
+ *    - P_in = 1 - \prod_A (1 - P_RW(A, B))^N_A
+ *
+ * 2. Term 2 & 3 (P_out_and_commit): Probability that at least one concurrent transaction of type C
+ *    exhibits an outgoing RW antidependency T_b -> T_c AND commits before T_b finishes executing.
+ *    - For a single transaction of type C, the probability of both conditions holding is:
+ *      P_both = P_RW(B, C) * (D_b / (D_b + D_c))
+ *    - The expected concurrent transactions of type C is N_C = R_C * (D_b + D_c).
+ *    - P_out_and_commit = 1 - \prod_C (1 - P_both)^N_C
+ *
+ * Contention Durations (D_a, D_b, D_c):
+ * - Durations are represented by the in-DB latencies, as client-to-DB network roundtrip times
+ *   occur outside the DB and do not contribute to transaction contention inside the DB storage engine.
  */
 class SingleRegionAuroraDBLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
