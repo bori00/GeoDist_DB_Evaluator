@@ -57,6 +57,10 @@ public:
 
     const std::vector<std::shared_ptr<Latency>>& GetSuccessLatenciesInDB() const;
 
+    const std::vector<double>& GetPreCommitInDBLatenciesMs() const;
+
+    const std::vector<double>& GetCommitInDBLatenciesMs() const;
+
     double CalculateAbortProbability(size_t txn_B_idx) const;
 
 private:
@@ -64,6 +68,8 @@ private:
     std::vector<std::shared_ptr<Latency>> total_success_latencies_;
     std::vector<std::shared_ptr<Latency>> abort_latencies_;
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;
+    std::vector<double> pre_commit_in_DB_latencies_ms_;
+    std::vector<double> commit_in_DB_latencies_ms_;
 };
 
 }

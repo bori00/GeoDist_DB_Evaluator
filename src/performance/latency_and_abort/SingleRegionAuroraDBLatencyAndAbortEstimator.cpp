@@ -18,6 +18,8 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
     total_success_latencies_.reserve(workload.kTxnTypes.size());
     abort_latencies_.reserve(workload.kTxnTypes.size());
     abort_rates_.reserve(workload.kTxnTypes.size());
+    pre_commit_in_DB_latencies_ms_.reserve(workload.kTxnTypes.size());
+    commit_in_DB_latencies_ms_.reserve(workload.kTxnTypes.size());
 
     // 1. First, calculate all latency distributions
     for (const auto& txn_type_data : workload.kTxnTypes) {
@@ -33,6 +35,16 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
         }
         
         success_latencies_in_DB_.push_back(std::make_shared<ConstantLatency>(success_latency_in_DB_ms));
+
+        // Calculate commit and pre-commit latencies inside the DB
+        double commit_in_DB_latency_ms = 0.0;
+        if (txn_type.kTxnDataAccessPattern->GetTotalWriteKeyCount() > 0) {
+            commit_in_DB_latency_ms = environment::kInRegionTxnWriteTimeMs;
+        }
+        double pre_commit_in_DB_latency_ms = success_latency_in_DB_ms - commit_in_DB_latency_ms;
+
+        pre_commit_in_DB_latencies_ms_.push_back(pre_commit_in_DB_latency_ms);
+        commit_in_DB_latencies_ms_.push_back(commit_in_DB_latency_ms);
 
         // Calculate total success latency distribution
         std::vector<ValueAndProb<double>> success_dist;
@@ -103,7 +115,6 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     double p_in = 1.0 - p_no_in;
 
     // 2 & 3. Term 2 & 3: Outgoing RW antidependency (T_b -> T_c) and commit probability
-    // TODO: for the prob of C committing earlier, we should not consider the write time for either transaction
     double p_no_out_and_commit = 1.0;
     for (size_t c_idx = 0; c_idx < num_txns; ++c_idx) {
         const auto& txn_C = kWorkload.kTxnTypes[c_idx].kTxnType;
@@ -116,11 +127,13 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
             *kDBSize
         );
         double p_rw = cp.prob_rw;
-        double nr_concurrent_C = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_C, D_b + D_c);
-        
-        // Probability that a single transaction of type C has an RW antidependency AND commits while B is executing
-        double p_both = p_rw * (D_b / (D_b + D_c));
-        p_no_out_and_commit *= std::pow(1.0 - p_both, nr_concurrent_C);
+
+        // For C to be concurrent with B, and still commit earlier than B, it must have started at most before B started
+        // and at least pre_commit_time_C before the commit time of B. This results in a time interval of length
+        // D_C + pre_commit_time_B - pre_commit_time_C.
+        double nr_concurrent_earlier_commit_C = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_C, D_c + pre_commit_in_DB_latencies_ms_[txn_B_idx] - pre_commit_in_DB_latencies_ms_[c_idx]);
+
+        p_no_out_and_commit *= std::pow(1.0 - p_rw, nr_concurrent_earlier_commit_C);
     }
     double p_out_and_commit = 1.0 - p_no_out_and_commit;
 
@@ -141,6 +154,14 @@ std::vector<std::shared_ptr<AbortRate>> SingleRegionAuroraDBLatencyAndAbortEstim
 
 const std::vector<std::shared_ptr<Latency>>& SingleRegionAuroraDBLatencyAndAbortEstimator::GetSuccessLatenciesInDB() const {
     return success_latencies_in_DB_;
+}
+
+const std::vector<double>& SingleRegionAuroraDBLatencyAndAbortEstimator::GetPreCommitInDBLatenciesMs() const {
+    return pre_commit_in_DB_latencies_ms_;
+}
+
+const std::vector<double>& SingleRegionAuroraDBLatencyAndAbortEstimator::GetCommitInDBLatenciesMs() const {
+    return commit_in_DB_latencies_ms_;
 }
 
 } // namespace performance
