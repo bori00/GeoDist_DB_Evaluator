@@ -247,4 +247,65 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation)
     EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-9);
 }
 
+TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValidation) {
+    // Exact mathematical validation of the abort rate calculation under a multi-region workload:
+    // - Region count k = 3
+    // - Database total key count = 6 (keys per region = 2)
+    // - Workload: 100% ReadWrite transaction (1 read, 1 write)
+    // - Workload rate = 100 tps
+    //
+    // Latencies:
+    // - Read time: 6 ms, Compute time: 6 ms, Write time: 6 ms
+    // - In-DB latency D = 6 + 6 + 6 = 18 ms.
+    // - Average in-DB latency is 18 ms.
+    //
+    // Conflict Probability:
+    // - Using total keys = 6, read keys = 1, write keys = 1:
+    // - p_rw = 1 - (binomial(6-1, 1) / binomial(6, 1)) = 1 - (5/6) = 1/6
+    //
+    // Concurrency:
+    // - Overlap window is D_b + D_c = 18 + 18 = 36 ms.
+    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
+    //
+    // Term 1 (P_in):
+    // - p_no_in = (5/6) ^ 3.6
+    // - P_in = 1 - (5/6) ^ 3.6
+    //
+    // Term 2 & 3 (P_out_and_commit):
+    // - p_both = p_rw * (D_b / (D_b + D_c)) = (1/6) * (18 / 36) = 1/12
+    // - p_no_out_and_commit = (11/12) ^ 3.6
+    // - P_out_and_commit = 1 - (11/12) ^ 3.6
+    //
+    // Expected Abort Probability:
+    // - P_abort = P_in * P_out_and_commit
+    // - P_abort = (1 - (5/6)^3.6) * (1 - (11/12)^3.6)
+    // - (5/6)^3.6 ≈ 0.518737751765
+    // - (11/12)^3.6 ≈ 0.731074149865
+    // - P_in ≈ 0.481262248235
+    // - P_out_and_commit ≈ 0.268925850135
+    // - P_abort ≈ 0.481262248235 * 0.268925850135 ≈ 0.129424169042
+
+    auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo, pattern, "ReadWrite");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_rw, 1.0}
+    };
+
+    auto workload = std::make_shared<Workload>(100, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(3, 2); // k = 3 regions, 6 total keys
+
+    SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
+
+    double calculated_abort_rate = estimator.CalculateAbortProbability(0);
+    double expected_abort_rate = 0.129424169042;
+
+    EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-9);
+    
+    auto abort_rates = estimator.GetAbortRateForTransactionTypes();
+    ASSERT_EQ(abort_rates.size(), 1);
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-9);
+}
+
 } // namespace performance
