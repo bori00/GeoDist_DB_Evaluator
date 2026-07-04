@@ -3,6 +3,7 @@
 #include "DSQLLatencyAndAbortEstimator.h"
 #include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -24,6 +25,10 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
         } else if (model_name == "SpannerWithStallTime") {
             AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "SingleRegionAuroraDB") {
+            AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -50,6 +55,9 @@ void LatencyBenchmark::AddDefaultModels() {
     });
     AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
+    AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
 }
 

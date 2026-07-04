@@ -23,10 +23,10 @@ namespace performance {
  * * Similarly, the probability of an outgoing RW dependency from B to a transaction of type C is 1 - (1 - P_RW(B, C))^(R_C * (D_b + D_c))
  * * The probability that a given concurrent transaction of type C commits before B can be estimated as D_b / (D_b + D_c). Assuming
  *      k concurrent transaction of type C which are involved in a chain, the probability that at least one of them commits while B is executing is
- *      1 - (D_c / D_b + D_c)^k
+ *      1 - (D_c / (D_b + D_c))^k
  */
-class SingleRegionAuroraDBLatencyAndAbortEstimator : public LatencyAndAbortEstimator{
-
+class SingleRegionAuroraDBLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
+public:
     SingleRegionAuroraDBLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override;
@@ -34,6 +34,11 @@ class SingleRegionAuroraDBLatencyAndAbortEstimator : public LatencyAndAbortEstim
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override;
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
+
+private:
+    std::vector<std::shared_ptr<Latency>> success_latencies_;
+    std::vector<std::shared_ptr<Latency>> abort_latencies_;
+    std::vector<std::shared_ptr<AbortRate>> abort_rates_;
 };
 
 }
