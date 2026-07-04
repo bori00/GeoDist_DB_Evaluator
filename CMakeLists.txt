@@ -79,6 +79,8 @@ add_library(performance
         src/performance/io/BenchmarkConfig.cpp
         src/performance/io/BenchmarkConfig.h
         src/performance/workload/config/Environment.h
+        src/performance/latency_and_abort/SingleRegionDBLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SingleRegionDBLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
