@@ -31,18 +31,37 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
         success_latencies_in_DB_.push_back(std::make_shared<ConstantLatency>(success_latency_in_DB_ms));
 
         // Calculate total success latency distribution
-        std::vector<ValueAndProb<double>> dist;
+        std::vector<ValueAndProb<double>> success_dist;
         if (k == 1) {
-            dist.emplace_back(success_latency_in_DB_ms, 1.0);
+            success_dist.emplace_back(success_latency_in_DB_ms, 1.0);
         } else {
             double p_local = 1.0 / k;
             double p_remote = 1.0 - p_local;
-            dist.emplace_back(success_latency_in_DB_ms, p_local);
-            dist.emplace_back(success_latency_in_DB_ms + environment::kWRTTMs, p_remote);
+            success_dist.emplace_back(success_latency_in_DB_ms, p_local);
+            success_dist.emplace_back(success_latency_in_DB_ms + environment::kWRTTMs, p_remote);
         }
-        auto total_success_latency = std::make_shared<DistributionOfLatency>(dist);
+        auto total_success_latency = std::make_shared<DistributionOfLatency>(success_dist);
         total_success_latencies_.push_back(total_success_latency);
-        abort_latencies_.push_back(total_success_latency);
+
+        // Calculate abort latency in DB (does not include write time)
+        double abort_latency_in_DB_ms = 0.0;
+        if (txn_type.kTxnDataAccessPattern->GetTotalReadKeyCount() > 0) {
+            abort_latency_in_DB_ms += environment::kInRegionTxnReadTimeMs;
+        }
+        abort_latency_in_DB_ms += environment::kComputeTimeMs;
+
+        // Calculate total abort latency distribution
+        std::vector<ValueAndProb<double>> abort_dist;
+        if (k == 1) {
+            abort_dist.emplace_back(abort_latency_in_DB_ms, 1.0);
+        } else {
+            double p_local = 1.0 / k;
+            double p_remote = 1.0 - p_local;
+            abort_dist.emplace_back(abort_latency_in_DB_ms, p_local);
+            abort_dist.emplace_back(abort_latency_in_DB_ms + environment::kWRTTMs, p_remote);
+        }
+        auto total_abort_latency = std::make_shared<DistributionOfLatency>(abort_dist);
+        abort_latencies_.push_back(total_abort_latency);
         abort_rates_.push_back(std::make_shared<AbortRate>(0.0));
     }
 }
