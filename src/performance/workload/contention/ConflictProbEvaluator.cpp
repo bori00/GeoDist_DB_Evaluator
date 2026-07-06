@@ -88,7 +88,10 @@ namespace performance {
                 for (int home_remote_overlap_count = 0; home_remote_overlap_count <= std::min(blocker_home_count - home_home_overlap_count, blocked_remote_count); ++home_remote_overlap_count) {
                     for (int remote_remote_overlap_count = 0; remote_remote_overlap_count <= std::min(blocker_remote_count - remote_home_overlap_count, blocked_remote_count - home_remote_overlap_count); ++remote_remote_overlap_count) {
 
-                        double p_scenario = GetOverlapProbability(total_region_count, blocker_home_count, blocker_remote_count, blocked_home_count, blocked_remote_count, home_home_overlap_count, home_remote_overlap_count, remote_home_overlap_count, remote_remote_overlap_count);
+                        double p_scenario = GetOverlapProbability(total_region_count,
+                            txn_blocker, txn_blocked,
+                            home_home_overlap_count, home_remote_overlap_count, remote_home_overlap_count, remote_remote_overlap_count,
+                            X_regions_matching);
                         if (p_scenario <= 0.0) continue;
 
                         total_no_conflict_rw += p_scenario * std::pow(1.0 - p_hh.prob_rw, home_home_overlap_count)
@@ -120,22 +123,44 @@ namespace performance {
         return boost::math::binomial_coefficient<double>(n, k);
     }
 
-    double ConflictProbEvaluator::GetOverlapProbability(int total_region_count, int blocker_home_count, int blocker_remote_count,
-        int blocked_home_count, int blocked_remote_count,
+    double ConflictProbEvaluator::GetOverlapProbability(int total_region_count, const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
+                                                   const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
         int home_home_overlap_count, int home_remote_overlap_count,
-        int remote_home_overlap_count, int remote_remote_overlap_count) {
+        int remote_home_overlap_count, int remote_remote_overlap_count,
+        std::optional<bool> X_regions_matching) {
 
-        double blocked_home_ways = GetBinomial(blocker_home_count, home_home_overlap_count) *
-            GetBinomial(blocker_remote_count, remote_home_overlap_count) *
-            GetBinomial(total_region_count - blocker_home_count - blocker_remote_count, blocked_home_count - home_home_overlap_count - remote_home_overlap_count);
-        double blocked_remote_ways = GetBinomial(blocker_home_count - home_home_overlap_count, home_remote_overlap_count) *
+        int blocker_home_count = txn_blocker.kHomeRegionCount;
+        int blocker_remote_count = txn_blocker.kRemoteRegionCount;
+        int blocked_home_count = txn_blocked.kHomeRegionCount;
+        int blocked_remote_count = txn_blocked.kRemoteRegionCount;
+
+        double matching_blocked_home_ways;
+        double total_blocked_home_ways;
+
+        if (txn_blocker.kHomeRegionIsRegionX && txn_blocked.kHomeRegionIsRegionX && X_regions_matching.has_value()) {
+            if (X_regions_matching.value()) {
+                matching_blocked_home_ways = 1.0;
+                total_blocked_home_ways = 1.0;
+            } else {
+                matching_blocked_home_ways = 0.0;
+                total_blocked_home_ways = 1.0;
+            }
+        }
+        else {
+            matching_blocked_home_ways = GetBinomial(blocker_home_count, home_home_overlap_count) *
+                GetBinomial(blocker_remote_count, remote_home_overlap_count) *
+                GetBinomial(total_region_count - blocker_home_count - blocker_remote_count, blocked_home_count - home_home_overlap_count - remote_home_overlap_count);
+            total_blocked_home_ways =  GetBinomial(total_region_count, blocked_home_count);
+        }
+
+        double matching_blocked_remote_ways = GetBinomial(blocker_home_count - home_home_overlap_count, home_remote_overlap_count) *
             GetBinomial(blocker_remote_count - remote_home_overlap_count, remote_remote_overlap_count) *
             GetBinomial(total_region_count - blocker_home_count - blocker_remote_count - (blocked_home_count - home_home_overlap_count - remote_home_overlap_count)
                 , blocked_remote_count - home_remote_overlap_count - remote_remote_overlap_count);
 
-        double total_ways = GetBinomial(total_region_count, blocked_home_count) * GetBinomial(total_region_count - blocked_home_count, blocked_remote_count);
+        double total_ways = total_blocked_home_ways * GetBinomial(total_region_count - blocked_home_count, blocked_remote_count);
 
-        return blocked_home_ways * blocked_remote_ways / total_ways;
+        return matching_blocked_home_ways * matching_blocked_remote_ways / total_ways;
     }
 
     ConflictProbability ConflictProbEvaluator::GetPerTableToPerTable(const TxnPerTableDataAccessPattern &txn_blocker,
@@ -146,9 +171,12 @@ namespace performance {
             throw std::invalid_argument("Expected MultiTableDBSize when evaluating per-table access patterns");
         }
 
-        double no_conflict_rw = 1.0;
-        double no_conflict_wr = 1.0;
-        double no_conflict_ww = 1.0;
+        double no_conflict_rw_matching_X = 1.0;
+        double no_conflict_wr_matching_X = 1.0;
+        double no_conflict_ww_matching_X = 1.0;
+        double no_conflict_rw_nonmatching_X = 1.0;
+        double no_conflict_wr_nonmatching_X = 1.0;
+        double no_conflict_ww_nonmatching_X = 1.0;
 
         std::set<std::string> all_tables;
         for (const auto& pair : txn_blocker.patterns) {
@@ -158,7 +186,7 @@ namespace performance {
             all_tables.insert(pair.first);
         }
 
-        double prob_of_X_regions_matching = 1 / db_size.kRegionCount;
+        double prob_of_matching_X = 1 / db_size.kRegionCount;
 
         for (const auto& table : all_tables) {
             std::shared_ptr<const AbstractTxnDataAccessPattern> blocker_pat;
@@ -182,16 +210,22 @@ namespace performance {
                 throw std::invalid_argument("Table size not found for table: " + table);
             }
             const DBSize& table_db_size = *it_size->second;
-            ConflictProbability cp = Evaluate(*blocker_pat, *blocked_pat, table_db_size);
-            no_conflict_rw *= (1.0 - cp.prob_rw);
-            no_conflict_wr *= (1.0 - cp.prob_wr);
-            no_conflict_ww *= (1.0 - cp.prob_ww);
+
+            ConflictProbability cp_matching_X = Evaluate(*blocker_pat, *blocked_pat, table_db_size, true);
+            no_conflict_rw_matching_X *= (1.0 - cp_matching_X.prob_rw);
+            no_conflict_wr_matching_X *= (1.0 - cp_matching_X.prob_wr);
+            no_conflict_ww_matching_X *= (1.0 - cp_matching_X.prob_ww);
+
+            ConflictProbability cp_nonmatching_X = Evaluate(*blocker_pat, *blocked_pat, table_db_size, false);
+            no_conflict_rw_nonmatching_X *= (1.0 - cp_nonmatching_X.prob_rw);
+            no_conflict_wr_nonmatching_X *= (1.0 - cp_nonmatching_X.prob_wr);
+            no_conflict_ww_nonmatching_X *= (1.0 - cp_nonmatching_X.prob_ww);
         }
 
         return ConflictProbability(
-            1.0 - no_conflict_rw,
-            1.0 - no_conflict_wr,
-            1.0 - no_conflict_ww
+            prob_of_matching_X * (1.0 - no_conflict_rw_matching_X) + (1 - prob_of_matching_X) * (1 - no_conflict_rw_nonmatching_X),
+            prob_of_matching_X * (1.0 - no_conflict_wr_matching_X) + (1 - prob_of_matching_X) * (1 - no_conflict_wr_nonmatching_X),
+            prob_of_matching_X * (1.0 - no_conflict_ww_matching_X) + (1 - prob_of_matching_X) * (1 - no_conflict_ww_nonmatching_X)
         );
     }
 }
