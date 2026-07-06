@@ -30,6 +30,7 @@ struct DSQLLatencyCategory {
     TxnAccessType access_type;
     TxnDataDistribution distribution;
     TransactionLocality locality;
+    TransactionDataReplication replication;
 
     // This is the time from the transaction start until the adjudicator decided whether it can commit.
     // Concurrent transactions which committed in this time are the ones which, if conflicted with the current transaction,
@@ -50,7 +51,8 @@ struct DSQLLatencyCategory {
             return true;
         }
         return distribution == other.distribution &&
-               locality == other.locality;
+               locality == other.locality &&
+               replication == other.replication;
     }
 
     bool operator<(const DSQLLatencyCategory& other) const {
@@ -63,7 +65,10 @@ struct DSQLLatencyCategory {
         if (distribution != other.distribution) {
             return static_cast<int>(distribution) < static_cast<int>(other.distribution);
         }
-        return static_cast<int>(locality) < static_cast<int>(other.locality);
+        if (locality != other.locality) {
+            return static_cast<int>(locality) < static_cast<int>(other.locality);
+        }
+        return static_cast<int>(replication) < static_cast<int>(other.replication);
     }
 
     bool Matches(const TxnType& txn_type) const;
@@ -77,6 +82,8 @@ public:
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
 
 private:
+    void WarnAboutSRRNotSupportedByDSQLByDefault();
+
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;
 };
 

@@ -61,6 +61,8 @@ public:
     explicit operator bool() const = delete;
     constexpr bool operator==(TransactionDataReplication a) const { return value == a.value; }
     constexpr bool operator!=(TransactionDataReplication a) const { return value != a.value; }
+    constexpr bool operator==(Value a) const { return value == a; }
+    constexpr bool operator!=(Value a) const { return value != a; }
 
     static TransactionDataReplication FromJson(const Json::Value& val) {
         if (!val.isString()) {

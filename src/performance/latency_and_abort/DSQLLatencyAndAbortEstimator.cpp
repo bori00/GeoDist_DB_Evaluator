@@ -4,6 +4,7 @@
 
 #include "DSQLLatencyAndAbortEstimator.h"
 #include <stdexcept>
+#include <iostream>
 #include "../workload/config/TxnDataAccessPattern.h"
 #include "../workload/contention/ConflictProbEvaluator.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
@@ -13,6 +14,8 @@ namespace performance {
 
 DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
     : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(std::move(db_size), workload) {
+    WarnAboutSRRNotSupportedByDSQLByDefault();
+
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
     for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
@@ -53,6 +56,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
 DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
+      replication(txn_type.kTxnGeoCategory.kDataReplication),
       access_type(txn_type.kTxnDataAccessPattern->kAccessType) {
 }
 
@@ -82,25 +86,25 @@ void DSQLLatencyCategory::CalculateLatencies() const {
         if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Home)) {
             t_adjudicator_decide_wrtt_count = 0.0;
             t_adjudicator_aggregate_wrtt_count = 0.0;
-            t_durable_wrtt_count = 1.0;
+            t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.0;
             t_reject_wrtt_count = 0.0;
         } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Home)) {
             t_adjudicator_decide_wrtt_count = 0.5;
             t_adjudicator_aggregate_wrtt_count = 0.5;
-            t_durable_wrtt_count = 1.0;
+            t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.0;
             t_reject_wrtt_count = 0.0;
         } else if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Remote)) {
             t_adjudicator_decide_wrtt_count = 0.5;
             t_adjudicator_aggregate_wrtt_count = 0.0;
-            t_durable_wrtt_count = 1.0;
+            t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.5;
             t_reject_wrtt_count = 0.5;
         } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Remote)) {
             t_adjudicator_decide_wrtt_count = 0.5;
             t_adjudicator_aggregate_wrtt_count = 0.5;
-            t_durable_wrtt_count = 1.0;
+            t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.5;
             t_reject_wrtt_count = 0.5;
         } else {
@@ -112,6 +116,10 @@ void DSQLLatencyCategory::CalculateLatencies() const {
         success_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_durable_wrtt_count + t_ack_wrtt_count) * environment::kWRTTMs;
+
+        if (replication == TransactionDataReplication::SRR) {
+            success_latency_ms += environment::kInRegionTxnWriteTimeMs;
+        }
 
         abort_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
@@ -128,6 +136,19 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 
 std::vector<std::shared_ptr<AbortRate>> DSQLLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
     return abort_rates_;
+}
+
+void DSQLLatencyAndAbortEstimator::WarnAboutSRRNotSupportedByDSQLByDefault() {
+    bool has_srr = false;
+    for (const auto& txn_type_data : kWorkload.kTxnTypes) {
+        if (txn_type_data.kTxnType.kTxnGeoCategory.kDataReplication == TransactionDataReplication::SRR) {
+            has_srr = true;
+            break;
+        }
+    }
+    if (has_srr) {
+        std::cout << "Warning: DSQL doesn't support SRR replication by default.\n";
+    }
 }
 
 }
