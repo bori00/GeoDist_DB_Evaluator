@@ -43,7 +43,7 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         read_write_locks_ms = 0.0;
         no_locks_phase_2_ms = 0.0;
     } else {
-        SpannerGeoKey key{replication, distribution, locality};
+        SpannerGeoKey key{replication, distribution.write_value, locality};
         auto it = kSpannerPhaseLatenciesMap.find(key);
         if (it == kSpannerPhaseLatenciesMap.end()) {
             throw std::invalid_argument("Unknown transaction category combination");

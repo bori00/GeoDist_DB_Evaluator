@@ -50,7 +50,7 @@ struct DSQLLatencyCategory {
         if (access_type == TxnAccessType::RO) {
             return true;
         }
-        return distribution == other.distribution &&
+        return distribution.write_value == other.distribution.write_value &&
                locality == other.locality &&
                replication == other.replication;
     }
@@ -62,8 +62,8 @@ struct DSQLLatencyCategory {
         if (access_type == TxnAccessType::RO) {
             return false;
         }
-        if (distribution != other.distribution) {
-            return static_cast<int>(distribution) < static_cast<int>(other.distribution);
+        if (distribution.write_value != other.distribution.write_value) {
+            return static_cast<int>(distribution.write_value) < static_cast<int>(other.distribution.write_value);
         }
         if (locality != other.locality) {
             return static_cast<int>(locality) < static_cast<int>(other.locality);

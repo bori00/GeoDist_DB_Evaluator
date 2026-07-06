@@ -369,4 +369,60 @@ TEST(WorkloadJsonReaderTest, ReadTpccStyleWorkload) {
     EXPECT_EQ(workload->workload->kTxnTypes[1].kTxnType.kTxnGeoCategory.kDistribution, TxnDataDistribution::MR);
 }
 
+TEST(WorkloadJsonReaderTest, ReadTwoValueDistribution) {
+    const std::string filename = "test_two_value_distribution.json";
+    std::ofstream file(filename);
+    file << R"({
+  "name": "test_two_value_distribution",
+  "db_size": {
+    "region_count": 3,
+    "keys_per_region_count": 100
+  },
+  "txn_per_second": 100,
+  "txn_types": [
+    {
+      "proportion": 1.0,
+      "distribution": {
+        "read": "SR",
+        "write": "MR"
+      },
+      "locality": "Home",
+      "replication": "SRR",
+      "HomeRemoteRegionPattern": {
+        "home_region_count": 1,
+        "remote_region_count": 1,
+        "home_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 2,
+            "write_key_count": 3
+          }
+        },
+        "remote_region_pattern": {
+          "FixedUniformPattern": {
+            "read_key_count": 1,
+            "write_key_count": 1
+          }
+        }
+      }
+    }
+  ]
+})";
+    file.close();
+
+    auto workload = WorkloadJsonReader::ReadWorkload(filename);
+    std::remove(filename.c_str());
+
+    ASSERT_NE(workload, nullptr);
+    ASSERT_EQ(workload->workload->kTxnTypes.size(), 1);
+    
+    const auto& dist = workload->workload->kTxnTypes[0].kTxnType.kTxnGeoCategory.kDistribution;
+    EXPECT_EQ(dist.read_value, TxnDataDistribution::SR);
+    EXPECT_EQ(dist.write_value, TxnDataDistribution::MR);
+
+    auto* pat = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(workload->workload->kTxnTypes[0].kTxnType.kTxnDataAccessPattern.get());
+    ASSERT_NE(pat, nullptr);
+    EXPECT_EQ(pat->kHomeRegionCount, 1);
+    EXPECT_EQ(pat->kRemoteRegionCount, 1);
+}
+
 } // namespace performance

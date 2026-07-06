@@ -216,4 +216,34 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, ROTransactionsLatencyAnd
     EXPECT_TRUE(cat_a.Matches(txn_a));
 }
 
+// 7. Verify that Spanner only cares about the write value of TxnDataDistribution
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, SpannerOnlyCaresAboutWriteDistribution) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    // geo_a: read = SR, write = MR
+    TxnGeoCategory geo_a(TxnDataDistribution(TxnDataDistribution::SR, TxnDataDistribution::MR), TransactionLocality::Remote, TransactionDataReplication::SRR);
+    // geo_b: read = MR, write = MR
+    TxnGeoCategory geo_b(TxnDataDistribution(TxnDataDistribution::MR, TxnDataDistribution::MR), TransactionLocality::Remote, TransactionDataReplication::SRR);
+    // geo_c: read = SR, write = SR
+    TxnGeoCategory geo_c(TxnDataDistribution(TxnDataDistribution::SR, TxnDataDistribution::SR), TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, access_pattern_mr);
+    TxnType txn_b(geo_b, access_pattern_mr);
+    TxnType txn_c(geo_c, access_pattern_sr);
+
+    SpannerNetworkingOnlyLatencyCategory cat_a(txn_a);
+    SpannerNetworkingOnlyLatencyCategory cat_b(txn_b);
+    SpannerNetworkingOnlyLatencyCategory cat_c(txn_c);
+
+    // cat_a and cat_b should be equal because they have the same write distribution (MR)
+    EXPECT_TRUE(cat_a == cat_b);
+    EXPECT_FALSE(cat_a < cat_b);
+    EXPECT_FALSE(cat_b < cat_a);
+
+    // cat_a and cat_c should not be equal because they have different write distributions (MR vs SR)
+    EXPECT_FALSE(cat_a == cat_c);
+}
+
 }

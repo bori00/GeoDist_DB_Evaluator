@@ -19,29 +19,59 @@ public:
         MR, // Multi-Region
     };
 
-    TxnDataDistribution() = default;
-    constexpr TxnDataDistribution(Value distribution) : value(distribution) { }
+    TxnDataDistribution() : read_value(SR), write_value(SR) {}
+    constexpr TxnDataDistribution(Value read_val, Value write_val) : read_value(read_val), write_value(write_val) { }
+    constexpr TxnDataDistribution(Value distribution) : read_value(distribution), write_value(distribution) { }
 
-    constexpr operator Value() const { return value; }
+    constexpr operator Value() const { return write_value; }
 
     explicit operator bool() const = delete;
-    constexpr bool operator==(TxnDataDistribution a) const { return value == a.value; }
-    constexpr bool operator!=(TxnDataDistribution a) const { return value != a.value; }
-    constexpr bool operator==(Value a) const { return value == a; }
-    constexpr bool operator!=(Value a) const { return value != a; }
+    constexpr bool operator==(TxnDataDistribution a) const {
+        return read_value == a.read_value && write_value == a.write_value;
+    }
+    constexpr bool operator!=(TxnDataDistribution a) const {
+        return !(*this == a);
+    }
+    constexpr bool operator==(Value a) const { return read_value == a && write_value == a; }
+    constexpr bool operator!=(Value a) const { return !(*this == a); }
 
-    static TxnDataDistribution FromJson(const Json::Value& val) {
-        if (!val.isString()) {
-            throw std::invalid_argument("Distribution must be a string");
-        }
-        std::string s = val.asString();
-        if (s == "SR") return SR;
-        if (s == "MR") return MR;
-        throw std::invalid_argument("Invalid distribution value: " + s);
+    std::string ToString() const {
+        std::string r = (read_value == SR) ? "SR" : "MR";
+        std::string w = (write_value == SR) ? "SR" : "MR";
+        if (r == w) return r;
+        return r + "-" + w;
     }
 
-private:
-    Value value;
+    static TxnDataDistribution FromJson(const Json::Value& val) {
+        if (val.isString()) {
+            std::string s = val.asString();
+            Value v;
+            if (s == "SR") v = SR;
+            else if (s == "MR") v = MR;
+            else throw std::invalid_argument("Invalid distribution value: " + s);
+            return TxnDataDistribution(v, v);
+        } else if (val.isObject()) {
+            if (!val.isMember("read") || !val.isMember("write")) {
+                throw std::invalid_argument("Distribution object must contain 'read' and 'write' keys");
+            }
+            std::string read_s = val["read"].asString();
+            std::string write_s = val["write"].asString();
+            Value r, w;
+            if (read_s == "SR") r = SR;
+            else if (read_s == "MR") r = MR;
+            else throw std::invalid_argument("Invalid read distribution value: " + read_s);
+
+            if (write_s == "SR") w = SR;
+            else if (write_s == "MR") w = MR;
+            else throw std::invalid_argument("Invalid write distribution value: " + write_s);
+
+            return TxnDataDistribution(r, w);
+        }
+        throw std::invalid_argument("Distribution must be a string or an object");
+    }
+
+    Value read_value;
+    Value write_value;
 };
 
 class TransactionDataReplication

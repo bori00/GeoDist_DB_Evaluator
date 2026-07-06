@@ -83,25 +83,25 @@ void DSQLLatencyCategory::CalculateLatencies() const {
         double t_ack_wrtt_count = 0.0;
         double t_reject_wrtt_count = 0.0;
 
-        if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Home)) {
+        if (distribution.write_value == TxnDataDistribution::SR && locality == TransactionLocality(TransactionLocality::Home)) {
             t_adjudicator_decide_wrtt_count = 0.0;
             t_adjudicator_aggregate_wrtt_count = 0.0;
             t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.0;
             t_reject_wrtt_count = 0.0;
-        } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Home)) {
+        } else if (distribution.write_value == TxnDataDistribution::MR && locality == TransactionLocality(TransactionLocality::Home)) {
             t_adjudicator_decide_wrtt_count = 0.5;
             t_adjudicator_aggregate_wrtt_count = 0.5;
             t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.0;
             t_reject_wrtt_count = 0.0;
-        } else if (distribution == TxnDataDistribution(TxnDataDistribution::SR) && locality == TransactionLocality(TransactionLocality::Remote)) {
+        } else if (distribution.write_value == TxnDataDistribution::SR && locality == TransactionLocality(TransactionLocality::Remote)) {
             t_adjudicator_decide_wrtt_count = 0.5;
             t_adjudicator_aggregate_wrtt_count = 0.0;
             t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;
             t_ack_wrtt_count = 0.5;
             t_reject_wrtt_count = 0.5;
-        } else if (distribution == TxnDataDistribution(TxnDataDistribution::MR) && locality == TransactionLocality(TransactionLocality::Remote)) {
+        } else if (distribution.write_value == TxnDataDistribution::MR && locality == TransactionLocality(TransactionLocality::Remote)) {
             t_adjudicator_decide_wrtt_count = 0.5;
             t_adjudicator_aggregate_wrtt_count = 0.5;
             t_durable_wrtt_count = (replication == TransactionDataReplication::MRR) ? 1.0 : 0.0;

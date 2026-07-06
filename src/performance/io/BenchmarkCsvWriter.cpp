@@ -58,7 +58,7 @@ bool BenchmarkCsvWriter::WriteLatencyResults(const std::string& filepath,
             const auto& txn_type_data = workload_ptr->workload->kTxnTypes[i];
             std::string category_str;
             const auto& geo = txn_type_data.kTxnType.kTxnGeoCategory;
-            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string dist = geo.kDistribution.ToString();
             std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
             std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
             category_str = dist + "_" + loc + "_" + rep;
@@ -151,7 +151,7 @@ bool BenchmarkCsvWriter::WriteAbortProbabilityResults(const std::string& filepat
             const auto& txn_type_data = workload_ptr->workload->kTxnTypes[i];
             std::string category_str;
             const auto& geo = txn_type_data.kTxnType.kTxnGeoCategory;
-            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string dist = geo.kDistribution.ToString();
             std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
             std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
             category_str = dist + "_" + loc + "_" + rep;
@@ -207,7 +207,7 @@ bool BenchmarkCsvWriter::WriteConflictResults(const std::string& filepath, const
         std::string blocker_cat_str;
         {
             const auto& geo = txn_types[i].kTxnType.kTxnGeoCategory;
-            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string dist = geo.kDistribution.ToString();
             std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
             std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
             blocker_cat_str = dist + "_" + loc + "_" + rep;
@@ -216,7 +216,7 @@ bool BenchmarkCsvWriter::WriteConflictResults(const std::string& filepath, const
         std::string blocked_cat_str;
         {
             const auto& geo = txn_types[j].kTxnType.kTxnGeoCategory;
-            std::string dist = (geo.kDistribution == TxnDataDistribution::SR) ? "SR" : "MR";
+            std::string dist = geo.kDistribution.ToString();
             std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
             std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
             blocked_cat_str = dist + "_" + loc + "_" + rep;

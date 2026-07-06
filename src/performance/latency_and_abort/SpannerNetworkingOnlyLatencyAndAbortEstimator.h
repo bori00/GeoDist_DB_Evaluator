@@ -60,7 +60,7 @@ struct SpannerNetworkingOnlyLatencyCategory {
 
     bool operator==(const SpannerNetworkingOnlyLatencyCategory& other) const {
         return access_type == other.access_type &&
-               distribution == other.distribution &&
+               distribution.write_value == other.distribution.write_value &&
                locality == other.locality &&
                replication == other.replication;
     }
@@ -69,8 +69,8 @@ struct SpannerNetworkingOnlyLatencyCategory {
         if (access_type != other.access_type) {
             return static_cast<int>(access_type) < static_cast<int>(other.access_type);
         }
-        if (distribution != other.distribution) {
-            return static_cast<int>(distribution) < static_cast<int>(other.distribution);
+        if (distribution.write_value != other.distribution.write_value) {
+            return static_cast<int>(distribution.write_value) < static_cast<int>(other.distribution.write_value);
         }
         if (locality != other.locality) {
             return static_cast<int>(locality) < static_cast<int>(other.locality);
