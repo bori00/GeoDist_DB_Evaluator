@@ -7,6 +7,7 @@
 #include "DBSize.h"
 #include "Workload.h"
 #include "contention_utils.h"
+#include "WorkloadJsonReader.h"
 
 namespace performance {
 
@@ -682,6 +683,93 @@ TEST_F(ConflictProbEvaluatorTest, RegionXThreeTablesConflictTest) {
     // Overall no conflict = (1/3) * 0.970299 + (2/3) * 1.0 = 0.99009966666...
     // Overall conflict = 1 - 0.99009966666... = 0.009900333333...
     double expected_conflict = (1.0 - std::pow(0.99, 3)) / 3.0;
+    EXPECT_NEAR(cp.prob_rw, expected_conflict, 1e-9);
+    EXPECT_NEAR(cp.prob_wr, expected_conflict, 1e-9);
+    EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeSelfConflictTest) {
+    auto pat_w = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0,
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 0),
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0),
+        true
+    );
+    auto pat_d = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0,
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1),
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0),
+        true
+    );
+    auto pat_c = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0,
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 0),
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0),
+        true
+    );
+    auto pat_i = std::make_shared<TxnGlobalDataAccessPattern>(10, 0);
+    auto pat_s = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0,
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(10, 10),
+        std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0),
+        true
+    );
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> maps = {
+        {"Warehouse", pat_w},
+        {"District", pat_d},
+        {"Customer", pat_c},
+        {"Item", pat_i},
+        {"Stock", pat_s}
+    };
+    TxnPerTableDataAccessPattern new_order_home(maps);
+
+    std::map<std::string, std::shared_ptr<const DBSize>> table_sizes;
+    table_sizes["Warehouse"] = std::make_shared<const GlobalDBSize>(3, 3);
+    table_sizes["District"] = std::make_shared<const GlobalDBSize>(3, 30);
+    table_sizes["Customer"] = std::make_shared<const GlobalDBSize>(3, 90000);
+    table_sizes["Item"] = std::make_shared<const GlobalDBSize>(3, 33333);
+    table_sizes["Stock"] = std::make_shared<const GlobalDBSize>(3, 300000);
+    MultiTableDBSize db_size(3, table_sizes);
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(new_order_home, new_order_home, db_size);
+
+    double p_district = GetProbOfKeyOverlap(30, 1, 1);
+    double p_stock = GetProbOfKeyOverlap(300000, 10, 10);
+
+    double expected_conflict = (1.0 - (1.0 - p_district) * (1.0 - p_stock)) / 3.0;
+
+    EXPECT_NEAR(expected_conflict, 0.011219, 1e-5);
+
+    EXPECT_NEAR(cp.prob_rw, expected_conflict, 1e-9);
+    EXPECT_NEAR(cp.prob_wr, expected_conflict, 1e-9);
+    EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeRealWorkloadTest) {
+    auto bw = WorkloadJsonReader::ReadWorkload("../workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    ASSERT_TRUE(bw != nullptr);
+    ASSERT_TRUE(bw->workload != nullptr);
+    ASSERT_TRUE(bw->db_size != nullptr);
+
+    const auto& txn_types = bw->workload->kTxnTypes;
+    ASSERT_GE(txn_types.size(), 1);
+
+    const auto& new_order_home = txn_types[0].kTxnType;
+    ASSERT_EQ(new_order_home.kName, "NewOrder-Home");
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+        *new_order_home.kTxnDataAccessPattern,
+        *new_order_home.kTxnDataAccessPattern,
+        *bw->db_size
+    );
+
+    double p_district = GetProbOfKeyOverlap(30, 1, 1);
+    double p_stock = GetProbOfKeyOverlap(300000, 10, 10);
+    double expected_conflict = (1.0 - (1.0 - p_district) * (1.0 - p_stock)) / 3.0;
+
+    EXPECT_NEAR(expected_conflict, 0.011219, 1e-5);
+
     EXPECT_NEAR(cp.prob_rw, expected_conflict, 1e-9);
     EXPECT_NEAR(cp.prob_wr, expected_conflict, 1e-9);
     EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-9);
