@@ -352,7 +352,7 @@ TEST(WorkloadJsonReaderTest, ParsePerTableWorkload) {
 }
 
 TEST(WorkloadJsonReaderTest, ReadTpccStyleWorkload) {
-    const std::string filename = "workloads/TPCC-style/tpcc_workload_10tps_3W.json";
+    const std::string filename = "workloads/TPCC-style-MRR/tpcc_workload_10tps_3W.json";
     auto workload = WorkloadJsonReader::ReadWorkload(filename);
     ASSERT_NE(workload, nullptr);
     EXPECT_EQ(workload->name, "TPCC-style-workload-10tps-3W");

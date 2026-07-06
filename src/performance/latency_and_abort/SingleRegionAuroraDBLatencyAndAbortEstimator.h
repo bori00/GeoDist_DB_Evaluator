@@ -56,6 +56,8 @@ public:
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
 
+    std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes() override;
+
     const std::vector<std::shared_ptr<Latency>>& GetSuccessLatenciesInDB() const;
 
     const std::vector<double>& GetPreCommitInDBLatenciesMs() const;

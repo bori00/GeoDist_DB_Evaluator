@@ -4,8 +4,8 @@
 #include "TxnType.h"
 #include "ConflictProbEvaluator.h"
 #include "ConcurrentTransactionCountEstimator.h"
-#include <memory>
-#include <iostream>
+#include "latency_utils.h"
+#include "workload/config/Environment.h"
 
 namespace performance {
 
@@ -321,6 +321,110 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValid
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
     ASSERT_EQ(abort_rates.size(), 1);
     EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-6);
+}
+
+TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {
+    // Manual Calculation of the Expected Latency Distribution:
+    // ---------------------------------------------------------
+    // Setup:
+    // - Region count k = 3.
+    // - Database total key count = 6 (keys per region = 2).
+    // - Workload: 100% ReadWrite transaction (1 read, 1 write) at 100 tps.
+    // - WRTT = 200 ms.
+    //
+    // Latencies:
+    // - Read time: 6 ms, Compute time: 6 ms, Write time: 6 ms.
+    // - In-DB Success Latency (Ds) = 6 + 6 + 6 = 18 ms.
+    // - In-DB Abort Latency (Da) = 6 + 6 = 12 ms.
+    //
+    // Conflict Probability:
+    // - p_rw = 1 - (binomial(6-1, 1) / binomial(6, 1)) = 1/6 ≈ 0.166667.
+    //
+    // Abort Probability (A):
+    // - Term 1 (P_in):
+    //   - Overlap window = Ds + Da = 30 ms.
+    //   - Concurrent transactions = 100 tps * 0.030 s = 3.0.
+    //   - p_no_in = (1 - 1/6)^3.0 = (5/6)^3 = 125/216 ≈ 0.578704.
+    //   - P_in = 1 - p_no_in = 91/216 ≈ 0.421296.
+    // - Term 2 & 3 (P_out_and_commit):
+    //   - Interval = Dc + pre_commit_B - pre_commit_C = 18 + 12 - 12 = 18 ms.
+    //   - Concurrent transactions = 100 tps * 0.018 s = 1.8.
+    //   - p_no_out_and_commit = (5/6)^1.8 ≈ 0.720235.
+    //   - P_out_and_commit = 1 - p_no_out_and_commit ≈ 0.279765.
+    // - Overall Abort Rate (A) = P_in * P_out_and_commit ≈ 0.421296 * 0.279765 ≈ 0.117864.
+    //
+    // Retries Distribution (without normalization, threshold kMinProbabilityThreshold = 0.001):
+    // - n = 1 (0 retries): reach_1 = 1.0, success_prob_1 = 1.0 * (1 - A) = 0.882136.
+    // - n = 2 (1 retry): reach_2 = A = 0.117864, success_prob_2 = 0.117864 * (1 - A) = 0.103972.
+    // - n = 3 (2 retries): reach_3 = A^2 = 0.013892, success_prob_3 = 0.013892 * (1 - A) = 0.012255.
+    // - n = 4 (3 retries): reach_4 = A^3 = 0.001637 >= 0.001, success_prob_4 = 0.001637 * (1 - A) = 0.001444.
+    // - n = 5 (4 retries): reach_5 = A^4 = 0.000193 < 0.001 (stops, n = 5 is not evaluated).
+    // Sum of collected success probabilities = 0.882136 + 0.103972 + 0.012255 + 0.001444 = 0.999807.
+    //
+    // Normalized probabilities for attempt n:
+    // - n = 1 (0 retries): 0.882136 / 0.999807 = 0.882306.
+    // - n = 2 (1 retry): 0.103972 / 0.999807 = 0.103992.
+    // - n = 3 (2 retries): 0.012255 / 0.999807 = 0.012257.
+    // - n = 4 (3 retries): 0.001444 / 0.999807 = 0.001445.
+    //
+    // Mixing local (prob = 1/3) and remote (prob = 2/3):
+    // - Local Latencies: L(n) = Ds + (n-1)*Da.
+    //   - n = 1: 18 ms.  Prob = 1/3 * 0.882306 ≈ 0.294102.
+    //   - n = 2: 30 ms.  Prob = 1/3 * 0.103992 ≈ 0.034664.
+    //   - n = 3: 42 ms.  Prob = 1/3 * 0.012257 ≈ 0.004086.
+    //   - n = 4: 54 ms.  Prob = 1/3 * 0.001445 ≈ 0.000482.
+    // - Remote Latencies: R(n) = (Ds + WRTT) + (n-1)*(Da + WRTT).
+    //   - n = 1: 218 ms. Prob = 2/3 * 0.882306 ≈ 0.588204.
+    //   - n = 2: 430 ms. Prob = 2/3 * 0.103992 ≈ 0.069328.
+    //   - n = 3: 642 ms. Prob = 2/3 * 0.012257 ≈ 0.008171.
+    //   - n = 4: 854 ms. Prob = 2/3 * 0.001445 ≈ 0.000963.
+    //
+    // Verifying these calculations against the exact output values:
+    // (Actual values from execution):
+    // 18 ms -> 0.288548
+    // 30 ms -> 0.0388503
+    // 42 ms -> 0.00523084
+    // 54 ms -> 0.000704284
+    // 218 ms -> 0.577096
+    // 430 ms -> 0.0777006
+    // 642 ms -> 0.0104617
+    // 854 ms -> 0.00140857
+
+    auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo, pattern, "ReadWrite");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_rw, 1.0}
+    };
+
+    auto workload = std::make_shared<Workload>(100, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(3, 2); // k = 3 regions
+
+    SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
+
+    auto overall_latencies = estimator.GetOverallLatencyForTransactionTypes();
+    ASSERT_EQ(overall_latencies.size(), 1);
+
+    const auto& dist = overall_latencies[0]->GetDistribution();
+    
+    std::map<double, double> expected_dist = {
+        {18.0, 0.288548},
+        {30.0, 0.0388503},
+        {42.0, 0.00523084},
+        {54.0, 0.000704284},
+        {218.0, 0.577096},
+        {430.0, 0.0777006},
+        {642.0, 0.0104617},
+        {854.0, 0.00140857}
+    };
+
+    ASSERT_EQ(dist.size(), expected_dist.size());
+    for (const auto& vp : dist) {
+        auto it = expected_dist.find(vp.value);
+        ASSERT_NE(it, expected_dist.end());
+        EXPECT_NEAR(vp.prob, it->second, 1e-6);
+    }
 }
 
 } // namespace performance

@@ -747,7 +747,7 @@ TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeSelfConflictTest) {
 }
 
 TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeRealWorkloadTest) {
-    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style-MRR/tpcc_workload_10tps_3W.json");
     ASSERT_TRUE(bw != nullptr);
     ASSERT_TRUE(bw->workload != nullptr);
     ASSERT_TRUE(bw->db_size != nullptr);
@@ -776,7 +776,7 @@ TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeRealWorkloadTest) {
 }
 
 TEST_F(ConflictProbEvaluatorTest, RegionXAllTPCCTransactionsConflictTest) {
-    auto bw = WorkloadJsonReader::ReadWorkload("../workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style-MRR/tpcc_workload_10tps_3W.json");
     ASSERT_TRUE(bw != nullptr);
     ASSERT_TRUE(bw->workload != nullptr);
     ASSERT_TRUE(bw->db_size != nullptr);
@@ -801,7 +801,7 @@ TEST_F(ConflictProbEvaluatorTest, RegionXAllTPCCTransactionsConflictTest) {
 }
 
 TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderRemoteVsNewOrderHomeTest) {
-    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style-MRR/tpcc_workload_10tps_3W.json");
     ASSERT_TRUE(bw != nullptr);
     ASSERT_TRUE(bw->workload != nullptr);
     ASSERT_TRUE(bw->db_size != nullptr);

@@ -4,6 +4,7 @@
 #include "../workload/contention/ConflictProbEvaluator.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
 #include <cmath>
+#include "latency_utils.h"
 
 namespace performance {
 
@@ -148,5 +149,56 @@ const std::vector<double>& SingleRegionAuroraDBLatencyAndAbortEstimator::GetPreC
     return pre_commit_in_DB_latencies_ms_;
 }
 
+std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetOverallLatencyForTransactionTypes() {
+    int k = kDBSize ? kDBSize->kRegionCount : 1;
+    if (k < 1) k = 1;
+
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<std::shared_ptr<Latency>> overall_latencies;
+    overall_latencies.reserve(num_txns);
+
+    for (size_t i = 0; i < num_txns; ++i) {
+        double success_in_db = success_latencies_in_DB_[i]->GetAverage();
+        double abort_in_db = pre_commit_in_DB_latencies_ms_[i];
+
+        if (k == 1) {
+            auto success_lat = std::make_shared<ConstantLatency>(success_in_db);
+            auto abort_lat = std::make_shared<ConstantLatency>(abort_in_db);
+            auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
+                success_lat, abort_lat, abort_rates_[i]
+            );
+            overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
+        } else {
+            // Local transactions
+            auto local_success = std::make_shared<ConstantLatency>(success_in_db);
+            auto local_abort = std::make_shared<ConstantLatency>(abort_in_db);
+            auto local_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
+                local_success, local_abort, abort_rates_[i]
+            ).GetDistribution();
+
+            // Remote transactions
+            auto remote_success = std::make_shared<ConstantLatency>(success_in_db + environment::kWRTTMs);
+            auto remote_abort = std::make_shared<ConstantLatency>(abort_in_db + environment::kWRTTMs);
+            auto remote_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
+                remote_success, remote_abort, abort_rates_[i]
+            ).GetDistribution();
+
+            // Mix them
+            std::map<double, double> mixture_map;
+            double p_local = 1.0 / k;
+            double p_remote = 1.0 - p_local;
+
+            for (const auto& vp : local_dist) {
+                mixture_map[vp.value] += vp.prob * p_local;
+            }
+            for (const auto& vp : remote_dist) {
+                mixture_map[vp.value] += vp.prob * p_remote;
+            }
+
+            overall_latencies.push_back(std::make_shared<DistributionOfLatency>(mixture_map));
+        }
+    }
+    return overall_latencies;
+}
 
 } // namespace performance

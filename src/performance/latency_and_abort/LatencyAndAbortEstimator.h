@@ -218,7 +218,7 @@ public:
 
     virtual std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() = 0;
 
-    std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes();
+    virtual std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes();
 
 protected:
     const std::shared_ptr<const DBSize> kDBSize;
