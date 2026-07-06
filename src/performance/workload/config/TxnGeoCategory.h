@@ -32,6 +32,12 @@ public:
     constexpr bool operator!=(TxnDataDistribution a) const {
         return !(*this == a);
     }
+    constexpr bool operator<(TxnDataDistribution a) const {
+        if (read_value != a.read_value) {
+            return static_cast<int>(read_value) < static_cast<int>(a.read_value);
+        }
+        return static_cast<int>(write_value) < static_cast<int>(a.write_value);
+    }
     constexpr bool operator==(Value a) const { return read_value == a && write_value == a; }
     constexpr bool operator!=(Value a) const { return !(*this == a); }
 

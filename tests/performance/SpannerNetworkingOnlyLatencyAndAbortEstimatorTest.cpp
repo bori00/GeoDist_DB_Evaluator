@@ -216,8 +216,8 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, ROTransactionsLatencyAnd
     EXPECT_TRUE(cat_a.Matches(txn_a));
 }
 
-// 7. Verify that Spanner only cares about the write value of TxnDataDistribution
-TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, SpannerOnlyCaresAboutWriteDistribution) {
+// 7. Verify that Spanner cares about both the read and write values of TxnDataDistribution
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, SpannerCaresAboutBothReadAndWriteDistribution) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -237,9 +237,9 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, SpannerOnlyCaresAboutWri
     SpannerNetworkingOnlyLatencyCategory cat_b(txn_b);
     SpannerNetworkingOnlyLatencyCategory cat_c(txn_c);
 
-    // cat_a and cat_b should be equal because they have the same write distribution (MR)
-    EXPECT_TRUE(cat_a == cat_b);
-    EXPECT_FALSE(cat_a < cat_b);
+    // cat_a and cat_b should not be equal because they have different read distributions (SR vs MR)
+    EXPECT_FALSE(cat_a == cat_b);
+    EXPECT_TRUE(cat_a < cat_b);
     EXPECT_FALSE(cat_b < cat_a);
 
     // cat_a and cat_c should not be equal because they have different write distributions (MR vs SR)

@@ -23,17 +23,32 @@ struct SpannerPhaseLatencies {
     double no_locks_phase_2;
 };
 
-using SpannerGeoKey = std::tuple<TransactionDataReplication::Value, TxnDataDistribution::Value, TransactionLocality::Value>;
+using SpannerGeoKey = std::tuple<TransactionDataReplication::Value, TxnDataDistribution::Value, TxnDataDistribution::Value, TransactionLocality::Value>;
 
 inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerPhaseLatenciesMap = {
-    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 0.0, 0.0}},
-    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 0.5, 0.0}},
-    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 0.5, 0.0}},
-    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 1.0, 0.0}},
-    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 2.0, 0.0}},
-    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 2.0, 0.0}},
-    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 2.5, 0.0}},
-    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 3.0, 0.0}}
+    // SRR, Home Locality
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 0.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 0.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 0.5, 0.0}},
+
+    // SRR, Remote Locality
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 1.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 1.0, 0.0}},
+
+    // MRR, Home Locality
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 2.5, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Home},   {0.0, 0.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Home},   {0.5, 1.0, 2.5, 0.0}},
+
+    // MRR, Remote Locality
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 3.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Remote}, {0.5, 1.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Remote}, {0.5, 1.0, 3.0, 0.0}}
 };
 
 /**
@@ -60,7 +75,7 @@ struct SpannerNetworkingOnlyLatencyCategory {
 
     bool operator==(const SpannerNetworkingOnlyLatencyCategory& other) const {
         return access_type == other.access_type &&
-               distribution.write_value == other.distribution.write_value &&
+               distribution == other.distribution &&
                locality == other.locality &&
                replication == other.replication;
     }
@@ -69,8 +84,8 @@ struct SpannerNetworkingOnlyLatencyCategory {
         if (access_type != other.access_type) {
             return static_cast<int>(access_type) < static_cast<int>(other.access_type);
         }
-        if (distribution.write_value != other.distribution.write_value) {
-            return static_cast<int>(distribution.write_value) < static_cast<int>(other.distribution.write_value);
+        if (distribution != other.distribution) {
+            return distribution < other.distribution;
         }
         if (locality != other.locality) {
             return static_cast<int>(locality) < static_cast<int>(other.locality);
