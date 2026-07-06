@@ -46,6 +46,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -58,6 +59,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -70,6 +72,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -88,6 +91,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 10,
@@ -111,6 +115,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -123,6 +128,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -135,6 +141,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -153,6 +160,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 1,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 9,
@@ -182,6 +190,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -194,6 +203,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -206,6 +216,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 3,
@@ -229,6 +240,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
@@ -241,6 +253,7 @@
             "HomeRemoteRegionPattern": {
               "home_region_count": 1,
               "remote_region_count": 0,
+              "home_region_is_region_X": true,
               "home_region_pattern": {
                 "FixedUniformPattern": {
                   "read_key_count": 1,
