@@ -15,7 +15,12 @@ namespace performance {
     ConflictProbability ConflictProbEvaluator::Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
         const AbstractTxnDataAccessPattern &txn_pattern_blocked,
         const DBSize& db_size) {
-        
+        return Evaluate(txn_pattern_blocker, txn_pattern_blocked, db_size, std::nullopt);
+    }
+
+    ConflictProbability ConflictProbEvaluator::Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
+                                    const AbstractTxnDataAccessPattern &txn_pattern_blocked,
+                                    const DBSize& db_size, std::optional<bool> X_regions_matching) {
         const auto *hr_blocker = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocker);
         const auto *hr_blocked = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(&txn_pattern_blocked);
         const auto *g_blocker = dynamic_cast<const TxnGlobalDataAccessPattern*>(&txn_pattern_blocker);
@@ -24,7 +29,7 @@ namespace performance {
         const auto *pt_blocked = dynamic_cast<const TxnPerTableDataAccessPattern*>(&txn_pattern_blocked);
 
         if (hr_blocker != nullptr && hr_blocked != nullptr) {
-            return GetHomeRemoteToHomeRemote(*hr_blocker, *hr_blocked, db_size);
+            return GetHomeRemoteToHomeRemote(*hr_blocker, *hr_blocked, db_size, X_regions_matching);
         }
         if (g_blocker != nullptr && g_blocked != nullptr) {
             return GetGlobalToGlobal(*g_blocker, *g_blocked, db_size);
@@ -53,7 +58,7 @@ namespace performance {
 
     ConflictProbability ConflictProbEvaluator::GetHomeRemoteToHomeRemote(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
                                                                    const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
-                                                                   const DBSize& db_size) {
+                                                                   const DBSize& db_size, std::optional<bool> X_regions_matching) {
         const auto* global_db = dynamic_cast<const GlobalDBSize*>(&db_size);
         if (!global_db) {
             throw std::invalid_argument("Expected GlobalDBSize when evaluating home-remote access patterns");
@@ -152,6 +157,8 @@ namespace performance {
         for (const auto& pair : txn_blocked.patterns) {
             all_tables.insert(pair.first);
         }
+
+        double prob_of_X_regions_matching = 1 / db_size.kRegionCount;
 
         for (const auto& table : all_tables) {
             std::shared_ptr<const AbstractTxnDataAccessPattern> blocker_pat;

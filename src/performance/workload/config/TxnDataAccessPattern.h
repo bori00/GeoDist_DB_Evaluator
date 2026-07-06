@@ -109,6 +109,7 @@ public:
  
     const int kHomeRegionCount;
     const int kRemoteRegionCount;
+    const bool kHomeRegionIsRegionX;
     const std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> kHomeRegionDataAccessPattern;
     const std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> kRemoteRegionDataAccessPattern;
 

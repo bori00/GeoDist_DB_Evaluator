@@ -6,6 +6,7 @@
 
 #include <TxnType.h>
 #include <DBSize.h>
+#include <optional>
 
 namespace performance {
 
@@ -27,12 +28,18 @@ public:
                                          const DBSize& db_size);
 
 private:
+    static ConflictProbability Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
+                                        const AbstractTxnDataAccessPattern &txn_pattern_blocked,
+                                        const DBSize& db_size, std::optional<bool> X_regions_matching);
+
     static ConflictProbability GetHomeRemoteToHomeRemote(const TxnHomeRemoteRegionDataAccessPattern &txn_blocker,
                                                    const TxnHomeRemoteRegionDataAccessPattern &txn_blocked,
-                                                   const DBSize& db_size);
+                                                   const DBSize& db_size, std::optional<bool> X_regions_matching);
+
     static ConflictProbability GetGlobalToGlobal(const TxnGlobalDataAccessPattern &txn_blocker,
                                                  const TxnGlobalDataAccessPattern &txn_blocked,
                                                  const DBSize& db_size);
+
     static ConflictProbability GetPerTableToPerTable(const TxnPerTableDataAccessPattern &txn_blocker,
                                                      const TxnPerTableDataAccessPattern &txn_blocked,
                                                      const DBSize& db_size);
