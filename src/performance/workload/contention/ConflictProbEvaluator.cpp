@@ -83,6 +83,8 @@ namespace performance {
         double total_no_conflict_wr = 0.0;
         double total_no_conflict_ww = 0.0;
 
+        double total_p_scenario = 0.0;
+
         for (int home_home_overlap_count = 0; home_home_overlap_count <= std::min(blocker_home_count, blocked_home_count); ++home_home_overlap_count) {
             for (int remote_home_overlap_count = 0; remote_home_overlap_count <= std::min(blocker_remote_count, blocked_home_count - home_home_overlap_count); ++remote_home_overlap_count) {
                 for (int home_remote_overlap_count = 0; home_remote_overlap_count <= std::min(blocker_home_count - home_home_overlap_count, blocked_remote_count); ++home_remote_overlap_count) {
@@ -93,6 +95,8 @@ namespace performance {
                             home_home_overlap_count, home_remote_overlap_count, remote_home_overlap_count, remote_remote_overlap_count,
                             X_regions_matching);
                         if (p_scenario <= 0.0) continue;
+
+                        total_p_scenario += p_scenario;
 
                         total_no_conflict_rw += p_scenario * std::pow(1.0 - p_hh.prob_rw, home_home_overlap_count)
                                                     * std::pow(1.0 - p_hr.prob_rw, home_remote_overlap_count)
@@ -112,6 +116,8 @@ namespace performance {
                 }
             }
         }
+
+        assert(abs(total_p_scenario - 1.0) < 1e-6);
 
         return ConflictProbability(1.0 - total_no_conflict_rw, 1.0 - total_no_conflict_wr, 1.0 - total_no_conflict_ww);
     }
@@ -138,8 +144,18 @@ namespace performance {
         double total_blocked_home_ways;
 
         if (txn_blocker.kHomeRegionIsRegionX && txn_blocked.kHomeRegionIsRegionX && X_regions_matching.has_value()) {
-            matching_blocked_home_ways = X_regions_matching.value() ^ (home_home_overlap_count == 0) ? 1.0 : 0.0;
-            total_blocked_home_ways = 1.0;
+            if (X_regions_matching.value()) {
+                matching_blocked_home_ways = (home_home_overlap_count == 1) ? 1.0 : 0.0;
+                total_blocked_home_ways = 1.0;
+            } else {
+                if (home_home_overlap_count == 0) {
+                    matching_blocked_home_ways = GetBinomial(blocker_remote_count, remote_home_overlap_count) *
+                        GetBinomial(total_region_count - blocker_home_count - blocker_remote_count, blocked_home_count - remote_home_overlap_count);
+                } else {
+                    matching_blocked_home_ways = 0.0;
+                }
+                total_blocked_home_ways = GetBinomial(total_region_count - blocker_home_count, blocked_home_count);
+            }
         }
         else {
             matching_blocked_home_ways = GetBinomial(blocker_home_count, home_home_overlap_count) *

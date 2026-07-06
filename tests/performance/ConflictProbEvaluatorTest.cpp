@@ -747,7 +747,7 @@ TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeSelfConflictTest) {
 }
 
 TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeRealWorkloadTest) {
-    auto bw = WorkloadJsonReader::ReadWorkload("../workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style/tpcc_workload_10tps_3W.json");
     ASSERT_TRUE(bw != nullptr);
     ASSERT_TRUE(bw->workload != nullptr);
     ASSERT_TRUE(bw->db_size != nullptr);
@@ -773,6 +773,57 @@ TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderHomeRealWorkloadTest) {
     EXPECT_NEAR(cp.prob_rw, expected_conflict, 1e-9);
     EXPECT_NEAR(cp.prob_wr, expected_conflict, 1e-9);
     EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXAllTPCCTransactionsConflictTest) {
+    auto bw = WorkloadJsonReader::ReadWorkload("../workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    ASSERT_TRUE(bw != nullptr);
+    ASSERT_TRUE(bw->workload != nullptr);
+    ASSERT_TRUE(bw->db_size != nullptr);
+
+    const auto& txn_types = bw->workload->kTxnTypes;
+    for (size_t i = 0; i < txn_types.size(); ++i) {
+        for (size_t j = 0; j < txn_types.size(); ++j) {
+            ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+                *txn_types[i].kTxnType.kTxnDataAccessPattern,
+                *txn_types[j].kTxnType.kTxnDataAccessPattern,
+                *bw->db_size
+            );
+            std::cout << "txn " << i << " vs " << j << ": rw=" << cp.prob_rw << ", wr=" << cp.prob_wr << ", ww=" << cp.prob_ww << "\n";
+            EXPECT_GE(cp.prob_rw, 0.0);
+            EXPECT_LE(cp.prob_rw, 1.0);
+            EXPECT_GE(cp.prob_wr, 0.0);
+            EXPECT_LE(cp.prob_wr, 1.0);
+            EXPECT_GE(cp.prob_ww, 0.0);
+            EXPECT_LE(cp.prob_ww, 1.0);
+        }
+    }
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderRemoteVsNewOrderHomeTest) {
+    auto bw = WorkloadJsonReader::ReadWorkload("workloads/TPCC-style/tpcc_workload_10tps_3W.json");
+    ASSERT_TRUE(bw != nullptr);
+    ASSERT_TRUE(bw->workload != nullptr);
+    ASSERT_TRUE(bw->db_size != nullptr);
+
+    const auto& txn_types = bw->workload->kTxnTypes;
+    ASSERT_GE(txn_types.size(), 2);
+
+    const auto& new_order_remote = txn_types[1].kTxnType;
+    const auto& new_order_home = txn_types[0].kTxnType;
+    ASSERT_EQ(new_order_remote.kName, "NewOrder-Remote");
+    ASSERT_EQ(new_order_home.kName, "NewOrder-Home");
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(
+        *new_order_remote.kTxnDataAccessPattern,
+        *new_order_home.kTxnDataAccessPattern,
+        *bw->db_size
+    );
+
+    double expected_conflict = 0.0112189;
+    EXPECT_NEAR(cp.prob_rw, expected_conflict, 1e-6);
+    EXPECT_NEAR(cp.prob_wr, expected_conflict, 1e-6);
+    EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-6);
 }
 
 }
