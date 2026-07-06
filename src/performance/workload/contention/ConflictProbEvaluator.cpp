@@ -138,13 +138,8 @@ namespace performance {
         double total_blocked_home_ways;
 
         if (txn_blocker.kHomeRegionIsRegionX && txn_blocked.kHomeRegionIsRegionX && X_regions_matching.has_value()) {
-            if (X_regions_matching.value()) {
-                matching_blocked_home_ways = 1.0;
-                total_blocked_home_ways = 1.0;
-            } else {
-                matching_blocked_home_ways = 0.0;
-                total_blocked_home_ways = 1.0;
-            }
+            matching_blocked_home_ways = X_regions_matching.value() ^ (home_home_overlap_count == 0) ? 1.0 : 0.0;
+            total_blocked_home_ways = 1.0;
         }
         else {
             matching_blocked_home_ways = GetBinomial(blocker_home_count, home_home_overlap_count) *
@@ -186,7 +181,7 @@ namespace performance {
             all_tables.insert(pair.first);
         }
 
-        double prob_of_matching_X = 1 / db_size.kRegionCount;
+        double prob_of_matching_X = 1.0 / db_size.kRegionCount;
 
         for (const auto& table : all_tables) {
             std::shared_ptr<const AbstractTxnDataAccessPattern> blocker_pat;
