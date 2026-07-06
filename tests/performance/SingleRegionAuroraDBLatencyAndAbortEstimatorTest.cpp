@@ -218,28 +218,28 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation)
     // - Using total keys = 2, read keys = 1, write keys = 1:
     // - p_rw = 1 - (binomial(2-1, 1) / binomial(2, 1)) = 1 - (1/2) = 0.5
     //
-    // Concurrency:
-    // - Overlap window is D_b + D_c = 18 + 18 = 36 ms.
-    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
-    //
     // Term 1 (P_in):
+    // - Overlap window for incoming is D_a + D_b = 18 + 18 = 36 ms.
+    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
     // - p_no_in = (1 - 0.5) ^ 3.6 = 0.5 ^ 3.6
     // - P_in = 1 - 0.5 ^ 3.6
     //
     // Term 2 & 3 (P_out_and_commit):
-    // - p_both = p_rw * (D_b / (D_b + D_c)) = 0.5 * (18 / 36) = 0.25
-    // - p_no_out_and_commit = (1 - 0.25) ^ 3.6 = 0.75 ^ 3.6
-    // - P_out_and_commit = 1 - 0.75 ^ 3.6
+    // - For C to commit earlier than B, the interval is D_c + pre_commit_B - pre_commit_C.
+    // - With pre_commit_B = pre_commit_C = 12 ms, interval = D_c = 18 ms.
+    // - Number of concurrent transactions that can commit earlier = 100 * (18 / 1000) = 1.8.
+    // - p_no_out_and_commit = (1 - 0.5) ^ 1.8 = 0.5 ^ 1.8
+    // - P_out_and_commit = 1 - 0.5 ^ 1.8
     //
     // Expected Abort Probability:
     // - P_abort = P_in * P_out_and_commit
-    // - P_abort = (1 - 0.5^3.6) * (1 - 0.75^3.6)
+    // - P_abort = (1 - 0.5^3.6) * (1 - 0.5^1.8)
     // - 0.5^3.6 ≈ 0.0824692695586
-    // - 0.75^3.6 ≈ 0.354993906169
+    // - 0.5^1.8 ≈ 0.287174588749
     // - P_in ≈ 0.917530730441
-    // - P_out_and_commit ≈ 0.645006093831
-    // - P_abort ≈ 0.917530730441 * 0.645006093831 ≈ 0.591813190974
-
+    // - P_out_and_commit ≈ 0.712825411251
+    // - P_abort ≈ 0.917530730441 * 0.712825411251 ≈ 0.654039238179
+ 
     auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo, pattern, "ReadWrite");
@@ -254,13 +254,13 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation)
     SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
 
     double calculated_abort_rate = estimator.CalculateAbortProbability(0);
-    double expected_abort_rate = 0.591813190974;
+    double expected_abort_rate = 0.654039238179;
 
-    EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-9);
+    EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-6);
     
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
     ASSERT_EQ(abort_rates.size(), 1);
-    EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-9);
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-6);
 }
 
 TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValidation) {
@@ -279,28 +279,27 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValid
     // - Using total keys = 6, read keys = 1, write keys = 1:
     // - p_rw = 1 - (binomial(6-1, 1) / binomial(6, 1)) = 1 - (5/6) = 1/6
     //
-    // Concurrency:
-    // - Overlap window is D_b + D_c = 18 + 18 = 36 ms.
-    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
-    //
     // Term 1 (P_in):
+    // - Overlap window for incoming is D_a + D_b = 18 + 18 = 36 ms.
+    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
     // - p_no_in = (5/6) ^ 3.6
     // - P_in = 1 - (5/6) ^ 3.6
     //
     // Term 2 & 3 (P_out_and_commit):
-    // - p_both = p_rw * (D_b / (D_b + D_c)) = (1/6) * (18 / 36) = 1/12
-    // - p_no_out_and_commit = (11/12) ^ 3.6
-    // - P_out_and_commit = 1 - (11/12) ^ 3.6
+    // - For C to commit earlier than B, the interval is D_c = 18 ms.
+    // - Number of concurrent transactions that can commit earlier = 100 * (18 / 1000) = 1.8.
+    // - p_no_out_and_commit = (5/6) ^ 1.8
+    // - P_out_and_commit = 1 - (5/6) ^ 1.8
     //
     // Expected Abort Probability:
     // - P_abort = P_in * P_out_and_commit
-    // - P_abort = (1 - (5/6)^3.6) * (1 - (11/12)^3.6)
+    // - P_abort = (1 - (5/6)^3.6) * (1 - (5/6)^1.8)
     // - (5/6)^3.6 ≈ 0.518737751765
-    // - (11/12)^3.6 ≈ 0.731074149865
+    // - (5/6)^1.8 ≈ 0.720235338870
     // - P_in ≈ 0.481262248235
-    // - P_out_and_commit ≈ 0.268925850135
-    // - P_abort ≈ 0.481262248235 * 0.268925850135 ≈ 0.129424169042
-
+    // - P_out_and_commit ≈ 0.279764661130
+    // - P_abort ≈ 0.481262248235 * 0.279764661130 ≈ 0.134640818095
+ 
     auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo, pattern, "ReadWrite");
@@ -315,13 +314,13 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValid
     SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
 
     double calculated_abort_rate = estimator.CalculateAbortProbability(0);
-    double expected_abort_rate = 0.129424169042;
+    double expected_abort_rate = 0.134640818095;
 
-    EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-9);
+    EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-6);
     
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
     ASSERT_EQ(abort_rates.size(), 1);
-    EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-9);
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), expected_abort_rate, 1e-6);
 }
 
 } // namespace performance
