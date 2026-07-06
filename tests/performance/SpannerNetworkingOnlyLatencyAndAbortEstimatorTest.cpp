@@ -85,6 +85,39 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLaten
 
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.success_latency_ptr)->kLatencyMs, 906.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_c.abort_latency_ptr)->kLatencyMs, 906.0);
+
+    // Case 3: SRR - SR-MR - Remote (read = SR, write = MR)
+    // Phases (p1, p2, p3, p4) = (0.0, 0.5, 1.0, 0.0) -> (6.0, 106.0, 200.0, 0.0)
+    // success = 6.0 + 106.0 + 200.0 = 312.0 ms
+    TxnGeoCategory geo_d(TxnDataDistribution(TxnDataDistribution::SR, TxnDataDistribution::MR), TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnType txn_d(geo_d, access_pattern_mr);
+    SpannerNetworkingOnlyLatencyCategory category_d(txn_d);
+    category_d.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_d.success_latency_ptr)->kLatencyMs, 312.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_d.abort_latency_ptr)->kLatencyMs, 312.0);
+
+    // Case 4: SRR - MR-SR - Remote (read = MR, write = SR)
+    // Phases (p1, p2, p3, p4) = (0.5, 0.5, 0.5, 0.0) -> (100.0, 106.0, 100.0, 0.0)
+    // success = 100.0 + 106.0 + 100.0 = 306.0 ms
+    TxnGeoCategory geo_e(TxnDataDistribution(TxnDataDistribution::MR, TxnDataDistribution::SR), TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnType txn_e(geo_e, access_pattern_sr);
+    SpannerNetworkingOnlyLatencyCategory category_e(txn_e);
+    category_e.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_e.success_latency_ptr)->kLatencyMs, 306.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_e.abort_latency_ptr)->kLatencyMs, 306.0);
+
+    // Case 5: MRR - SR - Remote (read = SR, write = SR)
+    // Phases (p1, p2, p3, p4) = (0.0, 0.0, 2.5, 0.0) -> (6.0, 6.0, 500.0, 0.0)
+    // success = 6.0 + 6.0 + 500.0 = 512.0 ms
+    TxnGeoCategory geo_f(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnType txn_f(geo_f, access_pattern_sr);
+    SpannerNetworkingOnlyLatencyCategory category_f(txn_f);
+    category_f.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_f.success_latency_ptr)->kLatencyMs, 512.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(category_f.abort_latency_ptr)->kLatencyMs, 512.0);
 }
 
 
