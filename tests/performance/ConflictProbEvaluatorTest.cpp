@@ -16,11 +16,14 @@ protected:
                                         int blocked_home_count, int blocked_remote_count,
                                         int home_home_overlap_count, int home_remote_overlap_count,
                                         int remote_home_overlap_count, int remote_remote_overlap_count) {
+        auto empty_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+        TxnHomeRemoteRegionDataAccessPattern pattern_a(blocker_home_count, blocker_remote_count, empty_pattern, empty_pattern);
+        TxnHomeRemoteRegionDataAccessPattern pattern_b(blocked_home_count, blocked_remote_count, empty_pattern, empty_pattern);
         return ConflictProbEvaluator::GetOverlapProbability(
-            total_region_count, blocker_home_count, blocker_remote_count,
-            blocked_home_count, blocked_remote_count,
+            total_region_count, pattern_a, pattern_b,
             home_home_overlap_count, home_remote_overlap_count,
-            remote_home_overlap_count, remote_remote_overlap_count
+            remote_home_overlap_count, remote_remote_overlap_count,
+            std::nullopt
         );
     }
 };
@@ -542,6 +545,146 @@ TEST(ContentionUtilsTest, GetProbOfKeyOverlapOverflow) {
     EXPECT_THROW({
         GetProbOfKeyOverlap(1000000, 100, 10000);
     }, std::overflow_error);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXConstructorAssertionTest) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto empty_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+
+    // Constructor should not throw if home count is 1 and region X is true
+    EXPECT_NO_THROW({
+        TxnHomeRemoteRegionDataAccessPattern p(1, 0, reg_pattern, empty_pattern, true);
+    });
+
+    // Constructor should throw std::invalid_argument if home count is not 1 and region X is true
+    EXPECT_THROW({
+        TxnHomeRemoteRegionDataAccessPattern p(2, 0, reg_pattern, empty_pattern, true);
+    }, std::invalid_argument);
+
+    EXPECT_THROW({
+        TxnHomeRemoteRegionDataAccessPattern p(0, 0, empty_pattern, empty_pattern, true);
+    }, std::invalid_argument);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXJsonParsingTest) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+
+    // Parsing valid JSON with home_region_is_region_X: true
+    Json::Value val_camel;
+    val_camel["home_region_count"] = 1;
+    val_camel["remote_region_count"] = 0;
+    val_camel["home_region_pattern"]["FixedUniformPattern"]["read_key_count"] = 1;
+    val_camel["home_region_pattern"]["FixedUniformPattern"]["write_key_count"] = 1;
+    val_camel["home_region_is_region_X"] = true;
+
+    auto p1 = TxnHomeRemoteRegionDataAccessPattern::FromJson(val_camel);
+    EXPECT_TRUE(p1->kHomeRegionIsRegionX);
+
+    // Parsing valid JSON with home_region_is_region_x: true
+    Json::Value val_lower;
+    val_lower["home_region_count"] = 1;
+    val_lower["remote_region_count"] = 0;
+    val_lower["home_region_pattern"]["FixedUniformPattern"]["read_key_count"] = 1;
+    val_lower["home_region_pattern"]["FixedUniformPattern"]["write_key_count"] = 1;
+    val_lower["home_region_is_region_x"] = true;
+
+    auto p2 = TxnHomeRemoteRegionDataAccessPattern::FromJson(val_lower);
+    EXPECT_TRUE(p2->kHomeRegionIsRegionX);
+
+    // Parsing invalid JSON with home_region_is_region_X: true and home_region_count: 2 should throw
+    Json::Value val_invalid;
+    val_invalid["home_region_count"] = 2;
+    val_invalid["remote_region_count"] = 0;
+    val_invalid["home_region_pattern"]["FixedUniformPattern"]["read_key_count"] = 1;
+    val_invalid["home_region_pattern"]["FixedUniformPattern"]["write_key_count"] = 1;
+    val_invalid["home_region_is_region_X"] = true;
+
+    EXPECT_THROW({
+        TxnHomeRemoteRegionDataAccessPattern::FromJson(val_invalid);
+    }, std::invalid_argument);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXConflictProbEvaluationTest) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto empty_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+
+    // Blocker: home count = 1, remote count = 0, is_region_X = true
+    auto hr_blocker = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0, reg_pattern, empty_pattern, true
+    );
+
+    // Blocked: home count = 1, remote count = 0, is_region_X = true
+    auto hr_blocked = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0, reg_pattern, empty_pattern, true
+    );
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_a = {
+        {"table1", hr_blocker}
+    };
+    TxnPerTableDataAccessPattern blocker(map_a);
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_b = {
+        {"table1", hr_blocked}
+    };
+    TxnPerTableDataAccessPattern blocked(map_b);
+
+    std::map<std::string, std::shared_ptr<const DBSize>> table_sizes;
+    auto db_size_t1 = std::make_shared<const GlobalDBSize>(3, 100); // 3 regions, 100 keys per region
+    table_sizes["table1"] = db_size_t1;
+    MultiTableDBSize db_size(3, table_sizes);
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(blocker, blocked, db_size);
+
+    // Expected probability:
+    // prob_of_matching_X = 1.0 / 3.0
+    // matching: regional conflict = 0.01 -> no-conflict = 0.99
+    // non-matching: conflict = 0.0 -> no-conflict = 1.0
+    // no_conflict = (1.0/3.0) * 0.99 + (2.0/3.0) * 1.0 = 0.996666...
+    // conflict_prob = 1.0 - 0.996666... = 1.0 / 300.0
+    EXPECT_NEAR(cp.prob_rw, 1.0 / 300.0, 1e-9);
+    EXPECT_NEAR(cp.prob_wr, 1.0 / 300.0, 1e-9);
+    EXPECT_NEAR(cp.prob_ww, 1.0 / 300.0, 1e-9);
+}
+
+TEST_F(ConflictProbEvaluatorTest, RegionXThreeTablesConflictTest) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto empty_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+
+    // blocker & blocked patterns for table1, table2, table3
+    auto hr_pat = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
+        1, 0, reg_pattern, empty_pattern, true
+    );
+
+    std::map<std::string, std::shared_ptr<const AbstractTxnDataAccessPattern>> map_a = {
+        {"table1", hr_pat},
+        {"table2", hr_pat},
+        {"table3", hr_pat}
+    };
+    TxnPerTableDataAccessPattern blocker(map_a);
+    TxnPerTableDataAccessPattern blocked(map_a);
+
+    std::map<std::string, std::shared_ptr<const DBSize>> table_sizes;
+    auto db_size_t = std::make_shared<const GlobalDBSize>(3, 100); // 3 regions, 100 keys per region
+    table_sizes["table1"] = db_size_t;
+    table_sizes["table2"] = db_size_t;
+    table_sizes["table3"] = db_size_t;
+    MultiTableDBSize db_size(3, table_sizes);
+
+    ConflictProbability cp = ConflictProbEvaluator::Evaluate(blocker, blocked, db_size);
+
+    // Expected probability:
+    // prob_of_matching_X = 1 / 3
+    // matching:
+    //   Each table has conflict prob = 0.01 -> no conflict = 0.99
+    //   no conflict matching = 0.99^3 = 0.970299
+    // non-matching:
+    //   no conflict non-matching = 1.0
+    // Overall no conflict = (1/3) * 0.970299 + (2/3) * 1.0 = 0.99009966666...
+    // Overall conflict = 1 - 0.99009966666... = 0.009900333333...
+    double expected_conflict = (1.0 - std::pow(0.99, 3)) / 3.0;
+    EXPECT_NEAR(cp.prob_rw, expected_conflict, 1e-9);
+    EXPECT_NEAR(cp.prob_wr, expected_conflict, 1e-9);
+    EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-9);
 }
 
 }

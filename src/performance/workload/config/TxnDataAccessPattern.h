@@ -11,6 +11,8 @@
 #include <string>
 #include <set>
 
+#include <cassert>
+
 namespace performance {
 
 class AbstractTxnDataAccessPattern {
@@ -97,14 +99,20 @@ private:
 public:
     TxnHomeRemoteRegionDataAccessPattern(int k_home_region_count, int k_remote_region_count,
         std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> k_home_region_data_access_pattern,
-        std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> k_remote_region_data_access_pattern)
+        std::shared_ptr<const AbstractTxnRegionalDataAccessPattern> k_remote_region_data_access_pattern,
+        bool k_home_region_is_region_X = false)
         : AbstractTxnDataAccessPattern(DetermineAccessType(
               k_home_region_count, k_remote_region_count,
               *k_home_region_data_access_pattern, *k_remote_region_data_access_pattern)),
           kHomeRegionCount(k_home_region_count),
           kRemoteRegionCount(k_remote_region_count),
+          kHomeRegionIsRegionX(k_home_region_is_region_X),
           kHomeRegionDataAccessPattern(std::move(k_home_region_data_access_pattern)),
           kRemoteRegionDataAccessPattern(std::move(k_remote_region_data_access_pattern)) {
+        if (kHomeRegionIsRegionX && kHomeRegionCount != 1) {
+            throw std::invalid_argument("Only a home region can be marked as region X, and this can only happen if there is a single home region.");
+        }
+        assert(!kHomeRegionIsRegionX || kHomeRegionCount == 1);
     }
  
     const int kHomeRegionCount;
@@ -221,9 +229,15 @@ inline std::shared_ptr<TxnHomeRemoteRegionDataAccessPattern> TxnHomeRemoteRegion
         }
         remote_pat = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
     }
+    bool home_region_is_region_X = false;
+    if (val.isMember("home_region_is_region_X")) {
+        home_region_is_region_X = val["home_region_is_region_X"].asBool();
+    } else if (val.isMember("home_region_is_region_x")) {
+        home_region_is_region_X = val["home_region_is_region_x"].asBool();
+    }
 
     return std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(
-        home_count, remote_count, std::move(home_pat), std::move(remote_pat)
+        home_count, remote_count, std::move(home_pat), std::move(remote_pat), home_region_is_region_X
     );
 }
 
