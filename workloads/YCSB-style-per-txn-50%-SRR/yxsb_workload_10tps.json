@@ -1,0 +1,31 @@
+{
+  "name": "YXSB-WorkloadA-10keyTxn-Uniform-10tps",
+  "Comments": "We intend to build a workload that mimics YCSB-A. \nWith 10 keys, the ratio of SR transactions is (1/3)^9, which is ignorable. The ratio of non-home transactions (no shard accessed at the home of the client) is (2/3)^10 ~= 2% (MR-Remote), and 98% are MR-Home. \n For now we assume SRR replication for all shards. \n In terms of data access, each transaction accesses 10 keys. The keys are randomly distributed across regions (for their home). 50% of accesses are reads and 50% are writes. We select a couple of representative cases from this distribution. \n",
+  "db_size": {
+    "region_count": 3,
+    "keys_per_region_count": 1000000
+  },
+  "txn_per_second": 10,
+  "txn_types": [
+    {
+      "proportion": 0.98,
+      "distribution": "MR",
+      "locality": "Home",
+      "replication": "SRR",
+      "GlobalPattern": {
+        "read_key_count": 5,
+        "write_key_count": 5
+      }
+    },
+    {
+      "proportion": 0.02,
+      "distribution": "MR",
+      "locality": "Remote",
+      "replication": "SRR",
+      "GlobalPattern": {
+        "read_key_count": 5,
+        "write_key_count": 5
+      }
+    }
+  ]
+}
