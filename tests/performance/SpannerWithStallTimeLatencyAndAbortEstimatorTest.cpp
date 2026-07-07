@@ -656,8 +656,8 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest
     EXPECT_NEAR(rate_ptr->GetRate(2), 0.48527844337677895, 1e-5);
     EXPECT_NEAR(rate_ptr->GetRate(3), 0.27551018851766862, 1e-5);
 
-    // GetRate with high index should return 0.0
-    EXPECT_DOUBLE_EQ(rate_ptr->GetRate(100), 0.0);
+    // GetRate with high index should return the last defined attempt's rate
+    EXPECT_DOUBLE_EQ(rate_ptr->GetRate(100), rate_ptr->GetAttemptRates().back());
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrentCountsTest) {

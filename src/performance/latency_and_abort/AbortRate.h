@@ -50,7 +50,7 @@ public:
         } else {
             const auto& rates = std::get<std::vector<double>>(rate_);
             if (attempt >= rates.size()) {
-                return 0.0;
+                return rates.back();
             }
             return rates[attempt];
         }

@@ -103,10 +103,10 @@ YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerNetworkingOnly,1,,MR_Remote_MRR,A
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerNetworkingOnly,1,,MR_Remote_MRR,Overall,906,906,906,906,906,906,906
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,0,,MR_Home_MRR,Success,826.544,806,806,806,806,1159,1509
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,0,,MR_Home_MRR,Abort,151.547,150,153,153,153,153,153
-YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,0,,MR_Home_MRR,Overall,827.839,806,806,806,806,1159,1662
+YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,0,,MR_Home_MRR,Overall,827.828,806,806,806,806,1159,1662
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,1,,MR_Remote_MRR,Success,926.544,906,906,906,906,1259,1609
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,1,,MR_Remote_MRR,Abort,151.547,150,153,153,153,153,153
-YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,1,,MR_Remote_MRR,Overall,927.839,906,906,906,906,1259,1762
+YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,1,,MR_Remote_MRR,Overall,927.828,906,906,906,906,1259,1762
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,DSQL,0,,MR_Home_MRR,Success,512,512,512,512,512,512,512
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,DSQL,0,,MR_Home_MRR,Abort,312,312,312,312,312,312,312
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,DSQL,0,,MR_Home_MRR,Overall,517.37,512,512,512,512,824,824

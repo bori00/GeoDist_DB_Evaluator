@@ -83,19 +83,15 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
         n++;
 
         // Safety limit to prevent infinite loops if abort rate is always 1.0
-        if (n > 1000) {
+        if (n > 100) {
             break;
         }
     }
 
-    double sum_prob = 0.0;
-    for (const auto& pair : mixture_map) {
-        sum_prob += pair.second;
-    }
-
-    if (sum_prob < 1e-9) {
-        mixture_map.clear();
-        mixture_map[std::numeric_limits<double>::infinity()] = 1.0;
+    // If the loop terminated because of the safety limit, the remaining probability (prob_reach_n) is non-negligible.
+    // We attribute this remaining probability to infinity.
+    if (prob_reach_n >= kMinProbabilityThreshold) {
+        mixture_map[std::numeric_limits<double>::infinity()] = prob_reach_n;
     }
 
     return DistributionOfLatency(mixture_map).Normalize();

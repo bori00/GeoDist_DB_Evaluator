@@ -39,9 +39,9 @@ TEST(AbortRateTest, AttemptSpecificAbortRateConstructionAndGetters) {
     EXPECT_DOUBLE_EQ(rate.GetRate(1), 0.2);
     EXPECT_DOUBLE_EQ(rate.GetRate(2), 0.4);
 
-    // GetRate beyond defined size (should return 0.0)
-    EXPECT_DOUBLE_EQ(rate.GetRate(3), 0.0);
-    EXPECT_DOUBLE_EQ(rate.GetRate(100), 0.0);
+    // GetRate beyond defined size (should return the last defined attempt's rate, i.e., 0.4)
+    EXPECT_DOUBLE_EQ(rate.GetRate(3), 0.4);
+    EXPECT_DOUBLE_EQ(rate.GetRate(100), 0.4);
 
     // GetConstantRate should throw logic_error
     EXPECT_THROW(rate.GetConstantRate(), std::logic_error);

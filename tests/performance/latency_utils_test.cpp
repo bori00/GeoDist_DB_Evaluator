@@ -58,7 +58,7 @@ TEST(LatencyUtilsTest, ConstantLatencyAndConstantAbortRateTest) {
 TEST(LatencyUtilsTest, AttemptSpecificAbortRateTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
-    auto abort_rate = std::make_shared<AbortRate>(std::vector<double>{0.5, 0.2});
+    auto abort_rate = std::make_shared<AbortRate>(std::vector<double>{0.5, 0.2, 0.0});
 
     // P_reach_1 = 1.0 (>= 0.001) -> success on 1st attempt: P_1 = 1.0 * 0.5 = 0.5. Latency = 100.0.
     // P_reach_2 = 0.5 (>= 0.001) -> success on 2nd attempt: P_2 = 0.5 * 0.8 = 0.4. Latency = 150.0.
