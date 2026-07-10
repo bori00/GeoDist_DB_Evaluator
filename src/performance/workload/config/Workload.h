@@ -7,6 +7,8 @@
 #include <json/json.h>
 #include <stdexcept>
 #include <optional>
+#include <cmath>
+#include <cassert>
 
 namespace performance {
 
@@ -33,11 +35,14 @@ public:
         : kTxnPerSecond(k_txn_per_second),
           kTxnTypes(k_txn_types),
           kInjectedConflictMatrix(std::nullopt) {
+        double total_proportion = 0.0;
         for (const auto& txn_type_data : kTxnTypes) {
+            total_proportion += txn_type_data.kProportion;
             if (!txn_type_data.kTxnType.kTxnDataAccessPattern) {
                 throw std::invalid_argument("TxnDataAccessPattern cannot be empty in standard Workload constructor");
             }
         }
+        assert(std::abs(total_proportion - 1.0) < 1e-9);
     }
 
     Workload(int k_txn_per_second, const std::vector<TxnTypeAndData> &k_txn_types,
@@ -45,6 +50,12 @@ public:
         : kTxnPerSecond(k_txn_per_second),
           kTxnTypes(k_txn_types),
           kInjectedConflictMatrix(std::move(injected_conflict_matrix)) {
+        double total_proportion = 0.0;
+        for (const auto& txn_type_data : kTxnTypes) {
+            total_proportion += txn_type_data.kProportion;
+        }
+        assert(std::abs(total_proportion - 1.0) < 1e-9);
+
         size_t n = kTxnTypes.size();
         if (kInjectedConflictMatrix->size() != n) {
             throw std::invalid_argument("Injected conflict matrix rows must match workload transaction types count");
