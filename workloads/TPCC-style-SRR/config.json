@@ -1,0 +1,35 @@
+{
+  "workload_filepaths": [
+    "tpcc_workload_10tps_3W.json",
+    "tpcc_workload_10tps_10W.json",
+    "tpcc_workload_10tps_100W.json",
+    "tpcc_workload_10tps_1000W.json",
+    "tpcc_workload_10tps_10000W.json",
+    "tpcc_workload_100tps_3W.json",
+    "tpcc_workload_100tps_10W.json",
+    "tpcc_workload_100tps_100W.json",
+    "tpcc_workload_100tps_1000W.json",
+    "tpcc_workload_100tps_10000W.json",
+    "tpcc_workload_1000tps_3W.json",
+    "tpcc_workload_1000tps_10W.json",
+    "tpcc_workload_1000tps_100W.json",
+    "tpcc_workload_1000tps_1000W.json",
+    "tpcc_workload_1000tps_10000W.json",
+    "tpcc_workload_10000tps_3W.json",
+    "tpcc_workload_10000tps_10W.json",
+    "tpcc_workload_10000tps_100W.json",
+    "tpcc_workload_10000tps_1000W.json",
+    "tpcc_workload_10000tps_10000W.json",
+    "tpcc_workload_100000tps_3W.json",
+    "tpcc_workload_100000tps_10W.json",
+    "tpcc_workload_100000tps_100W.json",
+    "tpcc_workload_100000tps_1000W.json",
+    "tpcc_workload_100000tps_10000W.json"
+  ],
+  "models": [
+    "DSQL",
+    "SpannerNetworkingOnly",
+    "SpannerWithStallTime",
+    "SingleRegionAuroraDB"
+  ]
+}

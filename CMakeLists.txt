@@ -12,6 +12,11 @@ include_directories(
     src/reliability/config
     src/reliability/mttr_success_prob
     src/reliability/api
+    src/performance
+    src/performance/workload/config
+    src/performance/workload/contention
+    src/performance/latency_and_abort
+    src/performance/io
 )
 
 # Create a library for the reliability logic
@@ -36,6 +41,53 @@ add_library(reliability
         src/reliability/api/DurabilityCalculator.h
 )
 
+# Create a library for the performance logic
+add_library(performance
+        src/performance/workload/config/DBSize.h
+        src/performance/workload/config/TxnDataAccessPattern.h
+        src/performance/workload/config/TxnGeoCategory.h
+        src/performance/workload/config/TxnRegionalDataAccessPattern.h
+        src/performance/workload/config/TxnType.h
+        src/performance/workload/contention/ConflictProbEvaluator.h
+        src/performance/workload/contention/ConflictProbEvaluator.cpp
+        src/performance/workload/contention/RegionalConflictProbEvaluator.cpp
+        src/performance/workload/contention/RegionalConflictProbEvaluator.h
+        src/performance/workload/contention/contention_utils.cpp
+        src/performance/workload/contention/contention_utils.h
+        src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
+        src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
+        src/performance/workload/config/Workload.h
+        src/performance/io/WorkloadJsonReader.cpp
+        src/performance/io/WorkloadJsonReader.h
+        src/performance/latency_and_abort/AbortRate.h
+        src/performance/latency_and_abort/LatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/LatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/latency_utils.cpp
+        src/performance/latency_and_abort/latency_utils.h
+        src/performance/LatencyBenchmark.cpp
+        src/performance/LatencyBenchmark.h
+        src/performance/io/BenchmarkCsvWriter.cpp
+        src/performance/io/BenchmarkCsvWriter.h
+        src/performance/io/BenchmarkConfig.cpp
+        src/performance/io/BenchmarkConfig.h
+        src/performance/workload/config/Environment.h
+        src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.h
+)
+
+target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
+target_compile_definitions(performance PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
+
+target_link_libraries(performance PUBLIC PkgConfig::JSONCPP)
+
 target_link_libraries(reliability PRIVATE Boost::boost)
 
 add_executable(GeoDist_DB_Evaluator compute_avail_main.cpp)
@@ -46,10 +98,16 @@ configure_file(
         COPYONLY
 )
 
-target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability PkgConfig::JSONCPP Boost::boost)
+target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
-add_executable(comparison_tool src/comparison_main.cpp)
+add_executable(comparison_tool src/reliability/reliability_main.cpp
+        src/performance/latency_and_abort/LatencyAndAbortEstimator.h
+        src/performance/workload/config/Environment.h)
+
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
+
+add_executable(latency_benchmark src/performance/latency_main.cpp)
+target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 # Google Test Integration
 include(FetchContent)
@@ -71,10 +129,23 @@ add_executable(reliability_tests
         tests/reliability/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluatorTest.cpp
         tests/reliability/MTTRSuccessProbEvaluatorFactoryTest.cpp
         tests/reliability/AvailabilityCalculatorTest.cpp
-        tests/reliability/DurabilityCalculatorTest.cpp)
+        tests/reliability/DurabilityCalculatorTest.cpp
+        tests/performance/AbortRateTest.cpp
+        tests/performance/ConflictProbEvaluatorTest.cpp
+        tests/performance/RegionalConflictProbEvaluatorTest.cpp
+        tests/performance/ConcurrentTransactionCountEstimatorTest.cpp
+        tests/performance/DistributionOfLatencyTest.cpp
+        tests/performance/DSQLLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SingleRegionAuroraDBLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SpannerNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SpannerWithStallTimeLatencyAndAbortEstimatorTest.cpp
+        tests/performance/latency_utils_test.cpp
+        tests/performance/WorkloadJsonReaderTest.cpp
+        tests/performance/LatencyBenchmarkTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
+        performance
         GTest::gtest_main)
 
 include(GoogleTest)

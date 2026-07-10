@@ -1,0 +1,19 @@
+{
+  "workload_filepaths": [
+    "yxsb_workload_10tps.json",
+    "yxsb_workload_50tps.json",
+    "yxsb_workload_100tps.json",
+    "yxsb_workload_500tps.json",
+    "yxsb_workload_1000tps.json",
+    "yxsb_workload_5000tps.json",
+    "yxsb_workload_10000tps.json",
+    "yxsb_workload_50000tps.json",
+    "yxsb_workload_100000tps.json"
+  ],
+  "models": [
+    "DSQL",
+    "SpannerNetworkingOnly",
+    "SpannerWithStallTime",
+    "SingleRegionAuroraDB"
+  ]
+}

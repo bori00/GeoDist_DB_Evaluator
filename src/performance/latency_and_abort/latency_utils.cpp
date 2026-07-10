@@ -1,0 +1,100 @@
+#include "latency_utils.h"
+#include <map>
+#include <vector>
+#include <stdexcept>
+#include <cmath>
+#include <limits>
+
+namespace performance::utils {
+
+namespace {
+
+// Helper to convolve two discrete probability distributions
+std::vector<ValueAndProb<double>> Convolve(
+    const std::vector<ValueAndProb<double>>& dist_A,
+    const std::vector<ValueAndProb<double>>& dist_B) {
+    std::map<double, double> convolved;
+    for (const auto& a : dist_A) {
+        for (const auto& b : dist_B) {
+            convolved[a.value + b.value] += a.prob * b.prob;
+        }
+    }
+    std::vector<ValueAndProb<double>> result;
+    result.reserve(convolved.size());
+    for (const auto& pair : convolved) {
+        result.emplace_back(pair.first, pair.second);
+    }
+    return result;
+}
+
+} // namespace
+
+DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
+    const std::shared_ptr<Latency>& success_latency,
+    const std::shared_ptr<Latency>& abort_latency,
+    const std::shared_ptr<AbortRate>& abort_rate) {
+
+    if (!success_latency) {
+        throw std::invalid_argument("success_latency pointer cannot be null");
+    }
+    if (!abort_latency) {
+        throw std::invalid_argument("abort_latency pointer cannot be null");
+    }
+    if (!abort_rate) {
+        throw std::invalid_argument("abort_rate pointer cannot be null");
+    }
+
+    std::vector<ValueAndProb<double>> success_dist = success_latency->GetDistribution();
+    std::vector<ValueAndProb<double>> abort_dist = abort_latency->GetDistribution();
+
+    // Track the distribution of failing the first n-1 attempts
+    // For n=1, we have convolved 0 failures, which has latency 0.0 with probability 1.0
+    std::vector<ValueAndProb<double>> current_failures_dist = { {0.0, 1.0} };
+
+    // Mixture distribution map: value -> prob
+    std::map<double, double> mixture_map;
+    double total_prob_collected = 0.0;
+
+    double prob_reach_n = 1.0;
+    size_t n = 1;
+
+    while (prob_reach_n >= kMinProbabilityThreshold) {
+        double current_abort_rate = abort_rate->GetRate(n - 1);
+        double prob_success_on_n = prob_reach_n * (1.0 - current_abort_rate);
+
+        if (prob_success_on_n > 0.0) {
+            // Convolve current failures latency and 1 success latency
+            std::vector<ValueAndProb<double>> convolved_n = Convolve(current_failures_dist, success_dist);
+
+            // Add the probability-weighted convolved distribution to the mixture
+            for (const auto& vp : convolved_n) {
+                mixture_map[vp.value] += vp.prob * prob_success_on_n;
+            }
+            total_prob_collected += prob_success_on_n;
+        }
+
+        // Prepare failures distribution for next attempt (n+1)
+        // Only convolve if the probability of reaching attempt n+1 is above the threshold
+        if (prob_reach_n * current_abort_rate >= kMinProbabilityThreshold) {
+            current_failures_dist = Convolve(current_failures_dist, abort_dist);
+        }
+
+        prob_reach_n *= current_abort_rate;
+        n++;
+
+        // Safety limit to prevent infinite loops if abort rate is always 1.0
+        if (n > 100) {
+            break;
+        }
+    }
+
+    // If the loop terminated because of the safety limit, the remaining probability (prob_reach_n) is non-negligible.
+    // We attribute this remaining probability to infinity.
+    if (prob_reach_n >= kMinProbabilityThreshold) {
+        mixture_map[std::numeric_limits<double>::infinity()] = prob_reach_n;
+    }
+
+    return DistributionOfLatency(mixture_map).Normalize();
+}
+
+} // namespace performance::utils
