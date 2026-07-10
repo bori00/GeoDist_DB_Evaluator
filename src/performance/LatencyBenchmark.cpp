@@ -105,11 +105,16 @@ std::vector<ConflictBenchmarkResult> LatencyBenchmark::RunConflictEvaluation() c
         for (size_t i = 0; i < n; ++i) {
             for (size_t j = 0; j < n; ++j) {
                 try {
-                    ConflictProbability cp = ConflictProbEvaluator::Evaluate(
-                        *txn_types[i].kTxnType.kTxnDataAccessPattern,
-                        *txn_types[j].kTxnType.kTxnDataAccessPattern,
-                        *b_workload->db_size
-                    );
+                    ConflictProbability cp;
+                    if (b_workload->workload->kInjectedConflictMatrix.has_value()) {
+                        cp = (*b_workload->workload->kInjectedConflictMatrix)[i][j];
+                    } else {
+                        cp = ConflictProbEvaluator::Evaluate(
+                            *txn_types[i].kTxnType.kTxnDataAccessPattern,
+                            *txn_types[j].kTxnType.kTxnDataAccessPattern,
+                            *b_workload->db_size
+                        );
+                    }
                     results.push_back({
                         b_workload,
                         i,

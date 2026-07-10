@@ -14,7 +14,7 @@ SpannerNetworkingOnlyLatencyCategory::SpannerNetworkingOnlyLatencyCategory(const
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
       replication(txn_type.kTxnGeoCategory.kDataReplication),
-      access_type(txn_type.kTxnDataAccessPattern->kAccessType) {
+      access_type(txn_type.GetAccessType()) {
 }
 
 bool SpannerNetworkingOnlyLatencyCategory::Matches(const TxnType& txn_type) const {

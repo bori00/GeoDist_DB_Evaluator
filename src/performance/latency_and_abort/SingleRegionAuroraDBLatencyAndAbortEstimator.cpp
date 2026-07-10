@@ -27,7 +27,8 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
         
         // Calculate abort latency / pre-commit latency in DB (does not include write time)
         double abort_latency_in_DB_ms = 0.0;
-        if (txn_type.kTxnDataAccessPattern->GetTotalReadKeyCount() > 0) {
+        TxnAccessType access_type = txn_type.GetAccessType();
+        if (access_type == TxnAccessType::RO || access_type == TxnAccessType::RW) {
             abort_latency_in_DB_ms += environment::kInRegionTxnReadTimeMs;
         }
         abort_latency_in_DB_ms += environment::kComputeTimeMs;
@@ -36,7 +37,7 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
 
         // Success latency in DB includes write time if it exists
         double success_latency_in_DB_ms = abort_latency_in_DB_ms;
-        if (txn_type.kTxnDataAccessPattern->GetTotalWriteKeyCount() > 0) {
+        if (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW) {
             success_latency_in_DB_ms += environment::kInRegionTxnWriteTimeMs;
         }
         

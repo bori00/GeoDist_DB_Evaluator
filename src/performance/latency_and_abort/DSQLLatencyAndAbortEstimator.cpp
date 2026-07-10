@@ -53,7 +53,7 @@ DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
       replication(txn_type.kTxnGeoCategory.kDataReplication),
-      access_type(txn_type.kTxnDataAccessPattern->kAccessType) {
+      access_type(txn_type.GetAccessType()) {
 }
 
 bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {

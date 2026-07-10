@@ -434,12 +434,14 @@ TEST(WorkloadJsonReaderTest, ParseWorkloadWithInjectedConflictMatrix) {
     txn_a_val["distribution"] = "SR";
     txn_a_val["locality"] = "Home";
     txn_a_val["replication"] = "SRR";
+    txn_a_val["access_type"] = "RW";
 
     Json::Value txn_b_val;
     txn_b_val["proportion"] = 0.4;
     txn_b_val["distribution"] = "MR";
     txn_b_val["locality"] = "Remote";
     txn_b_val["replication"] = "SRR";
+    txn_b_val["access_type"] = "RW";
 
     Json::Value txn_types_arr(Json::arrayValue);
     txn_types_arr.append(txn_a_val);

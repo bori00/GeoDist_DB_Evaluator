@@ -544,16 +544,14 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
 
-    TxnType txn_a(geo_a, nullptr);
-    TxnType txn_b(geo_b, nullptr);
-
     // Verify standard constructor throws for null patterns
     EXPECT_THROW({
-        Workload invalid_workload(10, {
-            {txn_a, 0.5},
-            {txn_b, 0.5}
-        });
+        TxnType txn_a_invalid(geo_a, nullptr);
     }, std::invalid_argument);
+
+    // Construct transaction types directly with TxnAccessType
+    TxnType txn_a(geo_a, TxnAccessType::RW);
+    TxnType txn_b(geo_b, TxnAccessType::RW);
 
     // Prepare injected conflict matrix
     std::vector<std::vector<ConflictProbability>> injected_matrix = {
@@ -561,16 +559,10 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
         { {0.5, 0.4, 0.6}, {0.11, 0.11, 0.13} }
     };
 
-    auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
-    auto access_pattern_a = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
-    auto access_pattern_b = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, ro_pattern, ro_pattern);
-    TxnType txn_a_valid(geo_a, access_pattern_a);
-    TxnType txn_b_valid(geo_b, access_pattern_b);
-
     // Construct workload with injected matrix
     Workload workload(10, {
-        {txn_a_valid, 0.5},
-        {txn_b_valid, 0.5}
+        {txn_a, 0.5},
+        {txn_b, 0.5}
     }, injected_matrix);
 
     // Injected matrix should be present in workload
