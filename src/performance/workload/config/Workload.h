@@ -65,6 +65,14 @@ public:
                 throw std::invalid_argument("Injected conflict matrix columns must match workload transaction types count");
             }
         }
+
+        for (size_t i = 0; i < n; ++i) {
+            for (size_t j = 0; j < n; ++j) {
+                assert(std::abs((*kInjectedConflictMatrix)[i][j].prob_rw - (*kInjectedConflictMatrix)[j][i].prob_wr) < 1e-9);
+                assert(std::abs((*kInjectedConflictMatrix)[i][j].prob_wr - (*kInjectedConflictMatrix)[j][i].prob_rw) < 1e-9);
+                assert(std::abs((*kInjectedConflictMatrix)[i][j].prob_ww - (*kInjectedConflictMatrix)[j][i].prob_ww) < 1e-9);
+            }
+        }
     }
 
     virtual ~Workload() = default;

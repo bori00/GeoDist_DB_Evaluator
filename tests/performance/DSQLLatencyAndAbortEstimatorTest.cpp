@@ -557,14 +557,20 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
 
     // Prepare injected conflict matrix
     std::vector<std::vector<ConflictProbability>> injected_matrix = {
-        { {0.1, 0.2, 0.3}, {0.4, 0.5, 0.6} },
-        { {0.7, 0.8, 0.9}, {0.11, 0.12, 0.13} }
+        { {0.1, 0.1, 0.3}, {0.4, 0.5, 0.6} },
+        { {0.5, 0.4, 0.6}, {0.11, 0.11, 0.13} }
     };
+
+    auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+    auto access_pattern_a = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
+    auto access_pattern_b = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, ro_pattern, ro_pattern);
+    TxnType txn_a_valid(geo_a, access_pattern_a);
+    TxnType txn_b_valid(geo_b, access_pattern_b);
 
     // Construct workload with injected matrix
     Workload workload(10, {
-        {txn_a, 0.5},
-        {txn_b, 0.5}
+        {txn_a_valid, 0.5},
+        {txn_b_valid, 0.5}
     }, injected_matrix);
 
     // Injected matrix should be present in workload
@@ -579,7 +585,7 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
     ASSERT_EQ(matrix.size(), 2);
     EXPECT_DOUBLE_EQ(matrix[0][0].prob_rw, 0.1);
     EXPECT_DOUBLE_EQ(matrix[0][1].prob_wr, 0.5);
-    EXPECT_DOUBLE_EQ(matrix[1][0].prob_ww, 0.9);
+    EXPECT_DOUBLE_EQ(matrix[1][0].prob_ww, 0.6);
     EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, 0.11);
 }
 

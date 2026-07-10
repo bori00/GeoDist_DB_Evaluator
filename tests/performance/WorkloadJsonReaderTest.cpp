@@ -449,15 +449,15 @@ TEST(WorkloadJsonReaderTest, ParseWorkloadWithInjectedConflictMatrix) {
     Json::Value matrix_val(Json::arrayValue);
     Json::Value row_0(Json::arrayValue);
     Json::Value cell_00, cell_01;
-    cell_00["prob_rw"] = 0.1; cell_00["prob_wr"] = 0.2; cell_00["prob_ww"] = 0.3;
+    cell_00["prob_rw"] = 0.1; cell_00["prob_wr"] = 0.1; cell_00["prob_ww"] = 0.3;
     cell_01["prob_rw"] = 0.4; cell_01["prob_wr"] = 0.5; cell_01["prob_ww"] = 0.6;
     row_0.append(cell_00);
     row_0.append(cell_01);
 
     Json::Value row_1(Json::arrayValue);
     Json::Value cell_10, cell_11;
-    cell_10["prob_rw"] = 0.7; cell_10["prob_wr"] = 0.8; cell_10["prob_ww"] = 0.9;
-    cell_11["prob_rw"] = 0.11; cell_11["prob_wr"] = 0.12; cell_11["prob_ww"] = 0.13;
+    cell_10["prob_rw"] = 0.5; cell_10["prob_wr"] = 0.4; cell_10["prob_ww"] = 0.6;
+    cell_11["prob_rw"] = 0.11; cell_11["prob_wr"] = 0.11; cell_11["prob_ww"] = 0.13;
     row_1.append(cell_10);
     row_1.append(cell_11);
 
@@ -477,7 +477,7 @@ TEST(WorkloadJsonReaderTest, ParseWorkloadWithInjectedConflictMatrix) {
     const auto& matrix = *workload.kInjectedConflictMatrix;
     EXPECT_DOUBLE_EQ(matrix[0][0].prob_rw, 0.1);
     EXPECT_DOUBLE_EQ(matrix[0][1].prob_wr, 0.5);
-    EXPECT_DOUBLE_EQ(matrix[1][0].prob_ww, 0.9);
+    EXPECT_DOUBLE_EQ(matrix[1][0].prob_ww, 0.6);
     EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, 0.11);
 }
 
