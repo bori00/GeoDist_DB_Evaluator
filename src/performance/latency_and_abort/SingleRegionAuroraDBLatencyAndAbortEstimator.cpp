@@ -92,11 +92,7 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
         double D_a = success_latencies_in_DB_[a_idx]->GetAverage();
         double R_A = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[a_idx].kProportion;
         
-        ConflictProbability cp = ConflictProbEvaluator::Evaluate(
-            *txn_A.kTxnDataAccessPattern,
-            *kWorkload.kTxnTypes[txn_B_idx].kTxnType.kTxnDataAccessPattern,
-            *kDBSize
-        );
+        ConflictProbability cp = GetConflictProbability(a_idx, txn_B_idx);
         double p_rw = cp.prob_rw;
         double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, D_a + D_b);
         p_no_in *= std::pow(1.0 - p_rw, nr_concurrent_A);
@@ -110,11 +106,7 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
         double D_c = success_latencies_in_DB_[c_idx]->GetAverage();
         double R_C = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[c_idx].kProportion;
         
-        ConflictProbability cp = ConflictProbEvaluator::Evaluate(
-            *kWorkload.kTxnTypes[txn_B_idx].kTxnType.kTxnDataAccessPattern,
-            *txn_C.kTxnDataAccessPattern,
-            *kDBSize
-        );
+        ConflictProbability cp = GetConflictProbability(txn_B_idx, c_idx);
         double p_rw = cp.prob_rw;
 
         // For C to be concurrent with B, and still commit earlier than B, it must have started at most before B started

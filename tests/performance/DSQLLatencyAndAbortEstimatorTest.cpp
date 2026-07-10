@@ -2,6 +2,7 @@
 #include "DSQLLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
+#include "ConflictProbEvaluator.h"
 #include <cmath>
 #include <memory>
 
@@ -486,6 +487,56 @@ TEST(DSQLLatencyAndAbortEstimatorTest, DSQLOnlyCaresAboutWriteDistribution) {
 
     // cat_a and cat_c should not be equal because they have different write distributions (MR vs SR)
     EXPECT_FALSE(cat_a == cat_c);
+}
+
+TEST(LatencyAndAbortEstimatorTest, ConflictProbabilityCaching) {
+    auto db_size = std::make_shared<GlobalDBSize>(10, 100);
+    auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 0);
+    auto rw_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    
+    auto access_pattern_a = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
+    auto access_pattern_b = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, rw_pattern, rw_pattern);
+
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, access_pattern_a);
+    TxnType txn_b(geo_b, access_pattern_b);
+
+    Workload workload(10, {
+        {txn_a, 0.5},
+        {txn_b, 0.5}
+    });
+
+    DSQLLatencyAndAbortEstimator estimator(db_size, workload);
+
+    // Get expected conflict probabilities directly from ConflictProbEvaluator
+    ConflictProbability expected_aa = ConflictProbEvaluator::Evaluate(*access_pattern_a, *access_pattern_a, *db_size);
+    ConflictProbability expected_ab = ConflictProbEvaluator::Evaluate(*access_pattern_a, *access_pattern_b, *db_size);
+    ConflictProbability expected_ba = ConflictProbEvaluator::Evaluate(*access_pattern_b, *access_pattern_a, *db_size);
+    ConflictProbability expected_bb = ConflictProbEvaluator::Evaluate(*access_pattern_b, *access_pattern_b, *db_size);
+
+    // Test lookup by TxnType
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(txn_a, txn_a).prob_rw, expected_aa.prob_rw);
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(txn_a, txn_b).prob_rw, expected_ab.prob_rw);
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(txn_b, txn_a).prob_rw, expected_ba.prob_rw);
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(txn_b, txn_b).prob_rw, expected_bb.prob_rw);
+
+    // Test lookup by Index
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(0, 0).prob_rw, expected_aa.prob_rw);
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(0, 1).prob_rw, expected_ab.prob_rw);
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(1, 0).prob_rw, expected_ba.prob_rw);
+    EXPECT_DOUBLE_EQ(estimator.GetConflictProbability(1, 1).prob_rw, expected_bb.prob_rw);
+
+    // Test GetConflictMatrix
+    const auto& matrix = estimator.GetConflictMatrix();
+    ASSERT_EQ(matrix.size(), 2);
+    ASSERT_EQ(matrix[0].size(), 2);
+    ASSERT_EQ(matrix[1].size(), 2);
+    EXPECT_DOUBLE_EQ(matrix[0][0].prob_rw, expected_aa.prob_rw);
+    EXPECT_DOUBLE_EQ(matrix[0][1].prob_rw, expected_ab.prob_rw);
+    EXPECT_DOUBLE_EQ(matrix[1][0].prob_rw, expected_ba.prob_rw);
+    EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, expected_bb.prob_rw);
 }
 
 }

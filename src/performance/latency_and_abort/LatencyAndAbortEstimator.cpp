@@ -3,6 +3,47 @@
 
 namespace performance {
 
+LatencyAndAbortEstimator::LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
+    : kDBSize(std::move(db_size)), kWorkload(workload) {
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    blocker_blocked_conflict_matrix_.resize(num_txns, std::vector<ConflictProbability>(num_txns));
+    for (size_t i = 0; i < num_txns; ++i) {
+        for (size_t j = 0; j < num_txns; ++j) {
+            blocker_blocked_conflict_matrix_[i][j] = ConflictProbEvaluator::Evaluate(
+                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
+                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern,
+                *kDBSize
+            );
+        }
+    }
+}
+
+ConflictProbability LatencyAndAbortEstimator::GetConflictProbability(const TxnType& blocker, const TxnType& blocked) const {
+    int blocker_idx = GetTransactionTypeIndex(blocker);
+    int blocked_idx = GetTransactionTypeIndex(blocked);
+    return GetConflictProbability(blocker_idx, blocked_idx);
+}
+
+ConflictProbability LatencyAndAbortEstimator::GetConflictProbability(size_t blocker_idx, size_t blocked_idx) const {
+    if (blocker_idx >= blocker_blocked_conflict_matrix_.size() || blocked_idx >= blocker_blocked_conflict_matrix_[blocker_idx].size()) {
+        throw std::out_of_range("Transaction index out of range for conflict matrix");
+    }
+    return blocker_blocked_conflict_matrix_[blocker_idx][blocked_idx];
+}
+
+const std::vector<std::vector<ConflictProbability>>& LatencyAndAbortEstimator::GetConflictMatrix() const {
+    return blocker_blocked_conflict_matrix_;
+}
+
+int LatencyAndAbortEstimator::GetTransactionTypeIndex(const TxnType& txn_type) const {
+    for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
+        if (kWorkload.kTxnTypes[i].kTxnType == txn_type) {
+            return i;
+        }
+    }
+    throw std::invalid_argument("Transaction type not found in workload");
+}
+
 std::vector<std::shared_ptr<Latency>> LatencyAndAbortEstimator::GetOverallLatencyForTransactionTypes() {
     auto success_latencies = GetSuccessLatencyForTransactionTypes();
     auto abort_latencies = GetAbortLatencyForTransactionTypes();

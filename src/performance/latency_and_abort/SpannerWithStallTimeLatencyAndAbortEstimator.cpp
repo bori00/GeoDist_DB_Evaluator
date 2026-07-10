@@ -154,20 +154,11 @@ SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbor
         txn_concurrent_counts[i] = GetPhaseConcurrentCounts(txn.kTxnType, txn_rate);
     }
 
-    // 2. Precalculate conflict probabilities between each pair of transaction types in the workload.
+    // 2. Retrieve precalculated conflict probabilities from the cache.
     // blocker_blocked_conflict_matrix[i][j] represents:
     //   - first index [i]: blocker transaction type
     //   - second index [j]: blocked transaction type
-    std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(num_txns, std::vector<ConflictProbability>(num_txns));
-    for (size_t i = 0; i < num_txns; ++i) {
-        for (size_t j = 0; j < num_txns; ++j) {
-            blocker_blocked_conflict_matrix[i][j] = ConflictProbEvaluator::Evaluate(
-                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, // blocker
-                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern, // blocked
-                *kDBSize
-            );
-        }
-    }
+    const auto& blocker_blocked_conflict_matrix = GetConflictMatrix();
 
     // 3. Calculate latency and abort rates for each transaction type
     // (a) Calculate success and abort latencies once using original undiscounted concurrent counts

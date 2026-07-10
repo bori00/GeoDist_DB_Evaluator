@@ -38,11 +38,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
             double txn_B_tps = workload.kTxnPerSecond * txn_B_data.kProportion;
             double nr_concurrent_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, overlap_time_ms);
 
-            ConflictProbability cp = ConflictProbEvaluator::Evaluate(
-                *txn_B.kTxnDataAccessPattern,
-                *txn_A.kTxnDataAccessPattern,
-                *kDBSize
-            );
+            ConflictProbability cp = GetConflictProbability(j, i);
 
             double p_ww_conflict = cp.prob_ww;
             prob_no_abort_overall *= std::pow(1.0 - p_ww_conflict, nr_concurrent_B);
