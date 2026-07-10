@@ -4,6 +4,7 @@
 #include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
+#include "SunstormLatencyAndAbortEstimator.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -29,6 +30,10 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
         } else if (model_name == "SingleRegionAuroraDB") {
             AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "Sunstorm") {
+            AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -58,6 +63,9 @@ void LatencyBenchmark::AddDefaultModels() {
     });
     AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
+    AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
 }
 
