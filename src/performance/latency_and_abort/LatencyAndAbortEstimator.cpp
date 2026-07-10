@@ -5,15 +5,19 @@ namespace performance {
 
 LatencyAndAbortEstimator::LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
     : kDBSize(std::move(db_size)), kWorkload(workload) {
-    size_t num_txns = kWorkload.kTxnTypes.size();
-    blocker_blocked_conflict_matrix_.resize(num_txns, std::vector<ConflictProbability>(num_txns));
-    for (size_t i = 0; i < num_txns; ++i) {
-        for (size_t j = 0; j < num_txns; ++j) {
-            blocker_blocked_conflict_matrix_[i][j] = ConflictProbEvaluator::Evaluate(
-                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
-                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern,
-                *kDBSize
-            );
+    if (kWorkload.kInjectedConflictMatrix.has_value()) {
+        blocker_blocked_conflict_matrix_ = *kWorkload.kInjectedConflictMatrix;
+    } else {
+        size_t num_txns = kWorkload.kTxnTypes.size();
+        blocker_blocked_conflict_matrix_.resize(num_txns, std::vector<ConflictProbability>(num_txns));
+        for (size_t i = 0; i < num_txns; ++i) {
+            for (size_t j = 0; j < num_txns; ++j) {
+                blocker_blocked_conflict_matrix_[i][j] = ConflictProbEvaluator::Evaluate(
+                    *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
+                    *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern,
+                    *kDBSize
+                );
+            }
         }
     }
 }

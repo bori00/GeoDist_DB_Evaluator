@@ -539,4 +539,48 @@ TEST(LatencyAndAbortEstimatorTest, ConflictProbabilityCaching) {
     EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, expected_bb.prob_rw);
 }
 
+TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
+    // Construct transaction types with null (empty) access patterns
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+
+    TxnType txn_a(geo_a, nullptr);
+    TxnType txn_b(geo_b, nullptr);
+
+    // Verify standard constructor throws for null patterns
+    EXPECT_THROW({
+        Workload invalid_workload(10, {
+            {txn_a, 0.5},
+            {txn_b, 0.5}
+        });
+    }, std::invalid_argument);
+
+    // Prepare injected conflict matrix
+    std::vector<std::vector<ConflictProbability>> injected_matrix = {
+        { {0.1, 0.2, 0.3}, {0.4, 0.5, 0.6} },
+        { {0.7, 0.8, 0.9}, {0.11, 0.12, 0.13} }
+    };
+
+    // Construct workload with injected matrix
+    Workload workload(10, {
+        {txn_a, 0.5},
+        {txn_b, 0.5}
+    }, injected_matrix);
+
+    // Injected matrix should be present in workload
+    ASSERT_TRUE(workload.kInjectedConflictMatrix.has_value());
+    EXPECT_DOUBLE_EQ((*workload.kInjectedConflictMatrix)[0][1].prob_rw, 0.4);
+
+    // Construct estimator with this workload
+    DSQLLatencyAndAbortEstimator estimator(nullptr, workload);
+
+    // Test matrix is copied and retrieved correctly
+    const auto& matrix = estimator.GetConflictMatrix();
+    ASSERT_EQ(matrix.size(), 2);
+    EXPECT_DOUBLE_EQ(matrix[0][0].prob_rw, 0.1);
+    EXPECT_DOUBLE_EQ(matrix[0][1].prob_wr, 0.5);
+    EXPECT_DOUBLE_EQ(matrix[1][0].prob_ww, 0.9);
+    EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, 0.11);
+}
+
 }

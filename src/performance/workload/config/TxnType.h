@@ -59,15 +59,13 @@ public:
 
         TxnGeoCategory geo = TxnGeoCategory::FromJson(val);
         
-        std::shared_ptr<AbstractTxnDataAccessPattern> access_pat;
+        std::shared_ptr<AbstractTxnDataAccessPattern> access_pat = nullptr;
         if (val.isMember("HomeRemoteRegionPattern")) {
             access_pat = TxnHomeRemoteRegionDataAccessPattern::FromJson(val["HomeRemoteRegionPattern"]);
         } else if (val.isMember("GlobalPattern")) {
             access_pat = TxnGlobalDataAccessPattern::FromJson(val["GlobalPattern"]);
         } else if (val.isMember("PerTablePattern")) {
             access_pat = TxnPerTableDataAccessPattern::FromJson(val["PerTablePattern"]);
-        } else {
-            throw std::invalid_argument("TxnType JSON must contain a top-level class type indicator for AbstractTxnDataAccessPattern (e.g., 'HomeRemoteRegionPattern', 'GlobalPattern', 'PerTablePattern')");
         }
         
         return TxnType(geo, std::move(access_pat), name);

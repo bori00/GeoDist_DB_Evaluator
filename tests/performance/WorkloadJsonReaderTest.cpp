@@ -425,4 +425,60 @@ TEST(WorkloadJsonReaderTest, ReadTwoValueDistribution) {
     EXPECT_EQ(pat->kRemoteRegionCount, 1);
 }
 
+TEST(WorkloadJsonReaderTest, ParseWorkloadWithInjectedConflictMatrix) {
+    Json::Value workload_val;
+    workload_val["txn_per_second"] = 50;
+
+    Json::Value txn_a_val;
+    txn_a_val["proportion"] = 0.6;
+    txn_a_val["distribution"] = "SR";
+    txn_a_val["locality"] = "Home";
+    txn_a_val["replication"] = "SRR";
+
+    Json::Value txn_b_val;
+    txn_b_val["proportion"] = 0.4;
+    txn_b_val["distribution"] = "MR";
+    txn_b_val["locality"] = "Remote";
+    txn_b_val["replication"] = "SRR";
+
+    Json::Value txn_types_arr(Json::arrayValue);
+    txn_types_arr.append(txn_a_val);
+    txn_types_arr.append(txn_b_val);
+    workload_val["txn_types"] = txn_types_arr;
+
+    Json::Value matrix_val(Json::arrayValue);
+    Json::Value row_0(Json::arrayValue);
+    Json::Value cell_00, cell_01;
+    cell_00["prob_rw"] = 0.1; cell_00["prob_wr"] = 0.2; cell_00["prob_ww"] = 0.3;
+    cell_01["prob_rw"] = 0.4; cell_01["prob_wr"] = 0.5; cell_01["prob_ww"] = 0.6;
+    row_0.append(cell_00);
+    row_0.append(cell_01);
+
+    Json::Value row_1(Json::arrayValue);
+    Json::Value cell_10, cell_11;
+    cell_10["prob_rw"] = 0.7; cell_10["prob_wr"] = 0.8; cell_10["prob_ww"] = 0.9;
+    cell_11["prob_rw"] = 0.11; cell_11["prob_wr"] = 0.12; cell_11["prob_ww"] = 0.13;
+    row_1.append(cell_10);
+    row_1.append(cell_11);
+
+    matrix_val.append(row_0);
+    matrix_val.append(row_1);
+    workload_val["injected_conflict_matrix"] = matrix_val;
+
+    Workload workload = Workload::FromJson(workload_val);
+    EXPECT_EQ(workload.kTxnPerSecond, 50);
+    ASSERT_EQ(workload.kTxnTypes.size(), 2);
+    EXPECT_EQ(workload.kTxnTypes[0].kProportion, 0.6);
+    EXPECT_EQ(workload.kTxnTypes[1].kProportion, 0.4);
+    EXPECT_EQ(workload.kTxnTypes[0].kTxnType.kTxnDataAccessPattern, nullptr);
+    EXPECT_EQ(workload.kTxnTypes[1].kTxnType.kTxnDataAccessPattern, nullptr);
+
+    ASSERT_TRUE(workload.kInjectedConflictMatrix.has_value());
+    const auto& matrix = *workload.kInjectedConflictMatrix;
+    EXPECT_DOUBLE_EQ(matrix[0][0].prob_rw, 0.1);
+    EXPECT_DOUBLE_EQ(matrix[0][1].prob_wr, 0.5);
+    EXPECT_DOUBLE_EQ(matrix[1][0].prob_ww, 0.9);
+    EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, 0.11);
+}
+
 } // namespace performance
