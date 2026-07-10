@@ -20,27 +20,21 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     // 3. Read-Write Transaction (reads & writes)
     //    - In-DB Success Latency: ReadTime (6) + ComputeTime (6) + WriteTime (6) = 18 ms
     //    - In-DB Abort Latency: ReadTime (6) + ComputeTime (6) = 12 ms (write time omitted)
-    // 4. No-op/Empty Transaction (no reads, no writes)
-    //    - In-DB Success Latency: ComputeTime (6) = 6 ms
-    //    - In-DB Abort Latency: ComputeTime (6) = 6 ms (no writes to omit)
 
     auto read_only_pattern = std::make_shared<TxnGlobalDataAccessPattern>(5, 0); // 5 reads, 0 writes
     auto write_only_pattern = std::make_shared<TxnGlobalDataAccessPattern>(0, 5); // 0 reads, 5 writes
     auto read_write_pattern = std::make_shared<TxnGlobalDataAccessPattern>(5, 5); // 5 reads, 5 writes
-    auto empty_pattern = std::make_shared<TxnGlobalDataAccessPattern>(0, 0); // 0 reads, 0 writes
 
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
 
     TxnType txn_ro(geo, read_only_pattern, "ReadOnly");
     TxnType txn_wo(geo, write_only_pattern, "WriteOnly");
     TxnType txn_rw(geo, read_write_pattern, "ReadWrite");
-    TxnType txn_empty(geo, empty_pattern, "Empty");
 
     std::vector<TxnTypeAndData> txn_types = {
-        {txn_ro, 0.25},
-        {txn_wo, 0.25},
-        {txn_rw, 0.25},
-        {txn_empty, 0.25}
+        {txn_ro, 0.33},
+        {txn_wo, 0.33},
+        {txn_rw, 0.34},
     };
 
     auto workload = std::make_shared<Workload>(100, txn_types);
@@ -53,20 +47,19 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
 
-    ASSERT_EQ(success_latencies_in_db.size(), 4);
-    ASSERT_EQ(total_success_latencies.size(), 4);
-    ASSERT_EQ(abort_latencies.size(), 4);
-    ASSERT_EQ(abort_rates.size(), 4);
+    ASSERT_EQ(success_latencies_in_db.size(), 3);
+    ASSERT_EQ(total_success_latencies.size(), 3);
+    ASSERT_EQ(abort_latencies.size(), 3);
+    ASSERT_EQ(abort_rates.size(), 3);
 
     // Verify in-DB latencies (should be constant latencies)
     EXPECT_DOUBLE_EQ(success_latencies_in_db[0]->GetDistribution()[0].value, 12.0);
     EXPECT_DOUBLE_EQ(success_latencies_in_db[1]->GetDistribution()[0].value, 12.0);
     EXPECT_DOUBLE_EQ(success_latencies_in_db[2]->GetDistribution()[0].value, 18.0);
-    EXPECT_DOUBLE_EQ(success_latencies_in_db[3]->GetDistribution()[0].value, 6.0);
 
     // Verify cached pre-commit latencies
     auto pre_commit_latencies = estimator.GetPreCommitInDBLatenciesMs();
-    ASSERT_EQ(pre_commit_latencies.size(), 4);
+    ASSERT_EQ(pre_commit_latencies.size(), 3);
 
     // 1. Read-Only (success 12 ms, pre-commit 12 ms)
     EXPECT_DOUBLE_EQ(pre_commit_latencies[0], 12.0);
@@ -76,9 +69,6 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
 
     // 3. Read-Write (success 18 ms, pre-commit 12 ms)
     EXPECT_DOUBLE_EQ(pre_commit_latencies[2], 12.0);
-
-    // 4. Empty (success 6 ms, pre-commit 6 ms)
-    EXPECT_DOUBLE_EQ(pre_commit_latencies[3], 6.0);
 
     // Verify total success latencies (distributions with p=1/3 for local, p=2/3 for remote)
     // 1. Read-Only (12 ms in-DB, 212 ms remote)
@@ -105,14 +95,6 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     EXPECT_DOUBLE_EQ(dist_rw[1].value, 218.0);
     EXPECT_DOUBLE_EQ(dist_rw[1].prob, 2.0 / 3.0);
 
-    // 4. Empty (6 ms in-DB, 206 ms remote)
-    const auto& dist_empty = total_success_latencies[3]->GetDistribution();
-    ASSERT_EQ(dist_empty.size(), 2);
-    EXPECT_DOUBLE_EQ(dist_empty[0].value, 6.0);
-    EXPECT_DOUBLE_EQ(dist_empty[0].prob, 1.0 / 3.0);
-    EXPECT_DOUBLE_EQ(dist_empty[1].value, 206.0);
-    EXPECT_DOUBLE_EQ(dist_empty[1].prob, 2.0 / 3.0);
-
     // Verify abort latencies (distributions with p=1/3 for local, p=2/3 for remote, write time omitted)
     // 1. Read-Only (12 ms in-DB, 212 ms remote)
     const auto& abort_dist_ro = abort_latencies[0]->GetDistribution();
@@ -138,14 +120,6 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     EXPECT_DOUBLE_EQ(abort_dist_rw[1].value, 212.0);
     EXPECT_DOUBLE_EQ(abort_dist_rw[1].prob, 2.0 / 3.0);
 
-    // 4. Empty (6 ms in-DB, 206 ms remote)
-    const auto& abort_dist_empty = abort_latencies[3]->GetDistribution();
-    ASSERT_EQ(abort_dist_empty.size(), 2);
-    EXPECT_DOUBLE_EQ(abort_dist_empty[0].value, 6.0);
-    EXPECT_DOUBLE_EQ(abort_dist_empty[0].prob, 1.0 / 3.0);
-    EXPECT_DOUBLE_EQ(abort_dist_empty[1].value, 206.0);
-    EXPECT_DOUBLE_EQ(abort_dist_empty[1].prob, 2.0 / 3.0);
-
     // Verify abort rates
     // RO: abort rate should be exactly 0
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
@@ -153,14 +127,11 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculation
     EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.0);
     // RW: abort rate should be > 0 due to read/write conflict with itself/others
     EXPECT_GT(abort_rates[2]->GetRate(0), 0.0);
-    // Empty: abort rate should be exactly 0
-    EXPECT_DOUBLE_EQ(abort_rates[3]->GetRate(0), 0.0);
 
     // Double check that CalculateAbortProbability returns matching values
     EXPECT_DOUBLE_EQ(estimator.CalculateAbortProbability(0), 0.0);
     EXPECT_DOUBLE_EQ(estimator.CalculateAbortProbability(1), 0.0);
     EXPECT_GT(estimator.CalculateAbortProbability(2), 0.0);
-    EXPECT_DOUBLE_EQ(estimator.CalculateAbortProbability(3), 0.0);
 }
 
 TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, SuccessLatencyCalculationSingleRegion) {

@@ -80,7 +80,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::ConvolveLate
 
 BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
-    if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
+    if (txn_type.GetAccessType() == TxnAccessType::RO) {
         bl.additional_latency_by_read_lock_ms = 0.0;
         bl.additional_latency_by_write_lock_ms = 0.0;
         return bl;
@@ -96,7 +96,7 @@ BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLate
 
 PhaseConcurrentCounts SpannerWithStallTimeLatencyAndAbortEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) const {
     PhaseConcurrentCounts cc;
-    if (txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
+    if (txn_type.GetAccessType() == TxnAccessType::RO) {
         cc.no_locks_1_concurrent_txn_count = 0.0;
         cc.read_locks_concurrent_txn_count = 0.0;
         cc.read_write_locks_concurrent_txn_count = 0.0;
@@ -154,27 +154,18 @@ SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbor
         txn_concurrent_counts[i] = GetPhaseConcurrentCounts(txn.kTxnType, txn_rate);
     }
 
-    // 2. Precalculate conflict probabilities between each pair of transaction types in the workload.
+    // 2. Retrieve precalculated conflict probabilities from the cache.
     // blocker_blocked_conflict_matrix[i][j] represents:
     //   - first index [i]: blocker transaction type
     //   - second index [j]: blocked transaction type
-    std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(num_txns, std::vector<ConflictProbability>(num_txns));
-    for (size_t i = 0; i < num_txns; ++i) {
-        for (size_t j = 0; j < num_txns; ++j) {
-            blocker_blocked_conflict_matrix[i][j] = ConflictProbEvaluator::Evaluate(
-                *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, // blocker
-                *kWorkload.kTxnTypes[j].kTxnType.kTxnDataAccessPattern, // blocked
-                *kDBSize
-            );
-        }
-    }
+    const auto& blocker_blocked_conflict_matrix = GetConflictMatrix();
 
     // 3. Calculate latency and abort rates for each transaction type
     // (a) Calculate success and abort latencies once using original undiscounted concurrent counts
     for (size_t i = 0; i < num_txns; ++i) {
         const auto& txn_type_A_data = kWorkload.kTxnTypes[i];
         const auto& txn_type_A = txn_type_A_data.kTxnType;
-        TxnAccessType access_type = txn_type_A.kTxnDataAccessPattern->kAccessType;
+        TxnAccessType access_type = txn_type_A.GetAccessType();
 
         double base_success_latency_ms = std::dynamic_pointer_cast<ConstantLatency>(base_success_latencies[i])->kLatencyMs;
         double base_abort_latency_ms = std::dynamic_pointer_cast<ConstantLatency>(base_abort_latencies[i])->kLatencyMs;
@@ -208,7 +199,7 @@ SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbor
         for (size_t i = 0; i < num_txns; ++i) {
             const auto& txn_type_A_data = kWorkload.kTxnTypes[i];
             const auto& txn_type_A = txn_type_A_data.kTxnType;
-            TxnAccessType access_type = txn_type_A.kTxnDataAccessPattern->kAccessType;
+            TxnAccessType access_type = txn_type_A.GetAccessType();
 
             if (access_type == TxnAccessType::RO) {
                 next_round_rates[i] = 0.0;
@@ -265,7 +256,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
     for (size_t aborter_idx = 0; aborter_idx < kWorkload.kTxnTypes.size(); ++aborter_idx) {
         const auto& aborter_txn = kWorkload.kTxnTypes[aborter_idx];
         const auto& aborter_txn_type = aborter_txn.kTxnType;
-        if (aborter_txn_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
+        if (aborter_txn_type.GetAccessType() == TxnAccessType::RO) {
             continue;
         }
 
@@ -376,7 +367,7 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
     for (size_t j = 0; j < num_txns; ++j) {
         const auto& txn_B = kWorkload.kTxnTypes[j];
         const auto& txn_B_type = txn_B.kTxnType;
-        if (txn_B_type.kTxnDataAccessPattern->kAccessType == TxnAccessType::RO) {
+        if (txn_B_type.GetAccessType() == TxnAccessType::RO) {
             continue;
         }
 

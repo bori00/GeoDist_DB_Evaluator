@@ -14,6 +14,7 @@
 #include "Workload.h"
 #include "DBSize.h"
 #include "AbortRate.h"
+#include "ConflictProbEvaluator.h"
 
 namespace performance {
 
@@ -207,8 +208,7 @@ private:
 
 class LatencyAndAbortEstimator {
 public:
-    LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload) :
-        kDBSize(std::move(db_size)), kWorkload(workload) {}
+    LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     virtual ~LatencyAndAbortEstimator() = default;
 
@@ -220,9 +220,21 @@ public:
 
     virtual std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes();
 
+    ConflictProbability GetConflictProbability(const TxnType& blocker, const TxnType& blocked) const;
+    ConflictProbability GetConflictProbability(size_t blocker_idx, size_t blocked_idx) const;
+    const std::vector<std::vector<ConflictProbability>>& GetConflictMatrix() const;
+
 protected:
     const std::shared_ptr<const DBSize> kDBSize;
     const Workload kWorkload;
+    
+    // blocker_blocked_conflict_matrix_[i][j] represents:
+    //   - first index [i]: blocker transaction type index
+    //   - second index [j]: blocked transaction type index
+    std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix_;
+
+private:
+    int GetTransactionTypeIndex(const TxnType& txn_type) const;
 };
 
 template <typename CategoryT>
