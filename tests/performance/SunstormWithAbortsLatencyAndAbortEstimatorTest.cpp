@@ -105,4 +105,47 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsNonSRHome) {
     EXPECT_NEAR(invalid_snapshot_probs[2], expected_prob_C, 1e-9);
 }
 
+// 4. Test for the abort probs due to MR Txn SI rules
+TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
+    SunstormWithAbortsTestSetup setup;
+    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+
+    auto mr_si_probs = estimator.GetProbAbortDueToMRTxnSIRules();
+    ASSERT_EQ(mr_si_probs.size(), 3);
+
+    // txn_A and txn_B are SR-Home (local): A_is_mr = false.
+    // txn_age_at_verification = read (6ms) + compute (6ms) + cross_region (0ms) = 12ms = 0.012s.
+    // Only blockers j that are MR contribute (B_is_mr = true), which is txn_C (tps = 30).
+    //   p_in = 0.03, p_out = 0.03.
+    //   nr_prepared_C = 30 * (200 * 0.75) / 1000.0 = 4.5.
+    //   nr_committed_C = 30 * 12.0 / 1000.0 = 0.36.
+    //   term_C = (1 - p_in)^nr_prepared_C * (1 - p_out)^(nr_prepared_C + nr_committed_C)
+    //          = (0.97)^4.5 * (0.97)^(4.5 + 0.36) = (0.97)^9.36 = 0.7519404236375797
+    // Expected abort prob = 1.0 - 0.7519404236375797 = 0.24805957636242026
+    double expected_prob_A_B = 0.24805957636242026;
+    EXPECT_NEAR(mr_si_probs[0], expected_prob_A_B, 1e-9);
+    EXPECT_NEAR(mr_si_probs[1], expected_prob_A_B, 1e-9);
+
+    // txn_C is SR-Remote (MR): A_is_mr = true.
+    // txn_age_at_verification = read (6ms) + compute (6ms) + cross_region (100ms) = 112ms = 0.112s.
+    // All blockers j contribute because A_is_mr = true.
+    //   p_in = 0.03, p_out = 0.03 for all blockers.
+    // For j = 0 (A): tps = 40, B_is_mr = false
+    //   nr_prepared_A = 40 * 6.0 / 1000.0 = 0.24
+    //   nr_committed_A = 40 * 112.0 / 1000.0 = 4.48
+    //   term_A = (0.97)^0.24 * (0.97)^(0.24 + 4.48) = (0.97)^4.96
+    // For j = 1 (B): tps = 30, B_is_mr = false
+    //   nr_prepared_B = 30 * 6.0 / 1000.0 = 0.18
+    //   nr_committed_B = 30 * 112.0 / 1000.0 = 3.36
+    //   term_B = (0.97)^0.18 * (0.97)^(0.18 + 3.36) = (0.97)^3.72
+    // For j = 2 (C): tps = 30, B_is_mr = true
+    //   nr_prepared_C = 30 * (200 * 0.75) / 1000.0 = 4.5
+    //   nr_committed_C = 30 * 112.0 / 1000.0 = 3.36
+    //   term_C = (0.97)^4.5 * (0.97)^(4.5 + 3.36) = (0.97)^12.36
+    // Total no-abort prob = (0.97)^(4.96 + 3.72 + 12.36) = (0.97)^21.04 = 0.5268382384465083
+    // Expected abort prob = 1.0 - 0.5268382384465083 = 0.47316176155349166
+    double expected_prob_C = 0.47316176155349166;
+    EXPECT_NEAR(mr_si_probs[2], expected_prob_C, 1e-9);
+}
+
 } // namespace performance
