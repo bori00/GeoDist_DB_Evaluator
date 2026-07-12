@@ -19,6 +19,8 @@ public:
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
 
+    std::vector<double> GetProbAbortDueToInvalidReadSnapshot() const;
+
 private:
     std::unique_ptr<SunstormNetworkingOnlyLatencyAndAbortEstimator> underlying_;
 };
