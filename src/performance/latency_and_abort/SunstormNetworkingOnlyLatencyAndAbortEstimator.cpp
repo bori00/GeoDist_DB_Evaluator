@@ -2,12 +2,12 @@
 // Created by bori on 7/10/26.
 //
 
-#include "SunstormLatencyAndAbortEstimator.h"
+#include "SunstormNetworkingOnlyLatencyAndAbortEstimator.h"
 #include <stdexcept>
 
 namespace performance {
 
-SunstormLatencyCategory::SunstormLatencyCategory(const TxnType& txn_type)
+SunstormNetworkingOnlyLatencyCategory::SunstormNetworkingOnlyLatencyCategory(const TxnType& txn_type)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
       replication(txn_type.kTxnGeoCategory.kDataReplication),
@@ -17,12 +17,12 @@ SunstormLatencyCategory::SunstormLatencyCategory(const TxnType& txn_type)
     }
 }
 
-bool SunstormLatencyCategory::Matches(const TxnType& txn_type) const {
-    SunstormLatencyCategory temp(txn_type);
+bool SunstormNetworkingOnlyLatencyCategory::Matches(const TxnType& txn_type) const {
+    SunstormNetworkingOnlyLatencyCategory temp(txn_type);
     return *this == temp;
 }
 
-void SunstormLatencyCategory::CalculateLatencies() const {
+void SunstormNetworkingOnlyLatencyCategory::CalculateLatencies() const {
     double read_time = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
     double compute_time = environment::kComputeTimeMs;
     double write_time = (access_type == TxnAccessType::RO) ? 0.0 : environment::kInRegionTxnWriteTimeMs;
@@ -44,8 +44,8 @@ void SunstormLatencyCategory::CalculateLatencies() const {
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
-SunstormLatencyAndAbortEstimator::SunstormLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : CachingCategoricalLatencyAndAbortEstimator<SunstormLatencyCategory>(std::move(db_size), workload) {
+SunstormNetworkingOnlyLatencyAndAbortEstimator::SunstormNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
+    : CachingCategoricalLatencyAndAbortEstimator<SunstormNetworkingOnlyLatencyCategory>(std::move(db_size), workload) {
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
     for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
@@ -53,7 +53,7 @@ SunstormLatencyAndAbortEstimator::SunstormLatencyAndAbortEstimator(std::shared_p
     }
 }
 
-std::vector<std::shared_ptr<AbortRate>> SunstormLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
+std::vector<std::shared_ptr<AbortRate>> SunstormNetworkingOnlyLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
     return abort_rates_;
 }
 

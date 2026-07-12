@@ -81,8 +81,8 @@ add_library(performance
         src/performance/workload/config/Environment.h
         src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SunstormNetworkingOnlyLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SunstormNetworkingOnlyLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -109,8 +109,8 @@ add_executable(comparison_tool src/reliability/reliability_main.cpp
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
 
 add_executable(latency_benchmark src/performance/latency_main.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h)
+        src/performance/latency_and_abort/SunstormNetworkingOnlyLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SunstormNetworkingOnlyLatencyAndAbortEstimator.h)
 target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 # Google Test Integration
@@ -146,7 +146,7 @@ add_executable(reliability_tests
         tests/performance/latency_utils_test.cpp
         tests/performance/WorkloadJsonReaderTest.cpp
         tests/performance/LatencyBenchmarkTest.cpp
-        tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/SunstormNetworkingOnlyLatencyAndAbortEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

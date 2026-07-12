@@ -15,7 +15,7 @@
 
 namespace performance {
 
-struct SunstormLatencyCategory {
+struct SunstormNetworkingOnlyLatencyCategory {
     TxnAccessType access_type;
     TxnDataDistribution distribution;
     TransactionLocality locality;
@@ -27,16 +27,16 @@ struct SunstormLatencyCategory {
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
 
-    explicit SunstormLatencyCategory(const TxnType& txn_type);
+    explicit SunstormNetworkingOnlyLatencyCategory(const TxnType& txn_type);
 
-    bool operator==(const SunstormLatencyCategory& other) const {
+    bool operator==(const SunstormNetworkingOnlyLatencyCategory& other) const {
         return access_type == other.access_type &&
                distribution.write_value == other.distribution.write_value &&
                locality == other.locality &&
                replication == other.replication;
     }
 
-    bool operator<(const SunstormLatencyCategory& other) const {
+    bool operator<(const SunstormNetworkingOnlyLatencyCategory& other) const {
         if (access_type != other.access_type) {
             return static_cast<int>(access_type) < static_cast<int>(other.access_type);
         }
@@ -53,9 +53,9 @@ struct SunstormLatencyCategory {
     void CalculateLatencies() const;
 };
 
-class SunstormLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<SunstormLatencyCategory> {
+class SunstormNetworkingOnlyLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<SunstormNetworkingOnlyLatencyCategory> {
 public:
-    SunstormLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    SunstormNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
 

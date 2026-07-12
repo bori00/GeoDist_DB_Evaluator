@@ -86,7 +86,19 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfig) {
     "keys_per_region_count": 100
   },
   "txn_per_second": 100,
-  "txn_types": []
+  "txn_types": [
+    {
+      "name": "test_txn",
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "GlobalPattern": {
+        "read_key_count": 1,
+        "write_key_count": 1
+      }
+    }
+  ]
 })";
     wl_file.close();
 
@@ -162,7 +174,19 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
     "keys_per_region_count": 100
   },
   "txn_per_second": 100,
-  "txn_types": []
+  "txn_types": [
+    {
+      "name": "test_txn",
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "GlobalPattern": {
+        "read_key_count": 1,
+        "write_key_count": 1
+      }
+    }
+  ]
 })";
     wl_file.close();
 

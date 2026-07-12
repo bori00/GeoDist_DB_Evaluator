@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "SunstormLatencyAndAbortEstimator.h"
+#include "SunstormNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
 #include "Environment.h"
@@ -8,7 +8,7 @@
 
 namespace performance {
 
-TEST(SunstormLatencyAndAbortEstimatorTest, SuccessLatencyCalculation) {
+TEST(SunstormNetworkingOnlyLatencyAndAbortEstimatorTest, SuccessLatencyCalculation) {
     // 1. SR-Home (success = read + compute + write, abort = read + compute)
     // 2. Others (success = read + compute + write + WRTT, abort = read + compute + WRTT)
     
@@ -26,7 +26,7 @@ TEST(SunstormLatencyAndAbortEstimatorTest, SuccessLatencyCalculation) {
     // Check that constructing with MRR throws
     EXPECT_THROW({
         TxnType txn_mrr(geo_mrr_error, pattern, "MRR-Error");
-        SunstormLatencyCategory cat(txn_mrr);
+        SunstormNetworkingOnlyLatencyCategory cat(txn_mrr);
     }, std::invalid_argument);
 
     std::vector<TxnTypeAndData> txn_types = {
@@ -38,7 +38,7 @@ TEST(SunstormLatencyAndAbortEstimatorTest, SuccessLatencyCalculation) {
     auto workload = std::make_shared<Workload>(100, txn_types);
     auto db_size = std::make_shared<GlobalDBSize>(3, 100000);
 
-    SunstormLatencyAndAbortEstimator estimator(db_size, *workload);
+    SunstormNetworkingOnlyLatencyAndAbortEstimator estimator(db_size, *workload);
 
     auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
     auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
