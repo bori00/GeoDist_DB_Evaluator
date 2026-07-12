@@ -83,6 +83,8 @@ add_library(performance
         src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/SunstormNetworkingOnlyLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SunstormNetworkingOnlyLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SunstormWithAbortsLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SunstormWithAbortsLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -146,7 +148,8 @@ add_executable(reliability_tests
         tests/performance/latency_utils_test.cpp
         tests/performance/WorkloadJsonReaderTest.cpp
         tests/performance/LatencyBenchmarkTest.cpp
-        tests/performance/SunstormNetworkingOnlyLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/SunstormNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SunstormWithAbortsLatencyAndAbortEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
