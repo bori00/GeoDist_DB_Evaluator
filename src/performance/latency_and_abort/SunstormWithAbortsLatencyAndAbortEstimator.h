@@ -21,6 +21,8 @@ public:
 
     std::vector<double> GetProbAbortDueToInvalidReadSnapshot() const;
 
+    std::vector<double> GetProbAbortDueToMRTxnSIRules();
+
 private:
     std::unique_ptr<SunstormNetworkingOnlyLatencyAndAbortEstimator> underlying_;
 };

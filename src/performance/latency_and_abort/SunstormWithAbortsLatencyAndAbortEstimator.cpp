@@ -65,4 +65,65 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
     return abort_probs;
 }
 
+std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRules() {
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<double> abort_probs(num_txns, 0.0);
+
+    for (size_t i = 0; i < num_txns; ++i) {
+        const auto& txn_A = kWorkload.kTxnTypes[i].kTxnType;
+        const auto& geo_A = txn_A.kTxnGeoCategory;
+        bool A_is_mr = !(geo_A.kDistribution.write_value == TxnDataDistribution::SR &&
+                           geo_A.kLocality == TransactionLocality::Home);
+
+        TxnAccessType access_type = txn_A.GetAccessType();
+        double A_read_time_ms = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
+        double A_cross_region_communication_time_ms = (A_is_mr) ? environment::kWRTTMs * 0.5 : 0.0;
+        double A_txn_age_at_verification_time_ms = A_read_time_ms + environment::kComputeTimeMs + A_cross_region_communication_time_ms;
+
+        double prob_no_conflict_overall = 1.0;
+
+        for (size_t j = 0; j < num_txns; ++j) {
+            const auto& txn_B_data = kWorkload.kTxnTypes[j];
+            const auto& geo_B = txn_B_data.kTxnType.kTxnGeoCategory;
+            bool B_is_mr = !(geo_B.kDistribution.write_value == TxnDataDistribution::SR &&
+                           geo_B.kLocality == TransactionLocality::Home);
+
+            if (not (A_is_mr or B_is_mr)) {
+                continue;
+            }
+
+            double txn_B_tps = kWorkload.kTxnPerSecond * txn_B_data.kProportion;
+
+            ConflictProbability cp = GetConflictProbability(j, i);
+            double p_in_RW_conflict = cp.prob_rw;
+            double p_out_RW_conflict = cp.prob_wr;
+
+            double nr_concurrent_prepared_B;
+            if (B_is_mr) {
+                // tranactions are prepared for:
+                // 1 WRTT in the home region (need to contact every other region and wait for their response)
+                // 0.5 WRTT in the other regions
+                // We average these into 0.75 WRTT
+                // TODO(bori00): make this more granular
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kWRTTMs * 0.75);
+            } else {
+                // SR-home transactions are prepared for as long as the writes have not succeeded
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kInRegionTxnWriteTimeMs);
+            }
+
+            double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);
+            double nr_concurrent_prepared_or_committed_B = nr_concurrent_prepared_B + nr_concurrent_committed_B;
+
+            double prob_no_abort_in_conflict = std::pow(1 - p_in_RW_conflict, nr_concurrent_prepared_B);
+            double prob_no_abort_out_conflict = std::pow(1 - p_out_RW_conflict, nr_concurrent_prepared_or_committed_B);
+
+            prob_no_conflict_overall *= prob_no_abort_in_conflict * prob_no_abort_out_conflict;
+        }
+
+        abort_probs[i] = 1.0 - prob_no_conflict_overall;
+    }
+
+    return abort_probs;
+}
+
 } // namespace performance
