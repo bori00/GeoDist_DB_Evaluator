@@ -14,13 +14,14 @@
 
 namespace performance {
 
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, BasicCalculations) {
-    TxnGeoCategory geo_local(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnGeoCategory geo_remote(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+// Helper to construct a common test workload with an injected 3% conflict probability matrix.
+struct SunstormWithAbortsTestSetup {
+    TxnGeoCategory geo_local{TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR};
+    TxnGeoCategory geo_remote{TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR};
 
-    TxnType txn_A(geo_local, TxnAccessType::RW, "RW-Txn");
-    TxnType txn_B(geo_local, TxnAccessType::RO, "RO-Txn");
-    TxnType txn_C(geo_remote, TxnAccessType::RW, "Remote-RW-Txn");
+    TxnType txn_A{geo_local, TxnAccessType::RW, "RW-Txn"};
+    TxnType txn_B{geo_local, TxnAccessType::RO, "RO-Txn"};
+    TxnType txn_C{geo_remote, TxnAccessType::RW, "Remote-RW-Txn"};
 
     std::vector<TxnTypeAndData> txn_types = {
         {txn_A, 0.4},
@@ -28,26 +29,22 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, BasicCalculations) {
         {txn_C, 0.3}
     };
 
-    // Explicitly injected conflict probabilities matrix where all probabilities are 3% (0.03):
-    // Rows: blocker [0=A, 1=B, 2=C], Cols: blocked [0=A, 1=B, 2=C]
-    // Since all elements are {0.03, 0.03, 0.03}, the symmetry constraints:
-    // M[i][j].prob_rw == M[j][i].prob_wr
-    // M[i][j].prob_wr == M[j][i].prob_rw
-    // M[i][j].prob_ww == M[j][i].prob_ww
-    // are trivially satisfied.
     std::vector<std::vector<ConflictProbability>> injected_matrix = {
         { {0.03, 0.03, 0.03}, {0.03, 0.03, 0.03}, {0.03, 0.03, 0.03} },
         { {0.03, 0.03, 0.03}, {0.03, 0.03, 0.03}, {0.03, 0.03, 0.03} },
         { {0.03, 0.03, 0.03}, {0.03, 0.03, 0.03}, {0.03, 0.03, 0.03} }
     };
 
-    auto workload = std::make_shared<Workload>(100, txn_types, injected_matrix);
-    auto db_size = std::make_shared<GlobalDBSize>(1, 100);
+    std::shared_ptr<Workload> workload = std::make_shared<Workload>(100, txn_types, injected_matrix);
+    std::shared_ptr<GlobalDBSize> db_size = std::make_shared<GlobalDBSize>(1, 100);
+};
 
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(db_size, *workload);
-    SunstormNetworkingOnlyLatencyAndAbortEstimator net_only_estimator(db_size, *workload);
+// 1. Test for success and abort latencies
+TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
+    SunstormWithAbortsTestSetup setup;
+    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+    SunstormNetworkingOnlyLatencyAndAbortEstimator net_only_estimator(setup.db_size, *setup.workload);
 
-    // Verify success and abort latencies match
     auto success_lats = estimator.GetSuccessLatencyForTransactionTypes();
     auto abort_lats = estimator.GetAbortLatencyForTransactionTypes();
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
@@ -65,16 +62,30 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, BasicCalculations) {
         EXPECT_DOUBLE_EQ(abort_lats[i]->GetAverage(), net_abort_lats[i]->GetAverage());
         EXPECT_DOUBLE_EQ(abort_rates[i]->GetRate(0), net_abort_rates[i]->GetRate(0));
     }
+}
 
-    // Verify GetProbAbortDueToInvalidReadSnapshot()
+// 2. Test for the abort probs, for SR-home
+TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsSRHome) {
+    SunstormWithAbortsTestSetup setup;
+    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+
     auto invalid_snapshot_probs = estimator.GetProbAbortDueToInvalidReadSnapshot();
     ASSERT_EQ(invalid_snapshot_probs.size(), 3);
 
     // txn_A and txn_B are SR-Home, so their probability should be 0.0
     EXPECT_DOUBLE_EQ(invalid_snapshot_probs[0], 0.0);
     EXPECT_DOUBLE_EQ(invalid_snapshot_probs[1], 0.0);
+}
 
-    // txn_C is SR-Remote, let's calculate its expected probability:
+// 3. Test for the abort probs, non-SR-home
+TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsNonSRHome) {
+    SunstormWithAbortsTestSetup setup;
+    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+
+    auto invalid_snapshot_probs = estimator.GetProbAbortDueToInvalidReadSnapshot();
+    ASSERT_EQ(invalid_snapshot_probs.size(), 3);
+
+    // txn_C is SR-Remote (non-SR-Home), let's calculate its expected probability:
     // snapshot age = read (6ms) + compute (6ms) + WRTT (200ms) = 212ms = 0.212s
     //
     // For j = 0 (A): tps = 40, nr_concurrent = 40 * 0.212 = 8.48
