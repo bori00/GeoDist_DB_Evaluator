@@ -85,6 +85,8 @@ add_library(performance
         src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -149,7 +151,8 @@ add_executable(reliability_tests
         tests/performance/WorkloadJsonReaderTest.cpp
         tests/performance/LatencyBenchmarkTest.cpp
         tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp
-        tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
+        tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
