@@ -3,6 +3,9 @@
 //
 
 #include "CockroachWithCCLatencyAndAbortEstimator.h"
+#include <cassert>
+#include <cmath>
+#include <stdexcept>
 
 namespace performance {
 
@@ -10,6 +13,16 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
     std::shared_ptr<const DBSize> db_size, const Workload& workload)
     : LatencyAndAbortEstimator(db_size, workload),
       networking_estimator(std::move(db_size), workload) {
+    
+    double sum = 0.0;
+    for (const auto& interval : cockroach_config::kHLCErrorPatterns) {
+        sum += interval.prob_error_in_interval;
+    }
+
+    if (std::abs(sum - 1.0) > 1e-9) {
+        throw std::invalid_argument("Timestamp error probabilities in kTimMsToProbability must sum up to 1.0");
+    }
+    assert(std::abs(sum - 1.0) <= 1e-9);
 }
 
 std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {

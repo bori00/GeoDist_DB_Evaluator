@@ -12,6 +12,24 @@
 
 namespace performance {
 
+namespace cockroach_config {
+
+struct TimestampErrorInterval {
+    double error_lower_bound_ms;
+    double error_upper_bound_ms;
+    double prob_error_in_interval;
+};
+
+inline const std::vector<TimestampErrorInterval> kHLCErrorPatterns = {
+    {-5.0, 5.0, 0.8},
+    {-10.0, -5.0, 0.08},
+    {+5, +10, 0.08},
+    {-250, -10, 0.02},
+{10, 250, 0.02}
+};
+
+} // namespace cockroach_config
+
 class CockroachWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
     CockroachWithCCLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
