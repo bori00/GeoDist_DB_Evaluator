@@ -25,8 +25,24 @@ inline const std::vector<TimestampErrorInterval> kHLCErrorPatterns = {
     {-10.0, -5.0, 0.08},
     {+5, +10, 0.08},
     {-250, -10, 0.02},
-{10, 250, 0.02}
+    {10, 250, 0.02}
 };
+
+inline std::vector<TimestampErrorInterval> ComputeRelativeHLCErrorPatterns() {
+    std::vector<TimestampErrorInterval> result;
+    result.reserve(kHLCErrorPatterns.size() * kHLCErrorPatterns.size());
+    for (const auto& a : kHLCErrorPatterns) {
+        for (const auto& b : kHLCErrorPatterns) {
+            double lower = a.error_lower_bound_ms - b.error_upper_bound_ms;
+            double upper = a.error_upper_bound_ms - b.error_lower_bound_ms;
+            double prob = a.prob_error_in_interval * b.prob_error_in_interval;
+            result.push_back({lower, upper, prob});
+        }
+    }
+    return result;
+}
+
+inline const std::vector<TimestampErrorInterval> kRelativeHLCErrorPatterns = ComputeRelativeHLCErrorPatterns();
 
 } // namespace cockroach_config
 
