@@ -255,7 +255,7 @@ cat > "$OUT_FILE" <<EOF
     },
     {
       "name": "Payment-CustomerRemote",
-      "proportion": 0.725,
+      "proportion": 0.075,
       "distribution": "MR",
       "locality": "Home",
       "replication": "SRR",

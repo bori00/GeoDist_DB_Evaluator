@@ -212,11 +212,11 @@ public:
 
     virtual ~LatencyAndAbortEstimator() = default;
 
-    virtual std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() = 0;
+    virtual std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const = 0;
 
-    virtual std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() = 0;
+    virtual std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const = 0;
 
-    virtual std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() = 0;
+    virtual std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const = 0;
 
     virtual std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes();
 
@@ -252,7 +252,7 @@ public:
         }
     }
 
-    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override {
+    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override {
         std::vector<std::shared_ptr<Latency>> results;
         results.reserve(kWorkload.kTxnTypes.size());
         for (const auto& txn_type_data : kWorkload.kTxnTypes) {
@@ -267,7 +267,7 @@ public:
         return results;
     }
 
-    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override {
+    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override {
         std::vector<std::shared_ptr<Latency>> results;
         results.reserve(kWorkload.kTxnTypes.size());
         for (const auto& txn_type_data : kWorkload.kTxnTypes) {

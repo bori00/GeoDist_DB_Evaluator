@@ -131,6 +131,8 @@ public:
     explicit operator bool() const = delete;
     constexpr bool operator==(TransactionLocality a) const { return value == a.value; }
     constexpr bool operator!=(TransactionLocality a) const { return value != a.value; }
+    constexpr bool operator==(Value a) const { return value == a; }
+    constexpr bool operator!=(Value a) const { return value != a; }
 
     static TransactionLocality FromJson(const Json::Value& val) {
         if (!val.isString()) {

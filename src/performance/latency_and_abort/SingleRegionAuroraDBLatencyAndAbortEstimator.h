@@ -50,11 +50,11 @@ class SingleRegionAuroraDBLatencyAndAbortEstimator : public LatencyAndAbortEstim
 public:
     SingleRegionAuroraDBLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
-    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override;
+    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
 
-    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override;
+    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
 
-    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
     std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes() override;
 

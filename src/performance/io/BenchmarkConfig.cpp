@@ -62,7 +62,8 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
             "DSQL",
             "SpannerNetworkingOnly",
             "SpannerWithStallTime",
-            "SingleRegionAuroraDB"
+            "SingleRegionAuroraDB",
+            "Sunstorm"
         };
         for (const auto& model_val : root["models"]) {
             if (!model_val.isString()) {

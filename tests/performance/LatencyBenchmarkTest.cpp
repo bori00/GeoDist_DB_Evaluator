@@ -28,8 +28,8 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     // 3. Run benchmark
     auto results = benchmark.Run();
     
-    // We added 4 default models, so we should get 4 results
-    ASSERT_EQ(results.size(), 4);
+    // We added 5 default models, so we should get 5 results
+    ASSERT_EQ(results.size(), 5);
     EXPECT_EQ(results[0].workload->name, "test_workload");
     EXPECT_EQ(results[0].success_latencies.size(), 1);
     EXPECT_EQ(results[0].abort_latencies.size(), 1);
@@ -86,7 +86,19 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfig) {
     "keys_per_region_count": 100
   },
   "txn_per_second": 100,
-  "txn_types": []
+  "txn_types": [
+    {
+      "name": "test_txn",
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "GlobalPattern": {
+        "read_key_count": 1,
+        "write_key_count": 1
+      }
+    }
+  ]
 })";
     wl_file.close();
 
@@ -162,7 +174,19 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
     "keys_per_region_count": 100
   },
   "txn_per_second": 100,
-  "txn_types": []
+  "txn_types": [
+    {
+      "name": "test_txn",
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "GlobalPattern": {
+        "read_key_count": 1,
+        "write_key_count": 1
+      }
+    }
+  ]
 })";
     wl_file.close();
 

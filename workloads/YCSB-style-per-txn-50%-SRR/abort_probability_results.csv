@@ -7,6 +7,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-10tps,SpannerWithStallTime,0,,MR_Home_SRR,0,1.71
 YXSB-WorkloadA-10keyTxn-Uniform-10tps,SpannerWithStallTime,1,,MR_Remote_SRR,0,1.71665e-05
 YXSB-WorkloadA-10keyTxn-Uniform-10tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,4.5e-12
 YXSB-WorkloadA-10keyTxn-Uniform-10tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,4.5e-12
+YXSB-WorkloadA-10keyTxn-Uniform-10tps,Sunstorm,0,,MR_Home_SRR,0,6.96647e-05
+YXSB-WorkloadA-10keyTxn-Uniform-10tps,Sunstorm,1,,MR_Remote_SRR,0,6.96647e-05
 YXSB-WorkloadA-10keyTxn-Uniform-50tps,DSQL,0,,MR_Home_SRR,0,8.83296e-05
 YXSB-WorkloadA-10keyTxn-Uniform-50tps,DSQL,1,,MR_Remote_SRR,0,8.83296e-05
 YXSB-WorkloadA-10keyTxn-Uniform-50tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -15,6 +17,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-50tps,SpannerWithStallTime,0,,MR_Home_SRR,0,8.58
 YXSB-WorkloadA-10keyTxn-Uniform-50tps,SpannerWithStallTime,1,,MR_Remote_SRR,0,8.58298e-05
 YXSB-WorkloadA-10keyTxn-Uniform-50tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,1.12499e-10
 YXSB-WorkloadA-10keyTxn-Uniform-50tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,1.12499e-10
+YXSB-WorkloadA-10keyTxn-Uniform-50tps,Sunstorm,0,,MR_Home_SRR,0,0.000348282
+YXSB-WorkloadA-10keyTxn-Uniform-50tps,Sunstorm,1,,MR_Remote_SRR,0,0.000348282
 YXSB-WorkloadA-10keyTxn-Uniform-100tps,DSQL,0,,MR_Home_SRR,0,0.000176651
 YXSB-WorkloadA-10keyTxn-Uniform-100tps,DSQL,1,,MR_Remote_SRR,0,0.000176651
 YXSB-WorkloadA-10keyTxn-Uniform-100tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -23,6 +27,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-100tps,SpannerWithStallTime,0,,MR_Home_SRR,0,0.0
 YXSB-WorkloadA-10keyTxn-Uniform-100tps,SpannerWithStallTime,1,,MR_Remote_SRR,0,0.000171652
 YXSB-WorkloadA-10keyTxn-Uniform-100tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,4.49991e-10
 YXSB-WorkloadA-10keyTxn-Uniform-100tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,4.49991e-10
+YXSB-WorkloadA-10keyTxn-Uniform-100tps,Sunstorm,0,,MR_Home_SRR,0,0.000696459
+YXSB-WorkloadA-10keyTxn-Uniform-100tps,Sunstorm,1,,MR_Remote_SRR,0,0.000696459
 YXSB-WorkloadA-10keyTxn-Uniform-500tps,DSQL,0,,MR_Home_SRR,0,0.000882945
 YXSB-WorkloadA-10keyTxn-Uniform-500tps,DSQL,1,,MR_Remote_SRR,0,0.000882945
 YXSB-WorkloadA-10keyTxn-Uniform-500tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -31,6 +37,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-500tps,SpannerWithStallTime,0,,MR_Home_SRR,0,0.0
 YXSB-WorkloadA-10keyTxn-Uniform-500tps,SpannerWithStallTime,1,,MR_Remote_SRR,0,0.000857966
 YXSB-WorkloadA-10keyTxn-Uniform-500tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,1.12488e-08
 YXSB-WorkloadA-10keyTxn-Uniform-500tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,1.12488e-08
+YXSB-WorkloadA-10keyTxn-Uniform-500tps,Sunstorm,0,,MR_Home_SRR,0,0.00347812
+YXSB-WorkloadA-10keyTxn-Uniform-500tps,Sunstorm,1,,MR_Remote_SRR,0,0.00347812
 YXSB-WorkloadA-10keyTxn-Uniform-1000tps,DSQL,0,,MR_Home_SRR,0,0.00176511
 YXSB-WorkloadA-10keyTxn-Uniform-1000tps,DSQL,1,,MR_Remote_SRR,0,0.00176511
 YXSB-WorkloadA-10keyTxn-Uniform-1000tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -39,6 +47,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-1000tps,SpannerWithStallTime,0,,MR_Home_SRR,0,0.
 YXSB-WorkloadA-10keyTxn-Uniform-1000tps,SpannerWithStallTime,1,,MR_Remote_SRR,0,0.0017152
 YXSB-WorkloadA-10keyTxn-Uniform-1000tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,4.499e-08
 YXSB-WorkloadA-10keyTxn-Uniform-1000tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,4.499e-08
+YXSB-WorkloadA-10keyTxn-Uniform-1000tps,Sunstorm,0,,MR_Home_SRR,0,0.00694583
+YXSB-WorkloadA-10keyTxn-Uniform-1000tps,Sunstorm,1,,MR_Remote_SRR,0,0.00694583
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,DSQL,0,,MR_Home_SRR,0,0.00879445
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,DSQL,1,,MR_Remote_SRR,0,0.00879445
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -47,6 +57,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,0,,MR_Home_SRR,0,0.
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SpannerWithStallTime,1,,MR_Remote_SRR,0,0.00854661
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,1.12374e-06
 YXSB-WorkloadA-10keyTxn-Uniform-5000tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,1.12374e-06
+YXSB-WorkloadA-10keyTxn-Uniform-5000tps,Sunstorm,0,,MR_Home_SRR,0,0.0343146
+YXSB-WorkloadA-10keyTxn-Uniform-5000tps,Sunstorm,1,,MR_Remote_SRR,0,0.0343146
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,DSQL,0,,MR_Home_SRR,0,0.0175116
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,DSQL,1,,MR_Remote_SRR,0,0.0175116
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -57,6 +69,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-10000tps,SpannerWithStallTime,1,,MR_Remote_SRR,0
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,SpannerWithStallTime,1,,MR_Remote_SRR,1,0.000292138
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,4.4899e-06
 YXSB-WorkloadA-10keyTxn-Uniform-10000tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,4.4899e-06
+YXSB-WorkloadA-10keyTxn-Uniform-10000tps,Sunstorm,0,,MR_Home_SRR,0,0.0676047
+YXSB-WorkloadA-10keyTxn-Uniform-10000tps,Sunstorm,1,,MR_Remote_SRR,0,0.0676047
 YXSB-WorkloadA-10keyTxn-Uniform-50000tps,DSQL,0,,MR_Home_SRR,0,0.0845444
 YXSB-WorkloadA-10keyTxn-Uniform-50000tps,DSQL,1,,MR_Remote_SRR,0,0.0845444
 YXSB-WorkloadA-10keyTxn-Uniform-50000tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -67,6 +81,8 @@ YXSB-WorkloadA-10keyTxn-Uniform-50000tps,SpannerWithStallTime,1,,MR_Remote_SRR,0
 YXSB-WorkloadA-10keyTxn-Uniform-50000tps,SpannerWithStallTime,1,,MR_Remote_SRR,1,0.00703519
 YXSB-WorkloadA-10keyTxn-Uniform-50000tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,0.000111243
 YXSB-WorkloadA-10keyTxn-Uniform-50000tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,0.000111243
+YXSB-WorkloadA-10keyTxn-Uniform-50000tps,Sunstorm,0,,MR_Home_SRR,0,0.299487
+YXSB-WorkloadA-10keyTxn-Uniform-50000tps,Sunstorm,1,,MR_Remote_SRR,0,0.299487
 YXSB-WorkloadA-10keyTxn-Uniform-100000tps,DSQL,0,,MR_Home_SRR,0,0.161941
 YXSB-WorkloadA-10keyTxn-Uniform-100000tps,DSQL,1,,MR_Remote_SRR,0,0.161941
 YXSB-WorkloadA-10keyTxn-Uniform-100000tps,SpannerNetworkingOnly,0,,MR_Home_SRR,0,0
@@ -79,3 +95,5 @@ YXSB-WorkloadA-10keyTxn-Uniform-100000tps,SpannerWithStallTime,1,,MR_Remote_SRR,
 YXSB-WorkloadA-10keyTxn-Uniform-100000tps,SpannerWithStallTime,1,,MR_Remote_SRR,2,0.000723161
 YXSB-WorkloadA-10keyTxn-Uniform-100000tps,SingleRegionAuroraDB,0,,MR_Home_SRR,0,0.00044001
 YXSB-WorkloadA-10keyTxn-Uniform-100000tps,SingleRegionAuroraDB,1,,MR_Remote_SRR,0,0.00044001
+YXSB-WorkloadA-10keyTxn-Uniform-100000tps,Sunstorm,0,,MR_Home_SRR,0,0.5153
+YXSB-WorkloadA-10keyTxn-Uniform-100000tps,Sunstorm,1,,MR_Remote_SRR,0,0.5153

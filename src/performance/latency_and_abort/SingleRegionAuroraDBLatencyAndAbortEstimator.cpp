@@ -122,15 +122,15 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     return p_in * p_out_and_commit;
 }
 
-std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() {
+std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
     return total_success_latencies_;
 }
 
-std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetAbortLatencyForTransactionTypes() {
+std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetAbortLatencyForTransactionTypes() const {
     return abort_latencies_;
 }
 
-std::vector<std::shared_ptr<AbortRate>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
+std::vector<std::shared_ptr<AbortRate>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
     return abort_rates_;
 }
 
