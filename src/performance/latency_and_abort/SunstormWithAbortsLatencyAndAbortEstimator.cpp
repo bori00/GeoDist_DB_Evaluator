@@ -193,6 +193,8 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
         if (!A_is_mr) {
             double prob_txn_A_has_in_RW_conflict = in_RW_conflict_probs[i];
 
+            double prob_no_abort_case_2_if_A_has_in_RW_conflict = 1.0;
+
             for (size_t j = 0; j < num_txns; ++j) {
                 const auto& txn_B_data = kWorkload.kTxnTypes[j];
                 const auto& geo_B = txn_B_data.kTxnType.kTxnGeoCategory;
@@ -210,8 +212,10 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
 
                 double nr_concurrent_earlier_verified_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, potential_B_start_time_interval_ms);
 
-                prob_no_conflict_overall *= (1.0 - prob_txn_A_has_in_RW_conflict) + prob_txn_A_has_in_RW_conflict * std::pow(prob_B_to_A_RW_conflict, nr_concurrent_earlier_verified_B);
+                prob_no_abort_case_2_if_A_has_in_RW_conflict *= std::pow(prob_B_to_A_RW_conflict, nr_concurrent_earlier_verified_B);
             }
+
+            prob_no_conflict_overall *= (1 - prob_txn_A_has_in_RW_conflict) + prob_txn_A_has_in_RW_conflict * prob_no_abort_case_2_if_A_has_in_RW_conflict;
         }
 
         abort_probs[i] = 1.0 - prob_no_conflict_overall;
