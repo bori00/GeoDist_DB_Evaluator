@@ -269,12 +269,14 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQ
     //     For j=0 (A, TPS=40): 40 * 12.0 / 1000 = 0.48.
     //     For j=1 (B, TPS=30): 30 * 12.0 / 1000 = 0.36.
     //
-    //   Substituting Case 2 values: The prob of no abort is
-    //     j = 0: (1 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * std::pow(0.03, 0.48) -> 0.7969090971867214
-    //     j = 1: (1 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * std::pow(0.03, 0.36) -> 0.8211531714354431
+    //   Substituting Case 2 values:
+    //     - prob_no_abort_case_2_if_A_has_in_RW_conflict = pow(0.03, 0.48) * pow(0.03, 0.36) = pow(0.03, 0.84) -> 0.05257531143653669
+    //     - Case 2 no-abort probability = (1 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * 0.05257531143653669 -> 0.7636814610817884
     //
-    // Thus: expected_abort_prob_A = 1.0 - (product of all no-abort probabilities above) = 0.3558422051030572
-    double expected_abort_prob_A = 0.3558422051030572;
+    // Thus: expected_abort_prob_A = 1.0 - (c1_0 * c1_1 * c1_2 * c2_A)
+    //                             = 1.0 - (0.9945893340925867 * 0.9961567256839854 * 0.9935456776306558 * 0.7636814610817884)
+    //                             = 0.24825325673736121
+    double expected_abort_prob_A = 0.24825325673736121;
     EXPECT_NEAR(postgres_si_probs[0], expected_abort_prob_A, 1e-9);
 
     // Expected abort prob for txn_B (index 1):
@@ -285,12 +287,14 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQ
     // Case 2: Exponents are calculated similarly for txn_B (since D_B = 12.0 ms, age at verification is 12.0 ms):
     //     For j=0 (A, TPS=40): nr_concurrent_earlier_verified_A = 40 * 12.0 / 1000 = 0.48
     //     For j=1 (B, TPS=30): nr_concurrent_earlier_verified_B = 30 * 12.0 / 1000 = 0.36
-    //   Substituting Case 2 values: The prob of no abort is
-    //     j = 0: (1 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * std::pow(0.03, 0.48) -> 0.8081803316740906
-    //     j = 1: (1 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * std::pow(0.03, 0.36) -> 0.8310788968822731
+    //   Substituting Case 2 values:
+    //     - prob_no_abort_case_2_if_B_has_in_RW_conflict = pow(0.03, 0.48) * pow(0.03, 0.36) = pow(0.03, 0.84) -> 0.05257531143653669
+    //     - Case 2 no-abort probability = (1 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * 0.05257531143653669 -> 0.7767967785527465
     //
-    // Thus: expected_abort_prob_B = 1.0 - (product of all no-abort probabilities above) = 0.33883502476420102
-    double expected_abort_prob_B = 0.33883502476420102;
+    // Thus: expected_abort_prob_B = 1.0 - (c1_0 * c1_1 * c1_2 * c2_B)
+    //                             = 1.0 - (0.9945893340925867 * 0.9961567256839854 * 0.9935456776306558 * 0.7767967785527465)
+    //                             = 0.23534290379821543
+    double expected_abort_prob_B = 0.23534290379821543;
     EXPECT_NEAR(postgres_si_probs[1], expected_abort_prob_B, 1e-9);
 }
 
