@@ -70,6 +70,8 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
     EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.42502341914454855, 1e-9);
     // txn_C (index 2): 1 - (1 - 0.72513367690935926) * (1 - 0.47316176155349166) * (1 - 0.10847111241998608) = 0.87089762202860133
     EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.87089762202860133, 1e-9);
+
+    // Note how the MR transaction has a much higher abort rate than the SR-Home ones.
 }
 
 // 2. Test for the abort probs, for SR-home
