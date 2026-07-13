@@ -148,4 +148,33 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
     EXPECT_NEAR(mr_si_probs[2], expected_prob_C, 1e-9);
 }
 
+// 5. Test for CalculateProbInRWConflict helper functions
+TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTest) {
+    SunstormWithAbortsTestSetup setup;
+    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+
+    // Expected values calculated manually:
+    // txn_A (index 0): 1 - (0.97)^(1.44 + 0.9 + 7.08) = 1 - (0.97)^9.42 = 0.2494893403855117
+    double expected_prob_A = 1.0 - std::pow(0.97, 9.42);
+    EXPECT_NEAR(estimator.CalculateProbInRWConflict(0), expected_prob_A, 1e-9);
+
+    // txn_B (index 1): 1 - (0.97)^(1.2 + 0.72 + 6.9) = 1 - (0.97)^8.82 = 0.2354934599400974
+    double expected_prob_B = 1.0 - std::pow(0.97, 8.82);
+    EXPECT_NEAR(estimator.CalculateProbInRWConflict(1), expected_prob_B, 1e-9);
+
+    // txn_C (index 2): 1 - (0.97)^(9.44 + 6.9 + 13.08) = 1 - (0.97)^29.42 = 0.59257888835076515
+    double expected_prob_C = 1.0 - std::pow(0.97, 29.42);
+    EXPECT_NEAR(estimator.CalculateProbInRWConflict(2), expected_prob_C, 1e-9);
+
+    // Test the vector version
+    auto probs = estimator.CalculateProbInRWConflictForAllTxnTypes();
+    ASSERT_EQ(probs.size(), 3);
+    EXPECT_NEAR(probs[0], expected_prob_A, 1e-9);
+    EXPECT_NEAR(probs[1], expected_prob_B, 1e-9);
+    EXPECT_NEAR(probs[2], expected_prob_C, 1e-9);
+
+    // Out of range check
+    EXPECT_THROW(estimator.CalculateProbInRWConflict(3), std::out_of_range);
+}
+
 } // namespace performance

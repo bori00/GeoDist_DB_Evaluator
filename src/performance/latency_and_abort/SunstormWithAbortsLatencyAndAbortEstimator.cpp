@@ -126,4 +126,39 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
     return abort_probs;
 }
 
+double SunstormWithAbortsLatencyAndAbortEstimator::CalculateProbInRWConflict(size_t txn_idx) const {
+    if (txn_idx >= kWorkload.kTxnTypes.size()) {
+        throw std::out_of_range("Transaction index out of range");
+    }
+
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    auto success_latencies = underlying_->GetSuccessLatencyForTransactionTypes();
+    double duration_i = success_latencies[txn_idx]->GetAverage();
+
+    double prob_no_conflict = 1.0;
+
+    for (size_t j = 0; j < num_txns; ++j) {
+        double p_rw = GetConflictProbability(j, txn_idx).prob_rw;
+
+        double duration_j = success_latencies[j]->GetAverage();
+        double overlap_time = duration_i + duration_j;
+
+        double txn_j_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[j].kProportion;
+        double nr_concurrent_txn_j = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_j_tps, overlap_time);
+
+        prob_no_conflict *= std::pow(1.0 - p_rw, nr_concurrent_txn_j);
+    }
+
+    return 1.0 - prob_no_conflict;
+}
+
+std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::CalculateProbInRWConflictForAllTxnTypes() const {
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<double> probs(num_txns);
+    for (size_t i = 0; i < num_txns; ++i) {
+        probs[i] = CalculateProbInRWConflict(i);
+    }
+    return probs;
+}
+
 } // namespace performance

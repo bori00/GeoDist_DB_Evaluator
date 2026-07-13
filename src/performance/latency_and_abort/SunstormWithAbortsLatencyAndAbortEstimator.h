@@ -23,6 +23,9 @@ public:
 
     std::vector<double> GetProbAbortDueToMRTxnSIRules();
 
+    double CalculateProbInRWConflict(size_t txn_idx) const;
+    std::vector<double> CalculateProbInRWConflictForAllTxnTypes() const;
+
 private:
     std::unique_ptr<SunstormNetworkingOnlyLatencyAndAbortEstimator> underlying_;
 };
