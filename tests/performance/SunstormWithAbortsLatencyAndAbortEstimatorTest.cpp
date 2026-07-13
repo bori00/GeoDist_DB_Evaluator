@@ -60,8 +60,16 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
     for (size_t i = 0; i < 3; ++i) {
         EXPECT_DOUBLE_EQ(success_lats[i]->GetAverage(), net_success_lats[i]->GetAverage());
         EXPECT_DOUBLE_EQ(abort_lats[i]->GetAverage(), net_abort_lats[i]->GetAverage());
-        EXPECT_DOUBLE_EQ(abort_rates[i]->GetRate(0), net_abort_rates[i]->GetRate(0));
+        EXPECT_DOUBLE_EQ(net_abort_rates[i]->GetRate(0), 0.0);
     }
+
+    // Assert the exact overall abort rates for Sunstorm
+    // txn_A (index 0): 1 - (1 - 0) * (1 - 0.24805957636242026) * (1 - 0.24825325673736121) = 0.43473123540292047
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), 0.43473123540292047, 1e-9);
+    // txn_B (index 1): 1 - (1 - 0) * (1 - 0.24805957636242026) * (1 - 0.23534290379821543) = 0.42502341914454855
+    EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.42502341914454855, 1e-9);
+    // txn_C (index 2): 1 - (1 - 0.72513367690935926) * (1 - 0.47316176155349166) * (1 - 0.10847111241998608) = 0.87089762202860133
+    EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.87089762202860133, 1e-9);
 }
 
 // 2. Test for the abort probs, for SR-home

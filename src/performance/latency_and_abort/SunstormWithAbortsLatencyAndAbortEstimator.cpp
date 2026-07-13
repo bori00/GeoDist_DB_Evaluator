@@ -24,7 +24,19 @@ std::vector<std::shared_ptr<Latency>> SunstormWithAbortsLatencyAndAbortEstimator
 }
 
 std::vector<std::shared_ptr<AbortRate>> SunstormWithAbortsLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
-    return underlying_->GetAbortRateForTransactionTypes();
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<double> p_abort_1 = GetProbAbortDueToInvalidReadSnapshot();
+    std::vector<double> p_abort_2 = GetProbAbortDueToMRTxnSIRules();
+    std::vector<double> p_abort_3 = GetProbAbortDueToPorstgreSQLSIRules();
+
+    std::vector<std::shared_ptr<AbortRate>> results;
+    results.reserve(num_txns);
+    for (size_t i = 0; i < num_txns; ++i) {
+        double p_no_abort = (1.0 - p_abort_1[i]) * (1.0 - p_abort_2[i]) * (1.0 - p_abort_3[i]);
+        double p_abort = 1.0 - p_no_abort;
+        results.push_back(std::make_shared<AbortRate>(p_abort));
+    }
+    return results;
 }
 
 std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueToInvalidReadSnapshot() const {
