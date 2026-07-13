@@ -30,6 +30,7 @@
     "DSQL",
     "SpannerNetworkingOnly",
     "SpannerWithStallTime",
-    "SingleRegionAuroraDB"
+    "SingleRegionAuroraDB",
+    "Sunstorm"
   ]
 }
