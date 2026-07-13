@@ -177,7 +177,7 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
             double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);
 
             double prob_no_abort_1_a_if_B_has_in_RW_conflict = std::pow(1.0 - prob_B_to_A_RW_conflict, nr_concurrent_committed_B);
-            double prob_no_abort_1_b_if_B_has_in_RW_conflict = (!A_is_mr && !B_is_mr) ? std::pow((1.0 - prob_B_to_A_RW_conflict), nr_concurrent_prepared_B) : 0.0;
+            double prob_no_abort_1_b_if_B_has_in_RW_conflict = (!A_is_mr && !B_is_mr) ? std::pow((1.0 - prob_B_to_A_RW_conflict), nr_concurrent_prepared_B) : 1.0;
 
             double prob_no_abort = (1 - prob_txn_B_has_in_RW_conflict) + prob_txn_B_has_in_RW_conflict * prob_no_abort_1_a_if_B_has_in_RW_conflict * prob_no_abort_1_b_if_B_has_in_RW_conflict;
 
