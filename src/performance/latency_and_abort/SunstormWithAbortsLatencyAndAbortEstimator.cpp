@@ -126,6 +126,100 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
     return abort_probs;
 }
 
+std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueToPorstgreSQLSIRules() {
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<double> abort_probs(num_txns, 0.0);
+
+    std::vector<double> in_RW_conflict_probs = CalculateProbInRWConflictForAllTxnTypes();
+
+    for (size_t i = 0; i < num_txns; ++i) {
+        const auto& txn_A = kWorkload.kTxnTypes[i].kTxnType;
+        const auto& geo_A = txn_A.kTxnGeoCategory;
+        bool A_is_mr = !(geo_A.kDistribution.write_value == TxnDataDistribution::SR &&
+                           geo_A.kLocality == TransactionLocality::Home);
+
+        TxnAccessType access_type = txn_A.GetAccessType();
+        double A_read_time_ms = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
+        double A_cross_region_communication_time_ms = (A_is_mr) ? environment::kWRTTMs * 0.5 : 0.0;
+        double A_txn_age_at_verification_time_ms = A_read_time_ms + environment::kComputeTimeMs + A_cross_region_communication_time_ms;
+
+        double prob_no_conflict_overall = 1.0;
+
+        // Case 1: txn_A is T3, txn_B is T2, txn_B has in-conflict. txn_A gets aborted if
+        // 1.a. T2 is already committed at the time when the verification is applied, (no matter whether T2 and T3 are MR or not)
+        // 1.b. T2 is prepared and both T2 and T3 are SR-home at the time the verification is applied
+        for (size_t j = 0; j < num_txns; ++j) {
+            const auto& txn_B_data = kWorkload.kTxnTypes[j];
+            const auto& geo_B = txn_B_data.kTxnType.kTxnGeoCategory;
+            bool B_is_mr = !(geo_B.kDistribution.write_value == TxnDataDistribution::SR &&
+                           geo_B.kLocality == TransactionLocality::Home);
+
+            double txn_B_tps = kWorkload.kTxnPerSecond * txn_B_data.kProportion;
+
+            double prob_txn_B_has_in_RW_conflict = in_RW_conflict_probs[j];
+
+            ConflictProbability cp = GetConflictProbability(j, i);
+            double prob_B_to_A_RW_conflict = cp.prob_rw;
+
+            double nr_concurrent_prepared_B;
+            if (B_is_mr) {
+                // tranactions are prepared for:
+                // 1 WRTT in the home region (need to contact every other region and wait for their response)
+                // 0.5 WRTT in the other regions
+                // We average these into 0.75 WRTT
+                // TODO(bori00): make this more granular
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kWRTTMs * 0.75);
+            } else {
+                // SR-home transactions are prepared for as long as the writes have not succeeded
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kInRegionTxnWriteTimeMs);
+            }
+
+            double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);
+
+            double prob_no_abort_1_a_if_B_has_in_RW_conflict = std::pow(1.0 - prob_B_to_A_RW_conflict, nr_concurrent_committed_B);
+            double prob_no_abort_1_b_if_B_has_in_RW_conflict = (!A_is_mr && !B_is_mr) ? std::pow((1.0 - prob_B_to_A_RW_conflict), nr_concurrent_prepared_B) : 0.0;
+
+            double prob_no_abort = (1 - prob_txn_B_has_in_RW_conflict) + prob_txn_B_has_in_RW_conflict * prob_no_abort_1_a_if_B_has_in_RW_conflict * prob_no_abort_1_b_if_B_has_in_RW_conflict;
+
+            prob_no_conflict_overall *= prob_no_abort;
+        }
+
+        // Case 2: txn_A is T2, txn_B is T3, txn_A has in-conflict. txn_A gets aborted if
+        // 2.a. T2 is active at the time when the verification is applied on T3, and both T2 and T3 are SR-home
+        // --> this means that T2 and T3 are concurrent but T3 gets the verification earlier than T2
+        // --> T3 can start at earliest B_txn_age_at_verification_time_ms earlier than T2
+        // --> T3 can start at most (A_txn_age_at_verification_time_ms - B_txn_age_at_verification_time_ms) later than T2
+        // --> T3 has a total time of A_txn_age_at_verification_time_ms when it can get started
+        if (!A_is_mr) {
+            double prob_txn_A_has_in_RW_conflict = in_RW_conflict_probs[i];
+
+            for (size_t j = 0; j < num_txns; ++j) {
+                const auto& txn_B_data = kWorkload.kTxnTypes[j];
+                const auto& geo_B = txn_B_data.kTxnType.kTxnGeoCategory;
+                bool B_is_mr = !(geo_B.kDistribution.write_value == TxnDataDistribution::SR &&
+                               geo_B.kLocality == TransactionLocality::Home);
+
+                if (B_is_mr) continue;
+
+                double txn_B_tps = kWorkload.kTxnPerSecond * txn_B_data.kProportion;
+
+                ConflictProbability cp = GetConflictProbability(j, i);
+                double prob_B_to_A_RW_conflict = cp.prob_wr;
+
+                double potential_B_start_time_interval_ms = A_txn_age_at_verification_time_ms;
+
+                double nr_concurrent_earlier_verified_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, potential_B_start_time_interval_ms);
+
+                prob_no_conflict_overall *= (1.0 - prob_txn_A_has_in_RW_conflict) + prob_txn_A_has_in_RW_conflict * std::pow(prob_B_to_A_RW_conflict, nr_concurrent_earlier_verified_B);
+            }
+        }
+
+        abort_probs[i] = 1.0 - prob_no_conflict_overall;
+    }
+
+    return abort_probs;
+}
+
 double SunstormWithAbortsLatencyAndAbortEstimator::CalculateProbInRWConflict(size_t txn_idx) const {
     if (txn_idx >= kWorkload.kTxnTypes.size()) {
         throw std::out_of_range("Transaction index out of range");

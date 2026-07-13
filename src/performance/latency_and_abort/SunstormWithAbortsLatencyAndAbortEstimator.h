@@ -23,6 +23,8 @@ public:
 
     std::vector<double> GetProbAbortDueToMRTxnSIRules();
 
+    std::vector<double> GetProbAbortDueToPorstgreSQLSIRules();
+
     double CalculateProbInRWConflict(size_t txn_idx) const;
     std::vector<double> CalculateProbInRWConflictForAllTxnTypes() const;
 
