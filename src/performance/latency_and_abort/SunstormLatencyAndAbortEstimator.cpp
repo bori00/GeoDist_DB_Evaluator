@@ -2,28 +2,58 @@
 // Created by bori on 7/12/26.
 //
 
-#include "SunstormWithAbortsLatencyAndAbortEstimator.h"
+#include "SunstormLatencyAndAbortEstimator.h"
 #include "../workload/config/Environment.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
 #include <cmath>
+#include <stdexcept>
 
 namespace performance {
 
-SunstormWithAbortsLatencyAndAbortEstimator::SunstormWithAbortsLatencyAndAbortEstimator(
+SunstormLatencyCategory::SunstormLatencyCategory(const TxnType& txn_type)
+    : distribution(txn_type.kTxnGeoCategory.kDistribution),
+      locality(txn_type.kTxnGeoCategory.kLocality),
+      replication(txn_type.kTxnGeoCategory.kDataReplication),
+      access_type(txn_type.GetAccessType()) {
+    if (replication == TransactionDataReplication::MRR) {
+        throw std::invalid_argument("MRR is not supported by Sunstorm");
+    }
+}
+
+bool SunstormLatencyCategory::Matches(const TxnType& txn_type) const {
+    SunstormLatencyCategory temp(txn_type);
+    return *this == temp;
+}
+
+void SunstormLatencyCategory::CalculateLatencies() const {
+    double read_time = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
+    double compute_time = environment::kComputeTimeMs;
+    double write_time = (access_type == TxnAccessType::RO) ? 0.0 : environment::kInRegionTxnWriteTimeMs;
+
+    double success_latency_ms = 0.0;
+    double abort_latency_ms = 0.0;
+
+    if (distribution.write_value == TxnDataDistribution::SR && locality == TransactionLocality(TransactionLocality::Home)) {
+        success_latency_ms = read_time + compute_time + write_time;
+        abort_latency_ms = read_time + compute_time;
+    } else {
+        success_latency_ms = read_time + compute_time + write_time + environment::kWRTTMs;
+        abort_latency_ms = read_time + compute_time + environment::kWRTTMs;
+    }
+
+    overlap_time_ms = read_time + compute_time;
+
+    success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
+    abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
+}
+
+SunstormLatencyAndAbortEstimator::SunstormLatencyAndAbortEstimator(
     std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : LatencyAndAbortEstimator(db_size, workload),
-      underlying_(std::make_unique<SunstormNetworkingOnlyLatencyAndAbortEstimator>(db_size, workload)) {
+    : CachingCategoricalLatencyAndAbortEstimator<SunstormLatencyCategory>(std::move(db_size), workload) {
+    PopulateCache();
 }
 
-std::vector<std::shared_ptr<Latency>> SunstormWithAbortsLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() {
-    return underlying_->GetSuccessLatencyForTransactionTypes();
-}
-
-std::vector<std::shared_ptr<Latency>> SunstormWithAbortsLatencyAndAbortEstimator::GetAbortLatencyForTransactionTypes() {
-    return underlying_->GetAbortLatencyForTransactionTypes();
-}
-
-std::vector<std::shared_ptr<AbortRate>> SunstormWithAbortsLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
+std::vector<std::shared_ptr<AbortRate>> SunstormLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
     size_t num_txns = kWorkload.kTxnTypes.size();
     std::vector<double> p_abort_1 = GetProbAbortDueToInvalidReadSnapshot();
     std::vector<double> p_abort_2 = GetProbAbortDueToMRTxnSIRules();
@@ -39,7 +69,7 @@ std::vector<std::shared_ptr<AbortRate>> SunstormWithAbortsLatencyAndAbortEstimat
     return results;
 }
 
-std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueToInvalidReadSnapshot() const {
+std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToInvalidReadSnapshot() const {
     size_t num_txns = kWorkload.kTxnTypes.size();
     std::vector<double> abort_probs(num_txns, 0.0);
 
@@ -77,7 +107,7 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
     return abort_probs;
 }
 
-std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRules() {
+std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRules() const {
     size_t num_txns = kWorkload.kTxnTypes.size();
     std::vector<double> abort_probs(num_txns, 0.0);
 
@@ -112,7 +142,7 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
 
             double nr_concurrent_prepared_B;
             if (B_is_mr) {
-                // tranactions are prepared for:
+                // transactions are prepared for:
                 // 1 WRTT in the home region (need to contact every other region and wait for their response)
                 // 0.5 WRTT in the other regions
                 // We average these into 0.75 WRTT
@@ -138,7 +168,7 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
     return abort_probs;
 }
 
-std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueToPorstgreSQLSIRules() {
+std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToPorstgreSQLSIRules() const {
     size_t num_txns = kWorkload.kTxnTypes.size();
     std::vector<double> abort_probs(num_txns, 0.0);
 
@@ -175,7 +205,7 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
 
             double nr_concurrent_prepared_B;
             if (B_is_mr) {
-                // tranactions are prepared for:
+                // transactions are prepared for:
                 // 1 WRTT in the home region (need to contact every other region and wait for their response)
                 // 0.5 WRTT in the other regions
                 // We average these into 0.75 WRTT
@@ -198,10 +228,6 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
 
         // Case 2: txn_A is T2, txn_B is T3, txn_A has in-conflict. txn_A gets aborted if
         // 2.a. T2 is active at the time when the verification is applied on T3, and both T2 and T3 are SR-home
-        // --> this means that T2 and T3 are concurrent but T3 gets the verification earlier than T2
-        // --> T3 can start at earliest B_txn_age_at_verification_time_ms earlier than T2
-        // --> T3 can start at most (A_txn_age_at_verification_time_ms - B_txn_age_at_verification_time_ms) later than T2
-        // --> T3 has a total time of A_txn_age_at_verification_time_ms when it can get started
         if (!A_is_mr) {
             double prob_txn_A_has_in_RW_conflict = in_RW_conflict_probs[i];
 
@@ -236,13 +262,13 @@ std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::GetProbAbortDueT
     return abort_probs;
 }
 
-double SunstormWithAbortsLatencyAndAbortEstimator::CalculateProbInRWConflict(size_t txn_idx) const {
+double SunstormLatencyAndAbortEstimator::CalculateProbInRWConflict(size_t txn_idx) const {
     if (txn_idx >= kWorkload.kTxnTypes.size()) {
         throw std::out_of_range("Transaction index out of range");
     }
 
     size_t num_txns = kWorkload.kTxnTypes.size();
-    auto success_latencies = underlying_->GetSuccessLatencyForTransactionTypes();
+    auto success_latencies = GetSuccessLatencyForTransactionTypes();
     double duration_i = success_latencies[txn_idx]->GetAverage();
 
     double prob_no_conflict = 1.0;
@@ -262,7 +288,7 @@ double SunstormWithAbortsLatencyAndAbortEstimator::CalculateProbInRWConflict(siz
     return 1.0 - prob_no_conflict;
 }
 
-std::vector<double> SunstormWithAbortsLatencyAndAbortEstimator::CalculateProbInRWConflictForAllTxnTypes() const {
+std::vector<double> SunstormLatencyAndAbortEstimator::CalculateProbInRWConflictForAllTxnTypes() const {
     size_t num_txns = kWorkload.kTxnTypes.size();
     std::vector<double> probs(num_txns);
     for (size_t i = 0; i < num_txns; ++i) {

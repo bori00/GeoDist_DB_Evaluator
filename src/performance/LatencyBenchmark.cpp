@@ -4,8 +4,7 @@
 #include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
-#include "SunstormNetworkingOnlyLatencyAndAbortEstimator.h"
-#include "SunstormWithAbortsLatencyAndAbortEstimator.h"
+#include "SunstormLatencyAndAbortEstimator.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -32,13 +31,9 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
             AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
-        } else if (model_name == "SunstormNetworkingOnly") {
-            AddModel("SunstormNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SunstormNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
-            });
-        } else if (model_name == "SunstormWithAborts") {
-            AddModel("SunstormWithAborts", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SunstormWithAbortsLatencyAndAbortEstimator>(std::move(db_size), workload);
+        } else if (model_name == "Sunstorm") {
+            AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -69,11 +64,8 @@ void LatencyBenchmark::AddDefaultModels() {
     AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
-    AddModel("SunstormNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SunstormNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
-    });
-    AddModel("SunstormWithAborts", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SunstormWithAbortsLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
 }
 

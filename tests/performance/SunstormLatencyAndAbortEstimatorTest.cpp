@@ -1,21 +1,17 @@
-//
-// Created by bori on 7/12/26.
-//
-
 #include <gtest/gtest.h>
-#include "SunstormWithAbortsLatencyAndAbortEstimator.h"
-#include "SunstormNetworkingOnlyLatencyAndAbortEstimator.h"
+#include "SunstormLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
 #include "Environment.h"
 #include "DBSize.h"
 #include <memory>
 #include <vector>
+#include <cmath>
 
 namespace performance {
 
 // Helper to construct a common test workload with an injected 3% conflict probability matrix.
-struct SunstormWithAbortsTestSetup {
+struct SunstormTestSetup {
     TxnGeoCategory geo_local{TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR};
     TxnGeoCategory geo_remote{TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR};
 
@@ -39,29 +35,41 @@ struct SunstormWithAbortsTestSetup {
     std::shared_ptr<GlobalDBSize> db_size = std::make_shared<GlobalDBSize>(1, 100);
 };
 
-// 1. Test for success and abort latencies
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
-    SunstormWithAbortsTestSetup setup;
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
-    SunstormNetworkingOnlyLatencyAndAbortEstimator net_only_estimator(setup.db_size, *setup.workload);
+// 1. Test for success and abort latencies (verifies networking-only latency formulas and unified integration)
+TEST(SunstormLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
+    SunstormTestSetup setup;
+    SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
     auto success_lats = estimator.GetSuccessLatencyForTransactionTypes();
     auto abort_lats = estimator.GetAbortLatencyForTransactionTypes();
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
 
-    auto net_success_lats = net_only_estimator.GetSuccessLatencyForTransactionTypes();
-    auto net_abort_lats = net_only_estimator.GetAbortLatencyForTransactionTypes();
-    auto net_abort_rates = net_only_estimator.GetAbortRateForTransactionTypes();
-
     ASSERT_EQ(success_lats.size(), 3);
     ASSERT_EQ(abort_lats.size(), 3);
     ASSERT_EQ(abort_rates.size(), 3);
 
-    for (size_t i = 0; i < 3; ++i) {
-        EXPECT_DOUBLE_EQ(success_lats[i]->GetAverage(), net_success_lats[i]->GetAverage());
-        EXPECT_DOUBLE_EQ(abort_lats[i]->GetAverage(), net_abort_lats[i]->GetAverage());
-        EXPECT_DOUBLE_EQ(net_abort_rates[i]->GetRate(0), 0.0);
-    }
+    // SR-Home expected success: read + compute + write
+    double expected_sr_home_A_success = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs + environment::kInRegionTxnWriteTimeMs;
+    // SR-Home expected abort: read + compute
+    double expected_sr_home_A_abort = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs;
+
+    EXPECT_DOUBLE_EQ(success_lats[0]->GetAverage(), expected_sr_home_A_success);
+    EXPECT_DOUBLE_EQ(abort_lats[0]->GetAverage(), expected_sr_home_A_abort);
+
+    // SR-Home expected success for RO (no write time): read + compute
+    double expected_sr_home_B_success = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs;
+    double expected_sr_home_B_abort = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs;
+
+    EXPECT_DOUBLE_EQ(success_lats[1]->GetAverage(), expected_sr_home_B_success);
+    EXPECT_DOUBLE_EQ(abort_lats[1]->GetAverage(), expected_sr_home_B_abort);
+
+    // Remote expected success: read + compute + write + WRTT
+    double expected_remote_C_success = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs + environment::kInRegionTxnWriteTimeMs + environment::kWRTTMs;
+    // Remote expected abort: read + compute + WRTT
+    double expected_remote_C_abort = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs + environment::kWRTTMs;
+
+    EXPECT_DOUBLE_EQ(success_lats[2]->GetAverage(), expected_remote_C_success);
+    EXPECT_DOUBLE_EQ(abort_lats[2]->GetAverage(), expected_remote_C_abort);
 
     // Assert the exact overall abort rates for Sunstorm
     // txn_A (index 0): 1 - (1 - 0) * (1 - 0.24805957636242026) * (1 - 0.24825325673736121) = 0.43473123540292047
@@ -70,14 +78,12 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
     EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.42502341914454855, 1e-9);
     // txn_C (index 2): 1 - (1 - 0.72513367690935926) * (1 - 0.47316176155349166) * (1 - 0.10847111241998608) = 0.87089762202860133
     EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.87089762202860133, 1e-9);
-
-    // Note how the MR transaction has a much higher abort rate than the SR-Home ones.
 }
 
 // 2. Test for the abort probs, for SR-home
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsSRHome) {
-    SunstormWithAbortsTestSetup setup;
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+TEST(SunstormLatencyAndAbortEstimatorTest, AbortProbsSRHome) {
+    SunstormTestSetup setup;
+    SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
     auto invalid_snapshot_probs = estimator.GetProbAbortDueToInvalidReadSnapshot();
     ASSERT_EQ(invalid_snapshot_probs.size(), 3);
@@ -88,9 +94,9 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsSRHome) {
 }
 
 // 3. Test for the abort probs, non-SR-home
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsNonSRHome) {
-    SunstormWithAbortsTestSetup setup;
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+TEST(SunstormLatencyAndAbortEstimatorTest, AbortProbsNonSRHome) {
+    SunstormTestSetup setup;
+    SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
     auto invalid_snapshot_probs = estimator.GetProbAbortDueToInvalidReadSnapshot();
     ASSERT_EQ(invalid_snapshot_probs.size(), 3);
@@ -116,9 +122,9 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, AbortProbsNonSRHome) {
 }
 
 // 4. Test for the abort probs due to MR Txn SI rules
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
-    SunstormWithAbortsTestSetup setup;
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+TEST(SunstormLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
+    SunstormTestSetup setup;
+    SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
     auto mr_si_probs = estimator.GetProbAbortDueToMRTxnSIRules();
     ASSERT_EQ(mr_si_probs.size(), 3);
@@ -159,9 +165,9 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
 }
 
 // 5. Test for CalculateProbInRWConflict helper functions
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTest) {
-    SunstormWithAbortsTestSetup setup;
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+TEST(SunstormLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTest) {
+    SunstormTestSetup setup;
+    SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
     // Expected values calculated manually:
     // For transaction type i, the exponent E_i represents the total estimated number of concurrent transactions
@@ -212,9 +218,9 @@ TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTe
 }
 
 // 6. Test for GetProbAbortDueToPorstgreSQLSIRules
-TEST(SunstormWithAbortsLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQLSIRulesTest) {
-    SunstormWithAbortsTestSetup setup;
-    SunstormWithAbortsLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
+TEST(SunstormLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQLSIRulesTest) {
+    SunstormTestSetup setup;
+    SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
     auto postgres_si_probs = estimator.GetProbAbortDueToPorstgreSQLSIRules();
     ASSERT_EQ(postgres_si_probs.size(), 3);
