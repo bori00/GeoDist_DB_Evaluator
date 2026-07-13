@@ -79,7 +79,7 @@ class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEst
 public:
     DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
-    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
 private:
     void WarnAboutSRRNotSupportedByDSQLByDefault();

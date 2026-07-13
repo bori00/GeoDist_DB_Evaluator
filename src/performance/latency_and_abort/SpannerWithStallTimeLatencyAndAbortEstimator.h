@@ -42,15 +42,15 @@ public:
 
     SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
-    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() override {
+    std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override {
         return success_latencies;
     }
 
-    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() override {
+    std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override {
         return abort_latencies;
     }
 
-    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override {
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override {
         return abort_rates;
     }
 

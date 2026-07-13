@@ -137,7 +137,7 @@ public:
 
     SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
 
-    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() override;
+    std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
 private:
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;

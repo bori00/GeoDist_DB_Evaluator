@@ -97,7 +97,7 @@ SpannerPhaseLatencies SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLat
 }
 
 
-std::vector<std::shared_ptr<AbortRate>> SpannerNetworkingOnlyLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() {
+std::vector<std::shared_ptr<AbortRate>> SpannerNetworkingOnlyLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
     return abort_rates_;
 }
 

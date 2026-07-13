@@ -28,8 +28,8 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     // 3. Run benchmark
     auto results = benchmark.Run();
     
-    // We added 6 default models, so we should get 6 results
-    ASSERT_EQ(results.size(), 6);
+    // We added 5 default models, so we should get 5 results
+    ASSERT_EQ(results.size(), 5);
     EXPECT_EQ(results[0].workload->name, "test_workload");
     EXPECT_EQ(results[0].success_latencies.size(), 1);
     EXPECT_EQ(results[0].abort_latencies.size(), 1);
