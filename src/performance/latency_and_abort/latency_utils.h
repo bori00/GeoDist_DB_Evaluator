@@ -22,4 +22,15 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     const std::shared_ptr<Latency>& abort_latency,
     const std::shared_ptr<AbortRate>& abort_rate);
 
+/**
+ * @brief Calculates the overall distribution of the maximum latency when multiple independent events
+ *        can occur, assuming each event has a latency and a probability. Since the events can happen
+ *        simultaneously, the overall latency is the "dominant one" out of all events that occurred, i.e. maximum latency of all occurred events.
+ *        If no event occurs, the latency is 0.0.
+ * @param events A vector of latency and probability pairs.
+ * @return A vector of ValueAndProb<double> representing the maximum latency distribution.
+ */
+std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(
+    const std::vector<ValueAndProb<double>>& events);
+
 } // namespace performance::utils

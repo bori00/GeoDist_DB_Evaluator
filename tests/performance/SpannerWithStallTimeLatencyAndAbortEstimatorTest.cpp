@@ -2,6 +2,7 @@
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
+#include "latency_utils.h"
 #include "ConflictProbEvaluator.h"
 #include <cmath>
 #include <memory>
@@ -21,7 +22,7 @@ protected:
     }
 
     static std::vector<ValueAndProb<double>> CallCalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events) {
-        return SpannerWithStallTimeLatencyAndAbortEstimator::CalculateMaxLatencyDistribution(events);
+        return performance::utils::CalculateMaxLatencyDistribution(events);
     }
 
     static DistributionOfLatency CallConvolveLatencyDistributions(

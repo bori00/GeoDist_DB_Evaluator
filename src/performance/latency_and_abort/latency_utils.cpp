@@ -97,4 +97,46 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     return DistributionOfLatency(mixture_map).Normalize();
 }
 
+std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(
+    const std::vector<ValueAndProb<double>>& events) {
+    std::map<double, std::vector<double>, std::greater<double>> grouped_events;
+    for (const auto& ev : events) {
+        grouped_events[ev.value].push_back(ev.prob);
+    }
+
+    std::vector<ValueAndProb<double>> distribution;
+    double cumulative_prob_no_higher_conflicts = 1.0;
+
+    for (const auto& pair : grouped_events) {
+        double latency = pair.first;
+        const auto& probs = pair.second;
+
+        double prob_none_events_at_this_latency = 1.0;
+        for (double p : probs) {
+            prob_none_events_at_this_latency *= (1.0 - p);
+        }
+
+        double prob_at_least_one = 1.0 - prob_none_events_at_this_latency;
+        double prob_max_latency_is_this = cumulative_prob_no_higher_conflicts * prob_at_least_one;
+        
+        distribution.emplace_back(latency, prob_max_latency_is_this);
+
+        cumulative_prob_no_higher_conflicts *= prob_none_events_at_this_latency;
+    }
+
+    bool zero_found = false;
+    for (auto& vp : distribution) {
+        if (vp.value == 0.0) {
+            vp.prob += cumulative_prob_no_higher_conflicts;
+            zero_found = true;
+            break;
+        }
+    }
+    if (!zero_found) {
+        distribution.emplace_back(0.0, cumulative_prob_no_higher_conflicts);
+    }
+
+    return distribution;
+}
+
 } // namespace performance::utils

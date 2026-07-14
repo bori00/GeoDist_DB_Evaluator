@@ -174,4 +174,34 @@ TEST(LatencyUtilsTest, NullInputsThrowTest) {
     }, std::invalid_argument);
 }
 
+TEST(LatencyUtilsTest, CalculateMaxLatencyDistributionTest) {
+    // Intuitively:
+    // If we have two independent conflict events:
+    // - Event 1: latency = 2.0, probability = 0.3
+    // - Event 2: latency = 3.0, probability = 0.2
+    //
+    // The maximum latency is:
+    // - 3.0 if Event 2 occurs -> prob = 0.2
+    // - 2.0 if Event 2 does not occur, but Event 1 does -> prob = (1 - 0.2) * 0.3 = 0.24
+    // - 0.0 if neither Event occurs -> prob = (1 - 0.2) * (1 - 0.3) = 0.8 * 0.7 = 0.56
+    std::vector<ValueAndProb<double>> events = {
+        {2.0, 0.3},
+        {3.0, 0.2}
+    };
+
+    auto distribution = CalculateMaxLatencyDistribution(events);
+
+    ASSERT_EQ(distribution.size(), 3);
+
+    // Grouped and sorted in descending order
+    EXPECT_DOUBLE_EQ(distribution[0].value, 3.0);
+    EXPECT_DOUBLE_EQ(distribution[0].prob, 0.2);
+
+    EXPECT_DOUBLE_EQ(distribution[1].value, 2.0);
+    EXPECT_DOUBLE_EQ(distribution[1].prob, 0.24);
+
+    EXPECT_DOUBLE_EQ(distribution[2].value, 0.0);
+    EXPECT_DOUBLE_EQ(distribution[2].prob, 0.56);
+}
+
 } // namespace performance::utils

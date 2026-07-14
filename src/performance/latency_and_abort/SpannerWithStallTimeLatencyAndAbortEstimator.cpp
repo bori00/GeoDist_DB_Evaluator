@@ -13,49 +13,11 @@
 #include "../workload/contention/ConflictProbEvaluator.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
 #include "../workload/config/TxnDataAccessPattern.h"
+#include "latency_utils.h"
 
 namespace performance {
 
-std::vector<ValueAndProb<double>> SpannerWithStallTimeLatencyAndAbortEstimator::CalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events) {
-    std::map<double, std::vector<double>, std::greater<double>> grouped_events;
-    for (const auto& ev : events) {
-        grouped_events[ev.value].push_back(ev.prob);
-    }
 
-    std::vector<ValueAndProb<double>> distribution;
-    double cumulative_prob_no_higher_conflicts = 1.0;
-
-    for (const auto& pair : grouped_events) {
-        double latency = pair.first;
-        const auto& probs = pair.second;
-
-        double prob_none_events_at_this_latency = 1.0;
-        for (double p : probs) {
-            prob_none_events_at_this_latency *= (1.0 - p);
-        }
-
-        double prob_at_least_one = 1.0 - prob_none_events_at_this_latency;
-        double prob_max_latency_is_this = cumulative_prob_no_higher_conflicts * prob_at_least_one;
-        
-        distribution.emplace_back(latency, prob_max_latency_is_this);
-
-        cumulative_prob_no_higher_conflicts *= prob_none_events_at_this_latency;
-    }
-
-    bool zero_found = false;
-    for (auto& vp : distribution) {
-        if (vp.value == 0.0) {
-            vp.prob += cumulative_prob_no_higher_conflicts;
-            zero_found = true;
-            break;
-        }
-    }
-    if (!zero_found) {
-        distribution.emplace_back(0.0, cumulative_prob_no_higher_conflicts);
-    }
-
-    return distribution;
-}
 
 DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::ConvolveLatencyDistributions(
     const std::vector<ValueAndProb<double>>& dist_read_locks,
@@ -335,7 +297,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
         return {abort_rate, DistributionOfLatency(std::vector<ValueAndProb<double>>{})};
     }
 
-    auto max_abort_dist = CalculateMaxLatencyDistribution(abort_scenarios);
+    auto max_abort_dist = performance::utils::CalculateMaxLatencyDistribution(abort_scenarios);
 
     // Verify that the probability of survival (0.0 latency in max_abort_dist) equals 1 - abort_rate
     double expected_survival_prob = prob_survival_overall;
@@ -394,8 +356,8 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
     }
 
     return {
-        CalculateMaxLatencyDistribution(read_lock_events),
-        CalculateMaxLatencyDistribution(write_lock_events)
+        performance::utils::CalculateMaxLatencyDistribution(read_lock_events),
+        performance::utils::CalculateMaxLatencyDistribution(write_lock_events)
     };
 }
 
