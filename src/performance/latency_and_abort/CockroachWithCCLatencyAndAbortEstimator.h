@@ -59,6 +59,17 @@ public:
      */
     DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& stalled_txn_type) const;
 
+    /**
+     * @brief Computes the probability distribution of the amount by which a transaction's
+     *        timestamp is pushed ahead due to a read refresh.
+     *
+     * @param since_txn_start_ms Physical time elapsed since the start of the transaction (in milliseconds).
+     * @param lock_to_acquire The type of lock being requested (READ or WRITE).
+     * @param txn_type The type and access pattern of the transaction.
+     * @return DistributionOfLatency containing the probabilities of various push-ahead amounts, including 0.0 ms if no refresh occurs.
+     */
+    DistributionOfLatency GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
+
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
 };

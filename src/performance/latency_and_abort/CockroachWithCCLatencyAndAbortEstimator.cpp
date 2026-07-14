@@ -102,4 +102,100 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
     return DistributionOfLatency(performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(stall_events));
 }
 
+DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const {
+    // All timestamps are considered relative to the start time of our transaction.
+    // A read refresh is triggered when the blocker transaction has a logically higher timestamp than our transaction, so a timestamp > 0.
+
+    std::vector<ValueAndProb<double>> refresh_events;
+
+    for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
+        double txn_type_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[i].kProportion;
+        const auto& txn_type_phase_latencies = networking_estimator.GetPhaseLatencies(kWorkload.kTxnTypes[i].kTxnType);
+        double txn_type_time_to_write_intent_stage_ms = txn_type_phase_latencies.no_contention_phase_1 + txn_type_phase_latencies.read_timestamp_marked;
+        double txn_type_write_intent_stage_length_ms = txn_type_phase_latencies.write_intent_stored;
+
+        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(*kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, *txn_type.kTxnDataAccessPattern, *kDBSize);
+
+        if (lock_to_acquire == LockToAcquire::READ) {
+            // WR conflict: blocker writes, we read. The blocker may have a write intent or may have committed already, both cases trigger a read refresh.
+            // Blocker must have reached the write intent stage at least: real_start_time < since_txn_start_ms - time_to_write_intent.
+            double real_max_start_time_ms = since_txn_start_ms - txn_type_time_to_write_intent_stage_ms;
+            double conflict_prob_per_txn = conflict_probs.prob_wr;
+
+            for (const ValueAndProb<double>& clock_error_and_prob : cockroach_config::kHLCRelativeErrorPatterns) {
+                double clock_error = clock_error_and_prob.value;
+                double scenario_prob = clock_error_and_prob.prob;
+
+                // Blocker logical start time must be > 0: real_start_time + clock_error > 0.
+                // So real_start_time > -clock_error.
+                double min_start_time_ms = -clock_error;
+                double max_start_time_ms = real_max_start_time_ms;
+
+                if (max_start_time_ms <= min_start_time_ms) {
+                    continue;
+                }
+
+                double duration = max_start_time_ms - min_start_time_ms;
+                double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
+
+                double average_push_ms = duration / 2.0;
+                double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_per_txn, txns_count);
+                if (refresh_prob > 1e-9) {
+                    refresh_events.emplace_back(average_push_ms, refresh_prob);
+                }
+            }
+        } else {
+            // lock_to_acquire == LockToAcquire::WRITE
+            // We conflict with blocker reads (RW) and blocker writes (WW), if they have a higher timestamo.p.
+
+            // 1. RW Conflict: blocker reads, we write.
+            // Blocker must have reached the read marked stage: real_start_time < since_txn_start_ms - no_contention_phase_1.
+            double real_max_start_time_rw = since_txn_start_ms - txn_type_phase_latencies.no_contention_phase_1;
+            double conflict_prob_rw = conflict_probs.prob_rw;
+
+            // 2. WW Conflict: blocker writes, we write.
+            // Blocker must have finished the write intent stage (committed): real_start_time < since_txn_start_ms - time_to_write_intent - stage_length.
+            double real_max_start_time_ww = since_txn_start_ms - txn_type_time_to_write_intent_stage_ms - txn_type_write_intent_stage_length_ms;
+            double conflict_prob_ww = conflict_probs.prob_ww;
+
+            for (const ValueAndProb<double>& clock_error_and_prob : cockroach_config::kHLCRelativeErrorPatterns) {
+                double clock_error = clock_error_and_prob.value;
+                double scenario_prob = clock_error_and_prob.prob;
+
+                // RW Conflict Event:
+                {
+                    double min_start_time_ms = -clock_error;
+                    double max_start_time_ms = real_max_start_time_rw;
+                    if (max_start_time_ms > min_start_time_ms) {
+                        double duration = max_start_time_ms - min_start_time_ms;
+                        double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
+                        double average_push_ms = duration / 2.0;
+                        double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_rw, txns_count);
+                        if (refresh_prob > 1e-9) {
+                            refresh_events.emplace_back(average_push_ms, refresh_prob);
+                        }
+                    }
+                }
+
+                // WW Conflict Event:
+                {
+                    double min_start_time_ms = -clock_error;
+                    double max_start_time_ms = real_max_start_time_ww;
+                    if (max_start_time_ms > min_start_time_ms) {
+                        double duration = max_start_time_ms - min_start_time_ms;
+                        double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
+                        double average_push_ms = duration / 2.0;
+                        double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_ww, txns_count);
+                        if (refresh_prob > 1e-9) {
+                            refresh_events.emplace_back(average_push_ms, refresh_prob);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return DistributionOfLatency(performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(refresh_events));
+}
+
 } // namespace performance
