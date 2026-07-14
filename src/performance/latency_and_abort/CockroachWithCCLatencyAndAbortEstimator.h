@@ -39,6 +39,8 @@ enum class LockToAcquire {
 
 class CockroachWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
+    static constexpr double kUncertaintyWindowMs = 500.0;
+
     CockroachWithCCLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
