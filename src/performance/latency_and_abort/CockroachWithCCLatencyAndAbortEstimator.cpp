@@ -85,6 +85,12 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
 
             double txn_in_write_intent_stored_staged_and_negative_timestamp_count = txns_in_write_intent_stored_stage_count * scenario_prob;
 
+            // Simplified estimation of the average remaining execution duration (stall time)
+            // for the blocker transactions that logically precede the stalled transaction:
+            // - When fraction is 1.0 (all blockers logically precede us), they are uniformly distributed,
+            //   yielding an average stall duration of stage_length / 2.0.
+            // - When fraction is less than 1.0, the term (1 - fraction + fraction / 2.0) * stage_length
+            //   models the average remaining duration of the active write intent.
             double stall_time_ms = (1 - fraction + fraction / 2.0) * txn_type_write_intent_stage_length_ms;
 
             double stall_prob = 1.0 - std::pow(1 - conflict_prob_per_txn, txn_in_write_intent_stored_staged_and_negative_timestamp_count);
