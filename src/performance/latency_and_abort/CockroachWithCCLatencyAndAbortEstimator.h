@@ -45,6 +45,18 @@ public:
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
+    /**
+     * Estimates the probability and duration distribution of stalls experienced by a transaction
+     * trying to acquire read or write locks at a given point in time (since_txn_start_ms) after its start.
+     *
+     * Stalls occur in CockroachDB when a transaction encounters an existing, uncommitted write intent
+     * (blocker transaction) that has a logically lower timestamp (HLC clock value) than the stalled transaction.
+     *
+     * @param since_txn_start_ms Physical time elapsed since the start of the stalled transaction (in milliseconds).
+     * @param lock_to_acquire The type of lock being requested (READ or WRITE).
+     * @param stalled_txn_type The type and access pattern of the stalled transaction.
+     * @return DistributionOfLatency containing the probabilities of various stall durations, including 0.0 ms if no stall occurs.
+     */
     DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& stalled_txn_type) const;
 
 private:
