@@ -138,7 +138,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefr
                 double duration = max_start_time_ms - min_start_time_ms;
                 double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
 
-                double average_push_ms = duration / 2.0;
+                double average_push_ms = (min_start_time_ms + max_start_time_ms) / 2.0 + clock_error;
                 double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_per_txn, txns_count);
                 if (refresh_prob > 1e-9) {
                     refresh_events.emplace_back(average_push_ms, refresh_prob);
@@ -169,7 +169,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefr
                     if (max_start_time_ms > min_start_time_ms) {
                         double duration = max_start_time_ms - min_start_time_ms;
                         double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
-                        double average_push_ms = duration / 2.0;
+                        double average_push_ms = (min_start_time_ms + max_start_time_ms) / 2.0 + clock_error;
                         double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_rw, txns_count);
                         if (refresh_prob > 1e-9) {
                             refresh_events.emplace_back(average_push_ms, refresh_prob);
@@ -184,7 +184,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefr
                     if (max_start_time_ms > min_start_time_ms) {
                         double duration = max_start_time_ms - min_start_time_ms;
                         double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
-                        double average_push_ms = duration / 2.0;
+                        double average_push_ms = (min_start_time_ms + max_start_time_ms) / 2.0 + clock_error;
                         double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_ww, txns_count);
                         if (refresh_prob > 1e-9) {
                             refresh_events.emplace_back(average_push_ms, refresh_prob);
