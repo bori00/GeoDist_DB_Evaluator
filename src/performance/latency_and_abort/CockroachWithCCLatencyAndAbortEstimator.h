@@ -23,11 +23,15 @@ namespace cockroach_config {
  * TODO(bori00): get real data?
  */
 inline const std::vector<ValueAndProb<double>> kHLCRelativeErrorPatterns = {
-{0.0, 0.35},
-{5.0, 0.3},
-{10.0, 0.3},
-{50.0, 0.04},
-{100.0, 0.01}
+    {0.0, 0.35},
+    {5.0, 0.15},
+    {-5.0, 0.15},
+    {10.0, 0.15},
+    {-10.0, 0.15},
+    {50.0, 0.02},
+    {-50.0, 0.02},
+    {100.0, 0.005},
+    {-100.0, 0.005}
 };
 
 } // namespace cockroach_config
