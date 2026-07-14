@@ -141,6 +141,59 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
     EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContentionExactValuePartiallyTriggered) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 1);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {5.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+    
+    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, LockToAcquire::WRITE, txn_rw);
+
+    // With since_txn_start_ms = 8.0:
+    // - real_min_start_time = 8 - 12 - 6 = -10 ms.
+    // - real_max_start_time = 8 - 12 = -4 ms.
+    // - For clock_error = -10.0:
+    //   with_error_min = -20, with_error_max = -14
+    //   fraction = 1.0
+    //   stall_time = 3.0 ms
+    //   stall_prob = 1.0 (since stalling count = 6 * 0.25 = 1.5)
+    // - For clock_error = 5.0:
+    //   with_error_min = -5, with_error_max = 1
+    //   fraction = 5 / 6
+    //   stall_time = (1 - 5/6 + 5/12) * 6 = 3.5 ms
+    //   stall_prob = 1.0 (since stalling count = 6 * 0.5 * (5/6) = 2.5)
+    // - For clock_error = 20.0:
+    //   with_error_min = 10, with_error_max = 16 >= 0 -> skipped.
+    // Convolved events:
+    // - Event 1 (3.0 ms, prob = 1.0)
+    // - Event 2 (3.5 ms, prob = 1.0)
+    // Resulting maximum stall latency distribution is:
+    // - 3.5 ms: prob = 1.0
+    // - 3.0 ms: prob = 0.0
+    // - 0.0 ms: prob = 0.0
+    EXPECT_NEAR(dist.GetAverage(), 3.5, 1e-9);
+    
+    ASSERT_EQ(dist.GetDistribution().size(), 3);
+    EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].value, 3.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].value, 3.5, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].prob, 1.0, 1e-9);
+}
+
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_NoContention) {
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
