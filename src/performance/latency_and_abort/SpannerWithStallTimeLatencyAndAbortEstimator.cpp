@@ -19,26 +19,7 @@ namespace performance {
 
 
 
-DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::ConvolveLatencyDistributions(
-    const std::vector<ValueAndProb<double>>& dist_read_locks,
-    const std::vector<ValueAndProb<double>>& dist_write_locks) {
 
-    std::map<double, double> total_add_dist;
-    for (const auto& r_vp : dist_read_locks) {
-        double r_lat = r_vp.value;
-        double r_prob = r_vp.prob;
-        for (const auto& w_vp : dist_write_locks) {
-            double w_lat = w_vp.value;
-            double w_prob = w_vp.prob;
-
-            double total_lat = r_lat + w_lat;
-            double total_prob = r_prob * w_prob;
-            total_add_dist[total_lat] += total_prob;
-        }
-    }
-
-    return DistributionOfLatency(total_add_dist);
-}
 
 BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
@@ -297,7 +278,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
         return {abort_rate, DistributionOfLatency(std::vector<ValueAndProb<double>>{})};
     }
 
-    auto max_abort_dist = performance::utils::CalculateMaxLatencyDistribution(abort_scenarios);
+    auto max_abort_dist = performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(abort_scenarios);
 
     // Verify that the probability of survival (0.0 latency in max_abort_dist) equals 1 - abort_rate
     double expected_survival_prob = prob_survival_overall;
@@ -356,8 +337,8 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
     }
 
     return {
-        performance::utils::CalculateMaxLatencyDistribution(read_lock_events),
-        performance::utils::CalculateMaxLatencyDistribution(write_lock_events)
+        performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(read_lock_events),
+        performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(write_lock_events)
     };
 }
 
@@ -371,7 +352,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::CalculateSuc
         blocked_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
-    DistributionOfLatency additional_latency_dist = ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
+    DistributionOfLatency additional_latency_dist = performance::utils::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
     return additional_latency_dist.Shift(base_success_latency_ms);
 }
 }

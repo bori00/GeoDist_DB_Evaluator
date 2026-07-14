@@ -189,7 +189,7 @@ TEST(LatencyUtilsTest, CalculateMaxLatencyDistributionTest) {
         {3.0, 0.2}
     };
 
-    auto distribution = CalculateMaxLatencyDistribution(events);
+    auto distribution = CalculateLatencyDistributionFromSetOfExclusiveEvents(events);
 
     ASSERT_EQ(distribution.size(), 3);
 
@@ -202,6 +202,33 @@ TEST(LatencyUtilsTest, CalculateMaxLatencyDistributionTest) {
 
     EXPECT_DOUBLE_EQ(distribution[2].value, 0.0);
     EXPECT_DOUBLE_EQ(distribution[2].prob, 0.56);
+}
+
+TEST(LatencyUtilsTest, ConvolveLatencyDistributionsTest) {
+    std::vector<ValueAndProb<double>> dist_A = {
+        {10.0, 0.4},
+        {20.0, 0.6}
+    };
+    std::vector<ValueAndProb<double>> dist_B = {
+        {5.0, 0.3},
+        {15.0, 0.7}
+    };
+
+    auto convolved = ConvolveLatencyDistributions(dist_A, dist_B);
+    const auto& dist = convolved.GetDistribution();
+
+    // Combinations:
+    // - 10 + 5 = 15: prob = 0.4 * 0.3 = 0.12
+    // - 10 + 15 = 25: prob = 0.4 * 0.7 = 0.28
+    // - 20 + 5 = 25: prob = 0.6 * 0.3 = 0.18 -> Total 25: 0.28 + 0.18 = 0.46
+    // - 20 + 15 = 35: prob = 0.6 * 0.7 = 0.42
+    ASSERT_EQ(dist.size(), 3);
+    EXPECT_DOUBLE_EQ(dist[0].value, 15.0);
+    EXPECT_DOUBLE_EQ(dist[0].prob, 0.12);
+    EXPECT_DOUBLE_EQ(dist[1].value, 25.0);
+    EXPECT_DOUBLE_EQ(dist[1].prob, 0.46);
+    EXPECT_DOUBLE_EQ(dist[2].value, 35.0);
+    EXPECT_DOUBLE_EQ(dist[2].prob, 0.42);
 }
 
 } // namespace performance::utils

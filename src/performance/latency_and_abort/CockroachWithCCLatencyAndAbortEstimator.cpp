@@ -99,7 +99,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
         }
     }
 
-    return DistributionOfLatency(performance::utils::CalculateMaxLatencyDistribution(stall_events));
+    return DistributionOfLatency(performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(stall_events));
 }
 
 } // namespace performance

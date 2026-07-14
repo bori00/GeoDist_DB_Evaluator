@@ -97,7 +97,7 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     return DistributionOfLatency(mixture_map).Normalize();
 }
 
-std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(
+std::vector<ValueAndProb<double>> CalculateLatencyDistributionFromSetOfExclusiveEvents(
     const std::vector<ValueAndProb<double>>& events) {
     std::map<double, std::vector<double>, std::greater<double>> grouped_events;
     for (const auto& ev : events) {
@@ -137,6 +137,12 @@ std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(
     }
 
     return distribution;
+}
+
+DistributionOfLatency ConvolveLatencyDistributions(
+    const std::vector<ValueAndProb<double>>& dist_A,
+    const std::vector<ValueAndProb<double>>& dist_B) {
+    return DistributionOfLatency(Convolve(dist_A, dist_B));
 }
 
 } // namespace performance::utils

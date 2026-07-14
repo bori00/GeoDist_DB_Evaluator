@@ -30,7 +30,17 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
  * @param events A vector of latency and probability pairs.
  * @return A vector of ValueAndProb<double> representing the maximum latency distribution.
  */
-std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(
+std::vector<ValueAndProb<double>> CalculateLatencyDistributionFromSetOfExclusiveEvents(
     const std::vector<ValueAndProb<double>>& events);
+
+/**
+ * @brief Convolves two discrete probability distributions of latencies.
+ * @param dist_A First distribution as a vector of latency and probability pairs.
+ * @param dist_B Second distribution as a vector of latency and probability pairs.
+ * @return The convolved DistributionOfLatency.
+ */
+DistributionOfLatency ConvolveLatencyDistributions(
+    const std::vector<ValueAndProb<double>>& dist_A,
+    const std::vector<ValueAndProb<double>>& dist_B);
 
 } // namespace performance::utils

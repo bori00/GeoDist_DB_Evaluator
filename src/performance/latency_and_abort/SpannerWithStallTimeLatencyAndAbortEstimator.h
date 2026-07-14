@@ -75,13 +75,7 @@ private:
 
 
 
-    /**
-     * @brief Convolves the probability distributions of additional latencies for read locks 
-     *        and write locks to calculate the distribution of total additional latency.
-     */
-    static DistributionOfLatency ConvolveLatencyDistributions(
-        const std::vector<ValueAndProb<double>>& dist_read_locks,
-        const std::vector<ValueAndProb<double>>& dist_write_locks);
+
 
     /**
      * @brief Calculates both the Wound-Wait abort rate and the probability distribution of abort latencies
