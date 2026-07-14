@@ -13,36 +13,22 @@
 namespace performance {
 
 namespace cockroach_config {
-
-struct TimestampErrorInterval {
-    double error_lower_bound_ms;
-    double error_upper_bound_ms;
-    double prob_error_in_interval;
+/**
+ * This summarizes the distribution of the relative drift between two clocks in the system.
+ *
+ * Note: this corresponds to 2 * epsilon (using the Spanner notations).
+ *
+ * Note: in the Spanner paper they say the epsilon averages between 1ms and 4ms in practive. We set the 2*epsilon such
+ * that it averages at 7.5ms. However, we don't have real data about the full distribution for now.
+ * TODO(bori00): get real data?
+ */
+inline const std::vector<ValueAndProb<double>> kHLCRelativeErrorPatterns = {
+{0.0, 0.35},
+{5.0, 0.3},
+{10.0, 0.3},
+{50.0, 0.04},
+{100.0, 0.01}
 };
-
-inline const std::vector<TimestampErrorInterval> kHLCErrorPatterns = {
-    {-5.0, 5.0, 0.8},
-    {-10.0, -5.0, 0.08},
-    {+5, +10, 0.08},
-    {-250, -10, 0.02},
-    {10, 250, 0.02}
-};
-
-inline std::vector<TimestampErrorInterval> ComputeRelativeHLCErrorPatterns() {
-    std::vector<TimestampErrorInterval> result;
-    result.reserve(kHLCErrorPatterns.size() * kHLCErrorPatterns.size());
-    for (const auto& a : kHLCErrorPatterns) {
-        for (const auto& b : kHLCErrorPatterns) {
-            double lower = a.error_lower_bound_ms - b.error_upper_bound_ms;
-            double upper = a.error_upper_bound_ms - b.error_lower_bound_ms;
-            double prob = a.prob_error_in_interval * b.prob_error_in_interval;
-            result.push_back({lower, upper, prob});
-        }
-    }
-    return result;
-}
-
-inline const std::vector<TimestampErrorInterval> kRelativeHLCErrorPatterns = ComputeRelativeHLCErrorPatterns();
 
 } // namespace cockroach_config
 
@@ -53,6 +39,8 @@ public:
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
+
+    DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms) const;
 
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;

@@ -14,23 +14,13 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
     : LatencyAndAbortEstimator(db_size, workload),
       networking_estimator(std::move(db_size), workload) {
     
-    double sum = 0.0;
-    for (const auto& interval : cockroach_config::kHLCErrorPatterns) {
-        sum += interval.prob_error_in_interval;
-    }
-
-    if (std::abs(sum - 1.0) > 1e-9) {
-        throw std::invalid_argument("Timestamp error probabilities in kHLCErrorPatterns must sum up to 1.0");
-    }
-    assert(std::abs(sum - 1.0) <= 1e-9);
-
     double rel_sum = 0.0;
-    for (const auto& interval : cockroach_config::kRelativeHLCErrorPatterns) {
-        rel_sum += interval.prob_error_in_interval;
+    for (const auto& pattern : cockroach_config::kHLCRelativeErrorPatterns) {
+        rel_sum += pattern.prob;
     }
 
     if (std::abs(rel_sum - 1.0) > 1e-9) {
-        throw std::invalid_argument("Relative timestamp error probabilities in kRelativeHLCErrorPatterns must sum up to 1.0");
+        throw std::invalid_argument("Relative timestamp error probabilities in kHLCRelativeErrorPatterns must sum up to 1.0");
     }
     assert(std::abs(rel_sum - 1.0) <= 1e-9);
 }
@@ -45,6 +35,11 @@ std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::G
 
 std::vector<std::shared_ptr<AbortRate>> CockroachWithCCLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
     return networking_estimator.GetAbortRateForTransactionTypes();
+}
+
+DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms) const {
+    std::vector<ValueAndProb<double>> dist = { {0.0, 1.0} };
+    return DistributionOfLatency(dist);
 }
 
 } // namespace performance
