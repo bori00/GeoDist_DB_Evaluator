@@ -32,6 +32,11 @@ inline const std::vector<ValueAndProb<double>> kHLCRelativeErrorPatterns = {
 
 } // namespace cockroach_config
 
+enum class LockToAcquire {
+    READ,
+    WRITE
+};
+
 class CockroachWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
     CockroachWithCCLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
@@ -40,7 +45,7 @@ public:
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
-    DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms) const;
+    DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& stalled_txn_type) const;
 
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
