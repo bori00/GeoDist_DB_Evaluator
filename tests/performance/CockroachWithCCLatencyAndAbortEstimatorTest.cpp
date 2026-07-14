@@ -102,49 +102,145 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
     auto workload = std::make_shared<Workload>(1000, txn_types);
     auto db_size = std::make_shared<GlobalDBSize>(1, 1);
 
-    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
     auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, LockToAcquire::WRITE, txn_rw);
 
     // With since_txn_start_ms = 8.0:
-    // - real_min_start_time = 8 - 12 - 6 = -10
-    //   (where 12 is time_to_write_intent [no_contention_phase_1 (6ms) + read_timestamp_marked (6ms)],
-    //    and 6 is write_intent_stage_length_ms [write_intent_stored (6ms)])
-    // - real_max_start_time = 8 - 12 = -4
-    // - for clock_error = 0.0:
+    // - real_min_start_time = 8 - 12 - 6 = -10 ms.
+    // - real_max_start_time = 8 - 12 = -4 ms.
+    // - For clock_error = -10.0:
+    //   with_error_min = -20, with_error_max = -14
+    //   fraction = 1.0
+    //   stall_time = 3.0 ms
+    //   stall_prob = 1.0 (since stalling count = 6 * 0.25 = 1.5)
+    // - For clock_error = 0.0:
     //   with_error_min = -10, with_error_max = -4
     //   fraction = 1.0
-    //   stall_time = (1 - 1 + 1/2) * 6 = 3.0 ms
-    //   scenario_prob = 0.35 * 1.0 = 0.35
-    //   stalling count = 6 * 0.35 = 2.1
-    //   stall_prob = 1 - (1 - conflict_prob)^stalling_count = 1 - (1 - 1.0)^2.1 = 1.0
-    //   (where conflict_prob = 1.0 is the WW conflict probability because both stalled and blocker
-    //    transactions are of type txn_rw writing to a single-key database of size 1)
-    // - for clock_error = 5.0:
-    //   with_error_min = -5, with_error_max = 1
-    //   fraction = 5 / 6
-    //   stall_time = (1 - 5/6 + 5/12) * 6 = 3.5 ms
-    //   scenario_prob = 0.3 * (5/6) = 0.25
-    //   stalling count = 6 * 0.25 = 1.5
-    //   stall_prob = 1 - (1 - conflict_prob)^stalling_count = 1 - (1 - 1.0)^1.5 = 1.0
-    //   (where conflict_prob = 1.0 is the WW conflict probability as explained above)
-    // - other clock errors (>= 10.0) yield with_error_min >= 0, so they are skipped.
-    // Events convolved via CalculateMaxLatencyDistribution:
-    // - Event 1 (stall_time = 3.5ms, prob = 1.0)
-    // - Event 2 (stall_time = 3.0ms, prob = 1.0)
+    //   stall_time = 3.0 ms
+    //   stall_prob = 1.0 (since stalling count = 6 * 0.5 = 3.0)
+    // - For clock_error = 20.0:
+    //   with_error_min = 10, with_error_max = 16 >= 0 -> skipped.
+    // Convolved events:
+    // - Event 1 (3.0 ms, prob = 1.0)
     // Resulting maximum stall latency distribution is:
-    // - 3.5 ms: prob = 1.0
-    // - 3.0 ms: prob = (1 - 1.0) * 1.0 = 0.0
-    // - 0.0 ms: prob = (1 - 1.0) * (1 - 1.0) = 0.0
-    EXPECT_NEAR(dist.GetAverage(), 3.5, 1e-9);
+    // - 3.0 ms: prob = 1.0
+    // - 0.0 ms: prob = 0.0
+    EXPECT_NEAR(dist.GetAverage(), 3.0, 1e-9);
     
-    ASSERT_EQ(dist.GetDistribution().size(), 3);
+    ASSERT_EQ(dist.GetDistribution().size(), 2);
     EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
     EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
     EXPECT_NEAR(dist.GetDistribution()[1].value, 3.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].prob, 0.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[2].value, 3.5, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[2].prob, 1.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_NoContention) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+    
+    // Large database size means collision probability is basically 0.0
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(100000000, 1);
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
+    
+    auto dist = cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw);
+    EXPECT_NEAR(dist.GetAverage(), 0.0, 1e-4);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_WithContentionExactValue) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 1);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+    
+    auto dist = cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw);
+
+    // With since_txn_start_ms = 8.0:
+    // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms.
+    // - For txn_rw, read_key_count = 0, write_key_count = 1.
+    //   So prob_rw = 0.0 (RW conflict probability is 0), and prob_ww = 1.0 (WW conflict probability is 1.0).
+    //   This means only WW events trigger a refresh.
+    // - For clock_error = -10.0, 0.0:
+    //   max_start_time_ww = 8 - 12 - 6 = -10.0.
+    //   Since min_start_time = -clock_error >= -10.0, max_start_time_ww <= min_start_time, so these are skipped.
+    // - For clock_error = 20.0:
+    //   min_start_time = -20, max_start_time = -10
+    //   duration = 10.0 ms
+    //   average_push = (-20.0 + -10.0) / 2.0 + 20.0 = 5.0 ms
+    //   refresh_prob = 1.0
+    // Events convolved via CalculateLatencyDistributionFromSetOfExclusiveEvents:
+    // - Event 1 (5.0 ms, prob = 1.0)
+    // Resulting maximum push latency distribution is:
+    // - 5.0 ms: prob = 1.0
+    // - All other values: prob = 0.0
+    EXPECT_NEAR(dist.GetAverage(), 5.0, 1e-9);
+    
+    ASSERT_EQ(dist.GetDistribution().size(), 2);
+    EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].value, 5.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_ReadLockAcquireExactValue) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_real(geo_local_srr, access_pattern_rw, "RW-Local-Real");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_real, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 1);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+    
+    auto dist = cc_estimator.GetProbOfReadRefreshTrigger(600.0, LockToAcquire::READ, txn_rw_real);
+
+    // With since_txn_start_ms = 600.0:
+    // - time_to_write_intent = 12.0 ms.
+    // - real_max_start_time_ms = 600.0 - 12.0 = 588.0 ms.
+    // - kUncertaintyWindowMs = 500.0 ms.
+    // - For all clock errors, min_start_time = -clock_error, and max_start_time is capped at 500.0 - clock_error.
+    // - This means max_start_time - min_start_time = 500.0 ms (constant duration).
+    // - Expected average push = (min_start_time + max_start_time) / 2 + clock_error = 250.0 ms.
+    // - Since conflict_prob = 1.0, each event has probability 1.0.
+    // - Convolving them all yields exactly 250.0 ms with probability 1.0.
+    EXPECT_NEAR(dist.GetAverage(), 250.0, 1e-9);
+    
+    ASSERT_EQ(dist.GetDistribution().size(), 2);
+    EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].value, 250.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
 }
 
 } // namespace performance
