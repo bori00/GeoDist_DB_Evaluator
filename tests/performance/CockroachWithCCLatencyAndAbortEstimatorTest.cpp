@@ -129,14 +129,22 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
     //   stall_prob = 1 - (1 - conflict_prob)^stalling_count = 1 - (1 - 1.0)^1.5 = 1.0
     //   (where conflict_prob = 1.0 is the WW conflict probability as explained above)
     // - other clock errors (>= 10.0) yield with_error_min >= 0, so they are skipped.
-    // Resulting distribution has {3.0, 1.0} and {3.5, 1.0}, summing to average 6.5.
-    EXPECT_NEAR(dist.GetAverage(), 6.5, 1e-9);
+    // Events convolved via CalculateMaxLatencyDistribution:
+    // - Event 1 (stall_time = 3.5ms, prob = 1.0)
+    // - Event 2 (stall_time = 3.0ms, prob = 1.0)
+    // Resulting maximum stall latency distribution is:
+    // - 3.5 ms: prob = 1.0
+    // - 3.0 ms: prob = (1 - 1.0) * 1.0 = 0.0
+    // - 0.0 ms: prob = (1 - 1.0) * (1 - 1.0) = 0.0
+    EXPECT_NEAR(dist.GetAverage(), 3.5, 1e-9);
     
-    ASSERT_EQ(dist.GetDistribution().size(), 2);
-    EXPECT_NEAR(dist.GetDistribution()[0].value, 3.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[0].prob, 1.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].value, 3.5, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
+    ASSERT_EQ(dist.GetDistribution().size(), 3);
+    EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].value, 3.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].value, 3.5, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].prob, 1.0, 1e-9);
 }
 
 } // namespace performance

@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "ConcurrentTransactionCountEstimator.h"
+#include "latency_utils.h"
 
 namespace performance {
 
@@ -43,9 +44,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
     // All timestamps are considered relative to the start time of the transaction in question (whose stall time is getting computed).
     // Thus, transactions which can cause a stall are the ones which have a timestamp lower than that of our txn, so a timestamp < 0.
 
-    std::map<double, double> stall_time_and_prob;
-
-    double total_prob = 0;
+    std::vector<ValueAndProb<double>> stall_events;
 
     for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
         // Q1: how many transactions of type i are currently in the write intents phase with a start timestamp < 0, if the error pattern is the given one?
@@ -94,16 +93,13 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
             double stall_time_ms = (1 - fraction + fraction / 2.0) * txn_type_write_intent_stage_length_ms;
 
             double stall_prob = 1.0 - std::pow(1 - conflict_prob_per_txn, txn_in_write_intent_stored_staged_and_negative_timestamp_count);
-            stall_time_and_prob[stall_time_ms] += stall_prob;
-            total_prob += stall_prob;
+            if (stall_prob > 1e-9) {
+                stall_events.emplace_back(stall_time_ms, stall_prob);
+            }
         }
     }
 
-    // Include the remaining probability as 0.0 stall time.
-    if (total_prob < 1.0 - 1e-9) {
-        stall_time_and_prob[0.0] += (1.0 - total_prob);
-    }
-    return DistributionOfLatency(stall_time_and_prob);
+    return DistributionOfLatency(performance::utils::CalculateMaxLatencyDistribution(stall_events));
 }
 
 } // namespace performance
