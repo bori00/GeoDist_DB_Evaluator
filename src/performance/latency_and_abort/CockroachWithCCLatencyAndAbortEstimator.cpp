@@ -59,6 +59,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
         double abort_prob = 0.0;
 
+        int read_refresh_count = 0;
+
         // Part 1: Read
         // Part 1.1: How many read refreshes and to what timestamp do we push the timestamp?
         double timestamp_at_read_attempt = phase_latencies.no_contention_phase_1;
@@ -66,11 +68,13 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
-            double scenario_prob = read_attempt_timestamp_push_and_prob.prob;
+            double read_refresh_scenario_prob = read_attempt_timestamp_push_and_prob.prob;
 
             double timestamp_at_read_stall_trigger = 0.0;
 
             if (read_attempt_timestamp_push > 0.0) {
+                read_refresh_count++;
+
                 // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                 double timestamp_at_read_refresh = timestamp_at_read_attempt;
                 if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
@@ -92,7 +96,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 }
 
                 // TODO now: mark abort latency.
-                abort_prob += scenario_prob * (1.0 - prob_no_abort_in_scenario);
+                abort_prob += read_refresh_scenario_prob * (1.0 - prob_no_abort_in_scenario);
 
                 timestamp_at_read_stall_trigger = timestamp_at_read_refresh;
             } else {
@@ -100,7 +104,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             }
 
             // Part 1.2: How much stall time on read attempt?
-            DistributionOfLatency read_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger, LockToAcquire::READ, txn_type);
+            DistributionOfLatency read_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - read_attempt_timestamp_push, LockToAcquire::READ, txn_type);
 
             // Part 2: Write
             // Part 2.1: How many read refreshes and to what timestamp do we push the timestamp?
@@ -110,14 +114,18 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 timestamp_at_read_attempt += read_refresh_time_ms;
             }
             // TODO now: if we had a timestamp push, then we should maybe adjust the timestamps to be relative to that one? Does that work?
-            std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt, LockToAcquire::WRITE, txn_type);
+            std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type);
 
             for (ValueAndProb<double>& write_attempt_timestamp_push_and_prob : write_attempt_timestamp_push_and_prob_cases) {
                 double write_attempt_timestamp_push = write_attempt_timestamp_push_and_prob.value;
                 // TODO: fix scenario prob. Include the above scenario prob in it.
-                double scenario_prob = write_attempt_timestamp_push_and_prob.prob;
+                double write_read_refresh_scenario_prob = write_attempt_timestamp_push_and_prob.prob;
+
+                double total_timestamp_push_ms = read_attempt_timestamp_push + write_attempt_timestamp_push;
 
                 if (write_attempt_timestamp_push > 0.0) {
+                    read_refresh_count++;
+
                     // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                     double timestamp_at_read_refresh = timestamp_at_write_attempt;
                     if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
@@ -127,20 +135,31 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     // Part 1.2: What's the probability that the read refresh will fail?
 
                     // Part 1.2.1: The read refresh fails if on any of the read keys the values have been changed.
-                    prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh, write_attempt_timestamp_push, txn_type);
+                    prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh - read_attempt_timestamp_push, write_attempt_timestamp_push, txn_type);
 
                     // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
-                    prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
+                    prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
 
-                    double abort_latency_fail_read_read_refresh = timestamp_at_read_refresh;
+                    double abort_latency_fail_write_read_refresh = timestamp_at_read_refresh;
                     if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
                         // The read refreshh failure response must be transderrdeferred back tcoordinator's region.o the
-                        abort_latency_fail_read_read_refresh += 0.5 * environment::kWRTTMs;
+                        abort_latency_fail_write_read_refresh += 0.5 * environment::kWRTTMs;
                     }
 
                     // TODO now: mark abort latency.
-                    abort_prob += scenario_prob * (1.0 - prob_no_abort_in_scenario);
+                    abort_prob += write_read_refresh_scenario_prob * (1.0 - prob_no_abort_in_scenario);
                 }
+
+                // Part 2.2: How much stall time on write attempt?
+                DistributionOfLatency write_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - total_timestamp_push_ms, LockToAcquire::WRITE, txn_type);
+
+                // Part 3. Sum up.
+                DistributionOfLatency total_stall_time = utils::ConvolveLatencyDistributions(read_stall_time.GetSortedValuesAndProbs(), write_stall_time.GetSortedValuesAndProbs());
+                double total_read_refresh_time_ms = read_refresh_count * read_refresh_time_ms;
+
+                // TODO now: * prob of no abort overall;
+                double prob_scenario_and_success = read_refresh_scenario_prob * write_read_refresh_scenario_prob;
+
             }
         }
     }

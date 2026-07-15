@@ -64,7 +64,7 @@ public:
      * Stalls occur in CockroachDB when a transaction encounters an existing, uncommitted write intent
      * (blocker transaction) that has a logically lower timestamp (HLC clock value) than the stalled transaction.
      *
-     * @param since_txn_start_ms Physical time elapsed since the start of the stalled transaction (in milliseconds).
+     * @param since_txn_start_ms Physical time elapsed since the timestamp of the stalled transaction (in milliseconds).
      * @param lock_to_acquire The type of lock being requested (READ or WRITE).
      * @param stalled_txn_type The type and access pattern of the stalled transaction.
      * @return DistributionOfLatency containing the probabilities of various stall durations, including 0.0 ms if no stall occurs.
@@ -75,7 +75,7 @@ public:
      * @brief Computes the probability distribution of the amount by which a transaction's
      *        timestamp is pushed ahead due to a read refresh.
      *
-     * @param since_txn_start_ms Physical time elapsed since the start of the transaction (in milliseconds).
+     * @param since_txn_start_ms Physical time elapsed since the timestamp of the stalled transaction (in milliseconds).
      * @param lock_to_acquire The type of lock being requested (READ or WRITE).
      * @param txn_type The type and access pattern of the transaction.
      * @return std::vector<ValueAndProb<double>>  containing the probabilities of various push-ahead amounts, including 0.0 ms if no refresh occurs.
@@ -87,7 +87,7 @@ public:
      *        transaction has committed with a transaction timestamp in the range (0, new_timestamp_ms)
      *        up until real time since_start_time_ms.
      *
-     * @param since_start_time_ms Physical time elapsed since the start of our transaction (in milliseconds).
+     * @param since_start_time_ms Physical time elapsed since the timestamp of the stalled transaction (in milliseconds).
      * @param new_timestamp_ms The new timestamp to check up to (in milliseconds).
      * @param txn_type The type and access pattern of the transaction.
      * @return The probability that the read refresh fails (a value between 0.0 and 1.0).
@@ -108,7 +108,7 @@ public:
      * @brief Computes the overall probability that a read refresh is triggered and pushes the
      *        transaction timestamp beyond a given threshold.
      *
-     * @param since_txn_start_ms Physical time elapsed since the start of the transaction (in milliseconds).
+     * @param since_txn_start_ms Physical time elapsed since the timestamp of the stalled transaction (in milliseconds).
      * @param lock_to_acquire The type of lock being requested (READ or WRITE).
      * @param txn_type The type and access pattern of the transaction.
      * @param given_timestamp The threshold timestamp (in milliseconds).

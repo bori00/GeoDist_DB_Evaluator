@@ -165,6 +165,8 @@ public:
         return DistributionOfLatency(normalized);
     }
 
+    std::vector<ValueAndProb<double>>& GetSortedValuesAndProbs();
+
 private:
     static inline const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};
     const std::vector<ValueAndProb<double>> kIncSortedValuesAndProbs;
