@@ -104,6 +104,22 @@ public:
      */
     double GetReadRefreshTime(const TxnType& txn_type) const;
 
+    /**
+     * @brief Computes the overall probability that a read refresh is triggered and pushes the
+     *        transaction timestamp beyond a given threshold.
+     *
+     * @param since_txn_start_ms Physical time elapsed since the start of the transaction (in milliseconds).
+     * @param lock_to_acquire The type of lock being requested (READ or WRITE).
+     * @param txn_type The type and access pattern of the transaction.
+     * @param given_timestamp The threshold timestamp (in milliseconds).
+     * @return The sum of probabilities for timestamp pushes greater than given_timestamp.
+     */
+    double GetProbOfReadRefreshTriggerBeyondGivenTimestamp(
+        double since_txn_start_ms,
+        LockToAcquire lock_to_acquire,
+        const TxnType& txn_type,
+        double given_timestamp) const;
+
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
     std::vector<ValueAndProb<double>> hlc_error_patterns;

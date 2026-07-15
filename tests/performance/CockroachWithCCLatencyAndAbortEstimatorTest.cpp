@@ -411,4 +411,29 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetReadRefreshTimeTest) {
     EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_remote), environment::kWRTTMs);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerBeyondGivenTimestampTest) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_real(geo_local_srr, access_pattern_rw, "RW-Local-Real");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_real, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 1);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+
+    double prob_above_200 = cc_estimator.GetProbOfReadRefreshTriggerBeyondGivenTimestamp(600.0, LockToAcquire::READ, txn_rw_real, 200.0);
+    EXPECT_NEAR(prob_above_200, 1.0, 1e-9);
+
+    double prob_above_300 = cc_estimator.GetProbOfReadRefreshTriggerBeyondGivenTimestamp(600.0, LockToAcquire::READ, txn_rw_real, 300.0);
+    EXPECT_NEAR(prob_above_300, 0.0, 1e-9);
+}
+
 } // namespace performance

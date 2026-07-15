@@ -69,7 +69,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 double timestamp_at_read_refresh = timestamp_at_read_attempt + phase_latencies.read_timestamp_marked;
                 prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh, read_attempt_timestamp_push, txn_type);
 
-                // Part 1.2.2: We consider that the read refresh also fails if it trigge
+                // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
+
             }
         }
     }
@@ -295,6 +296,23 @@ double CockroachWithCCLatencyAndAbortEstimator::GetReadRefreshTime(const TxnType
     } else {
         return environment::kWRTTMs;
     }
+}
+
+double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTriggerBeyondGivenTimestamp(
+    double since_txn_start_ms,
+    LockToAcquire lock_to_acquire,
+    const TxnType& txn_type,
+    double given_timestamp) const {
+
+    std::vector<ValueAndProb<double>> trigger_distribution = GetProbOfReadRefreshTrigger(since_txn_start_ms, lock_to_acquire, txn_type);
+
+    double total_prob = 0.0;
+    for (const auto& vp : trigger_distribution) {
+        if (vp.value > given_timestamp) {
+            total_prob += vp.prob;
+        }
+    }
+    return total_prob;
 }
 
 } // namespace performance
