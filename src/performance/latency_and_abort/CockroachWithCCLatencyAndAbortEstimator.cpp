@@ -157,7 +157,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 }
 
                 // Part 2.2: How much stall time on write attempt?
-                DistributionOfLatency write_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - total_timestamp_push_ms, LockToAcquire::WRITE, txn_type);
+                DistributionOfLatency write_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_write_attempt - total_timestamp_push_ms, LockToAcquire::WRITE, txn_type);
 
                 // Part 3. Sum up.
                 DistributionOfLatency total_stall_time = utils::ConvolveLatencyDistributions(read_stall_time.GetDistribution(), write_stall_time.GetDistribution());
