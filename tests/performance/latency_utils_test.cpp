@@ -264,11 +264,12 @@ TEST(LatencyUtilsTest, GetConflictProbabilityForNTransactionsTest) {
     EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.0, 2.0), 0.0, 1e-9);
 
     // 2. p = 1.0
+    // N < 1: N = 0.5 -> 1 - (1 - 0.5 + 0.5 * (1 - 1.0)) = 0.5
     EXPECT_NEAR(GetConflictProbabilityForNTransactions(1.0, 0.5), 0.5, 1e-9);
     EXPECT_NEAR(GetConflictProbabilityForNTransactions(1.0, 2.0), 1.0, 1e-9);
 
     // 3. p = 0.5 (middle)
-    // N < 1: N = 0.5
+    // N < 1: N = 0.5 -> 1 - (1 - 0.5 + 0.5 * (1 - 0.5)) = 1 - 0.75 = 0.25
     EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.5, 0.5), 0.25, 1e-9);
     // N >= 1: N = 2.0 -> 1 - 0.5^2 = 1 - 0.25 = 0.75
     EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.5, 2.0), 0.75, 1e-9);
@@ -283,11 +284,12 @@ TEST(LatencyUtilsTest, GetNoConflictProbabilityForNTransactionsTest) {
     EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.0, 2.0), 1.0, 1e-9);
 
     // 2. p = 1.0
+    // N < 1: N = 0.5 -> 1 - 0.5 + 0.5 * (1 - 1.0) = 0.5
     EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(1.0, 0.5), 0.5, 1e-9);
     EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(1.0, 2.0), 0.0, 1e-9);
 
     // 3. p = 0.5 (middle)
-    // N < 1: N = 0.5
+    // N < 1: N = 0.5 -> 1 - 0.5 + 0.5 * (1 - 0.5) = 0.75
     EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.5, 0.5), 0.75, 1e-9);
     // N >= 1: N = 2.0 -> 0.5^2 = 0.25
     EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.5, 2.0), 0.25, 1e-9);
