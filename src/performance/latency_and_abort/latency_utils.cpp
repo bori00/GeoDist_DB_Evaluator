@@ -186,7 +186,7 @@ double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, do
         // Formula: (1 - txn_count) + txn_count * (1 - p_individual_conflict)
         // Simplified formula: 1 - txn_count * p_individual_conflict
         // Note: if we assumed that txns are arriving according to a Poisson distribution
-        // with rate N=txn_count, we'd get the formula e^(-N*p). Our formula is a first order approximation of this one
+        // with rate N=txn_count, we'd get the formula e^(-N*p). Our formula is a first order approximation of this one.
         return (1 - txn_count) + txn_count * (1 - p_individual_conflict);
     }
 }
