@@ -67,7 +67,13 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         // Part 1: Read
         // Part 1.1: How many read refreshes and to what timestamp do we push the timestamp?
         double timestamp_at_read_attempt = phase_latencies.no_contention_phase_1;
-        std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, LockToAcquire::READ, txn_type);
+        std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases;
+        TxnAccessType access_type = txn_type.GetAccessType();
+        if (access_type == TxnAccessType::RW || access_type == TxnAccessType::WO) {
+            read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, LockToAcquire::READ, txn_type);
+        } else {
+            read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
+        }
 
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
@@ -110,14 +116,21 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             }
 
             // Part 1.2: How much stall time on read attempt?
-            DistributionOfLatency read_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - read_attempt_timestamp_push, LockToAcquire::READ, txn_type);
+            DistributionOfLatency read_stall_time = (access_type == TxnAccessType::RW || access_type == TxnAccessType::WO)
+                ? GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - read_attempt_timestamp_push, LockToAcquire::READ, txn_type)
+                : DistributionOfLatency(std::vector<ValueAndProb<double>>{ {0.0, 1.0} });
 
             // Part 2: Write
             // Part 2.1: How many read refreshes and to what timestamp do we push the timestamp?
             // To reduce the computational complexity, we don't consider all the different cases of read stall times, but just advance the timestamp by the average stall time.
             double timestamp_at_write_attempt = phase_latencies.no_contention_phase_1 + phase_latencies.read_timestamp_marked + read_stall_time.GetAverage();
             // TODO now: if we had a timestamp push, then we should maybe adjust the timestamps to be relative to that one? Does that work?
-            std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type);
+            std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases;
+            if (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW) {
+                write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type);
+            } else {
+                write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
+            }
 
             for (ValueAndProb<double>& write_attempt_timestamp_push_and_prob : write_attempt_timestamp_push_and_prob_cases) {
                 double write_attempt_timestamp_push = write_attempt_timestamp_push_and_prob.value;
@@ -157,7 +170,9 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 }
 
                 // Part 2.2: How much stall time on write attempt?
-                DistributionOfLatency write_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_write_attempt - total_timestamp_push_ms, LockToAcquire::WRITE, txn_type);
+                DistributionOfLatency write_stall_time = (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW)
+                    ? GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_write_attempt - total_timestamp_push_ms, LockToAcquire::WRITE, txn_type)
+                    : DistributionOfLatency(std::vector<ValueAndProb<double>>{ {0.0, 1.0} });
 
                 // Part 3. Sum up.
                 DistributionOfLatency total_stall_time = utils::ConvolveLatencyDistributions(read_stall_time.GetDistribution(), write_stall_time.GetDistribution());
