@@ -459,10 +459,13 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     //    - GetProbOfReadRefreshTrigger(15.0, LockToAcquire::WRITE, txn_rw)
     //      - since_txn_start_ms = 15.0
     //      - RW conflict: real_max_start_time_rw = 15.0 - 6.0 = 9.0 ms
-    //      - min_start_time_ms = 0.0, max_start_time_ms = 9.0 (duration = 9.0 ms)
-    //      - txns_count = 10 TPS * 9.0 ms = 0.09 txns
-    //      - average_push_ms = (0.0 + 9.0) / 2.0 = 4.5 ms
-    //      - refresh_prob = 1.0 - 0.0^0.09 = 1.0 (constant 4.5 ms push)
+    //        - min_start_time_ms = 0.0, max_start_time_ms = 9.0 (duration = 9.0 ms)
+    //        - txns_count = 10 TPS * 9.0 ms = 0.09 txns
+    //        - average_push_ms = (0.0 + 9.0) / 2.0 = 4.5 ms
+    //        - refresh_prob = 1.0 - 0.0^0.09 = 1.0 (constant 4.5 ms push)
+    //      - WW conflict: real_max_start_time_ww = 15.0 - 12.0 (time_to_write_intent) - 6.0 (stored) = -3.0 ms
+    //        - min_start_time_ms = 0.0, max_start_time_ms = -3.0
+    //        - Since max_start_time_ms <= min_start_time_ms, WW conflict duration is 0.0 ms, yielding 0.0 probability.
     //    - write_stall_time: GetStallTimeDistributionForWaitingForWriteIntent(15.0 - 4.5 = 10.5, LockToAcquire::WRITE, txn_rw)
     //      - since_txn_start_ms = 10.5
     //      - real_min_start_time_ms = -7.5, real_max_start_time_ms = -1.5
