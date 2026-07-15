@@ -173,7 +173,7 @@ DistributionOfLatency UnifyLatencyDistributions(
 }
 
 double GetConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
-    return 1.0 - GetConflictProbabilityForNTransactions(p_individual_conflict, txn_count);
+    return 1.0 - GetNoConflictProbabilityForNTransactions(p_individual_conflict, txn_count);
 }
 
 double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
