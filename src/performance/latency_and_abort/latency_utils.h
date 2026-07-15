@@ -43,4 +43,13 @@ DistributionOfLatency ConvolveLatencyDistributions(
     const std::vector<ValueAndProb<double>>& dist_A,
     const std::vector<ValueAndProb<double>>& dist_B);
 
+/**
+ * @brief Unifies a set of latency distributions, each associated with the probability of it being effective.
+ *        Since the probabilities might not sum to 1.0, they are first normalized.
+ * @param distributions A vector of DistributionOfLatency and double probability pairs.
+ * @return The unified overall DistributionOfLatency.
+ */
+DistributionOfLatency UnifyLatencyDistributions(
+    const std::vector<ValueAndProb<DistributionOfLatency>>& distributions);
+
 } // namespace performance::utils

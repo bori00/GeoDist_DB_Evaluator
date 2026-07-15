@@ -145,4 +145,31 @@ DistributionOfLatency ConvolveLatencyDistributions(
     return DistributionOfLatency(Convolve(dist_A, dist_B));
 }
 
+DistributionOfLatency UnifyLatencyDistributions(
+    const std::vector<ValueAndProb<DistributionOfLatency>>& distributions) {
+    if (distributions.empty()) {
+        throw std::invalid_argument("Input vector of distributions cannot be empty");
+    }
+
+    double total_weight = 0.0;
+    for (const auto& entry : distributions) {
+        total_weight += entry.prob;
+    }
+
+    if (total_weight < 1e-9) {
+        throw std::runtime_error("Cannot unify distributions with total probability close to 0");
+    }
+
+    std::map<double, double> combined_map;
+    for (const auto& entry : distributions) {
+        double weight = entry.prob / total_weight;
+        const DistributionOfLatency& dist = entry.value;
+        for (const auto& vp : dist.GetDistribution()) {
+            combined_map[vp.value] += vp.prob * weight;
+        }
+    }
+
+    return DistributionOfLatency(combined_map);
+}
+
 } // namespace performance::utils

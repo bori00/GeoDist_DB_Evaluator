@@ -231,4 +231,31 @@ TEST(LatencyUtilsTest, ConvolveLatencyDistributionsTest) {
     EXPECT_DOUBLE_EQ(dist[2].prob, 0.42);
 }
 
+TEST(LatencyUtilsTest, UnifyLatencyDistributionsTest) {
+    EXPECT_THROW({
+        UnifyLatencyDistributions({});
+    }, std::invalid_argument);
+
+    DistributionOfLatency dist1(std::vector<ValueAndProb<double>>{{10.0, 1.0}});
+    EXPECT_THROW({
+        UnifyLatencyDistributions({{dist1, 0.0}});
+    }, std::runtime_error);
+
+    DistributionOfLatency dist2(std::vector<ValueAndProb<double>>{{20.0, 1.0}});
+    
+    std::vector<ValueAndProb<DistributionOfLatency>> inputs = {
+        {dist1, 0.3},
+        {dist2, 0.5}
+    };
+
+    auto unified = UnifyLatencyDistributions(inputs);
+    const auto& dist = unified.GetDistribution();
+
+    ASSERT_EQ(dist.size(), 2);
+    EXPECT_DOUBLE_EQ(dist[0].value, 10.0);
+    EXPECT_DOUBLE_EQ(dist[0].prob, 0.375);
+    EXPECT_DOUBLE_EQ(dist[1].value, 20.0);
+    EXPECT_DOUBLE_EQ(dist[1].prob, 0.625);
+}
+
 } // namespace performance::utils
