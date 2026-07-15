@@ -94,6 +94,16 @@ public:
      */
     double GetProbOfReadRefreshFailing(double since_start_time_ms, double new_timestamp_ms, const TxnType& txn_type) const;
 
+    /**
+     * @brief Calculates the time (in milliseconds) a read refresh takes for a transaction.
+     *        It takes environment::kWRTTMs for not-local transactions and
+     *        environment::kInRegionTxnReadTimeMs for local ones.
+     *
+     * @param txn_type The transaction type.
+     * @return The duration of a read refresh in milliseconds.
+     */
+    double GetReadRefreshTime(const TxnType& txn_type) const;
+
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
     std::vector<ValueAndProb<double>> hlc_error_patterns;

@@ -389,4 +389,26 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshFailingTes
     EXPECT_NEAR(fail_prob2, 0.18209, 1e-5);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetReadRefreshTimeTest) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+    
+    // 1. Local transaction (SR write distribution and Home locality)
+    TxnGeoCategory geo_local(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_local(geo_local, access_pattern_rw, "LocalTxn");
+    
+    // 2. Not Local transaction (MR write distribution)
+    TxnGeoCategory geo_remote(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_remote(geo_remote, access_pattern_remote_rw, "RemoteTxn");
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_local, 0.5}, {txn_remote, 0.5} };
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(100000000, 1);
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
+
+    EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_local), environment::kInRegionTxnReadTimeMs);
+    EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_remote), environment::kWRTTMs);
+}
+
 } // namespace performance

@@ -280,4 +280,14 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
     return 1.0 - prob_no_conflict;
 }
 
+double CockroachWithCCLatencyAndAbortEstimator::GetReadRefreshTime(const TxnType& txn_type) const {
+    bool is_local = (txn_type.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::SR &&
+                     txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home);
+    if (is_local) {
+        return environment::kInRegionTxnReadTimeMs;
+    } else {
+        return environment::kWRTTMs;
+    }
+}
+
 } // namespace performance
