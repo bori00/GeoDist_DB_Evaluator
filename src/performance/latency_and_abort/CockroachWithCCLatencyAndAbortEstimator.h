@@ -55,6 +55,8 @@ public:
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
+    void ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
     /**
      * Estimates the probability and duration distribution of stalls experienced by a transaction
      * trying to acquire read or write locks at a given point in time (since_txn_start_ms) after its start.
@@ -76,13 +78,18 @@ public:
      * @param since_txn_start_ms Physical time elapsed since the start of the transaction (in milliseconds).
      * @param lock_to_acquire The type of lock being requested (READ or WRITE).
      * @param txn_type The type and access pattern of the transaction.
-     * @return DistributionOfLatency containing the probabilities of various push-ahead amounts, including 0.0 ms if no refresh occurs.
+     * @return std::vector<ValueAndProb<double>>  containing the probabilities of various push-ahead amounts, including 0.0 ms if no refresh occurs.
      */
-    DistributionOfLatency GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
+    std::vector<ValueAndProb<double>>  GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
 
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
     std::vector<ValueAndProb<double>> hlc_error_patterns;
+
+    std::vector<std::shared_ptr<DistributionOfLatency>> additional_success_latencies;
+    std::vector<std::shared_ptr<DistributionOfLatency>> read_refresh_abort_latencies;
+    std::vector<std::shared_ptr<AbortRate>> read_refresh_abort_rates;
+    std::vector<std::shared_ptr<AbortRate>> deadlock_abort_rates;
 };
 
 } // namespace performance

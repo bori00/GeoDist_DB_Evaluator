@@ -43,6 +43,32 @@ std::vector<std::shared_ptr<AbortRate>> CockroachWithCCLatencyAndAbortEstimator:
     return networking_estimator.GetAbortRateForTransactionTypes();
 }
 
+void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail() {
+    for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
+        // TXN i
+        auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
+
+        // Part 1: Read
+        // Part 1.1: How many read refreshes and to what timestamp do we push the timestamp?
+        double timestamp_at_read_attempt = networking_estimator.GetPhaseLatencies(txn_type).no_contention_phase_1;
+        std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, LockToAcquire::READ, txn_type);
+
+        double scenario_prob = 1.0;
+
+        for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
+            double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
+            scenario_prob *= read_attempt_timestamp_push_and_prob.prob;
+
+            if (read_attempt_timestamp_push > 0.0) {
+                // Part 1.2: What's the probability that the read refresh will fail?
+
+                // Part 1.2.1: The read refresh fails if on any of the read keys the values have been changed.
+            }
+        }
+    }
+}
+
+
 DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& stalled_txn_type) const {
     // All timestamps are considered relative to the start time of the transaction in question (whose stall time is getting computed).
     // Thus, transactions which can cause a stall are the ones which have a timestamp lower than that of our txn, so a timestamp < 0.
@@ -105,7 +131,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
     return DistributionOfLatency(performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(stall_events));
 }
 
-DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const {
+std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const {
     // All timestamps are considered relative to the start time of our transaction.
     // A read refresh is triggered when the blocker transaction has a logically higher timestamp than our transaction, so a timestamp > 0.
 
@@ -200,7 +226,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefr
         }
     }
 
-    return DistributionOfLatency(performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(refresh_events));
+    return utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(refresh_events);
 }
 
 } // namespace performance
