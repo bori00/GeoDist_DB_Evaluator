@@ -86,6 +86,8 @@ private:
 
 class DistributionOfLatency : public Latency {
 public:
+    DistributionOfLatency() : DistributionOfLatency({ValueAndProb<double>(0.0, 1.0)}) {}
+
     explicit DistributionOfLatency(const std::vector<ValueAndProb<double>>& values_and_probs) :
         kIncSortedValuesAndProbs(GetSortedValuesAndProbs(values_and_probs)),
         kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {

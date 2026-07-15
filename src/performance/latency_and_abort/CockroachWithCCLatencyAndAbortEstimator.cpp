@@ -48,6 +48,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         // TXN i
         auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
 
+        std::vector<ValueAndProb<DistributionOfLatency>> latency_and_prob_of_scenarios;
+
         const auto& phase_latencies = networking_estimator.GetPhaseLatencies(txn_type);
 
         double prob_no_abort_in_scenario = 1.0;
@@ -154,12 +156,13 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 DistributionOfLatency write_stall_time = GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - total_timestamp_push_ms, LockToAcquire::WRITE, txn_type);
 
                 // Part 3. Sum up.
-                DistributionOfLatency total_stall_time = utils::ConvolveLatencyDistributions(read_stall_time.GetSortedValuesAndProbs(), write_stall_time.GetSortedValuesAndProbs());
+                DistributionOfLatency total_stall_time = utils::ConvolveLatencyDistributions(read_stall_time.GetDistribution(), write_stall_time.GetDistribution());
                 double total_read_refresh_time_ms = read_refresh_count * read_refresh_time_ms;
 
                 // TODO now: * prob of no abort overall;
-                double prob_scenario_and_success = read_refresh_scenario_prob * write_read_refresh_scenario_prob;
+                double prob_scenario_and_success = read_refresh_scenario_prob * write_read_refresh_scenario_prob * prob_no_abort_in_scenario;
 
+                latency_and_prob_of_scenarios.push_back(ValueAndProb<DistributionOfLatency>(total_stall_time, prob_scenario_and_success));
             }
         }
     }
