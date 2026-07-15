@@ -9,6 +9,7 @@
 #include "../workload/contention/ConflictProbEvaluator.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
 #include <cmath>
+#include "latency_utils.h"
 
 namespace performance {
 
@@ -41,7 +42,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
             ConflictProbability cp = GetConflictProbability(j, i);
 
             double p_ww_conflict = cp.prob_ww;
-            prob_no_abort_overall *= std::pow(1.0 - p_ww_conflict, nr_concurrent_B);
+            prob_no_abort_overall *= utils::GetNoConflictProbabilityForNTransactions(p_ww_conflict, nr_concurrent_B);
         }
 
         double abort_rate = 1.0 - prob_no_abort_overall;

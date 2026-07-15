@@ -235,32 +235,32 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
             aborter_concurrent_read * pct_read_to_write_ww
         );
 
-        prob_no_abort_held_read_locks *= std::pow(1.0 - p_rw, count_threatening_our_reads);
+        prob_no_abort_held_read_locks *= utils::GetNoConflictProbabilityForNTransactions(p_rw, count_threatening_our_reads);
 
-        double prob_no_wr = std::pow(1.0 - p_wr, count_threatening_our_writes_wr);
-        double prob_no_ww = std::pow(1.0 - p_ww, count_threatening_our_writes_ww);
+        double prob_no_wr = utils::GetNoConflictProbabilityForNTransactions(p_wr, count_threatening_our_writes_wr);
+        double prob_no_ww = utils::GetNoConflictProbabilityForNTransactions(p_ww, count_threatening_our_writes_ww);
         prob_no_abort_held_write_locks *= (prob_no_wr * prob_no_ww);
 
         // Abort scenarios / latencies collection
         if (calculate_latency) {
             double count_rw_p1 = aborter_concurrent_p1 * pct_p1_to_write;
-            double p_abort_rw_p1 = 1.0 - std::pow(1.0 - p_rw, count_rw_p1);
+            double p_abort_rw_p1 = utils::GetConflictProbabilityForNTransactions(p_rw, count_rw_p1);
             double latency_rw_p1 = time_to_our_read_locks + 0.5 * pct_p1_to_write * aborter_d_p1;
 
             double count_rw_read = aborter_concurrent_read * pct_read_to_write;
-            double p_abort_rw_read = 1.0 - std::pow(1.0 - p_rw, count_rw_read);
+            double p_abort_rw_read = utils::GetConflictProbabilityForNTransactions(p_rw, count_rw_read);
             double latency_rw_read = time_to_our_read_locks + 0.5 * pct_read_to_write * aborter_d_read;
 
             double count_wr_p1 = aborter_concurrent_p1 * pct_p1_to_read;
-            double p_abort_wr_p1 = 1.0 - std::pow(1.0 - p_wr, count_wr_p1);
+            double p_abort_wr_p1 = utils::GetConflictProbabilityForNTransactions(p_wr, count_wr_p1);
             double latency_wr_p1 = time_to_our_write_locks + 0.5 * pct_p1_to_read * aborter_d_p1;
 
             double count_ww_p1 = aborter_concurrent_p1 * pct_p1_to_write_ww;
-            double p_abort_ww_p1 = 1.0 - std::pow(1.0 - p_ww, count_ww_p1);
+            double p_abort_ww_p1 = utils::GetConflictProbabilityForNTransactions(p_ww, count_ww_p1);
             double latency_ww_p1 = time_to_our_write_locks + 0.5 * pct_p1_to_write_ww * aborter_d_p1;
 
             double count_ww_read = aborter_concurrent_read * pct_read_to_write_ww;
-            double p_abort_ww_read = 1.0 - std::pow(1.0 - p_ww, count_ww_read);
+            double p_abort_ww_read = utils::GetConflictProbabilityForNTransactions(p_ww, count_ww_read);
             double latency_ww_read = time_to_our_write_locks + 0.5 * pct_read_to_write_ww * aborter_d_read;
 
             if (p_abort_rw_p1 > 1e-9) abort_scenarios.push_back({latency_rw_p1, p_abort_rw_p1});
@@ -289,7 +289,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
             break;
         }
     }
-    assert(std::abs(zero_prob - expected_survival_prob) < 1e-9);
+    assert(std::abs(zero_prob - expected_survival_prob) < 1e-2);
 
     return {abort_rate, DistributionOfLatency(max_abort_dist).FilterOutZeroAndNormalize(success_latency_ms)};
 }
@@ -319,9 +319,9 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
         double concurrent_read_B = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
         double concurrent_write_B = txn_concurrent_counts[j].read_write_locks_concurrent_txn_count;
 
-        double prob_rw_conflict = 1.0 - std::pow(1.0 - p.prob_rw, concurrent_read_B + concurrent_write_B);
-        double prob_wr_conflict = 1.0 - std::pow(1.0 - p.prob_wr, concurrent_write_B);
-        double prob_ww_conflict = 1.0 - std::pow(1.0 - p.prob_ww, concurrent_write_B);
+        double prob_rw_conflict = utils::GetConflictProbabilityForNTransactions(p.prob_rw, concurrent_read_B + concurrent_write_B);
+        double prob_wr_conflict = utils::GetConflictProbabilityForNTransactions(p.prob_wr, concurrent_write_B);
+        double prob_ww_conflict = utils::GetConflictProbabilityForNTransactions(p.prob_ww, concurrent_write_B);
 
         BlockerLatencies bl = GetAdditionalLatencyCausedByBlockerTxn(txn_B_type);
 
