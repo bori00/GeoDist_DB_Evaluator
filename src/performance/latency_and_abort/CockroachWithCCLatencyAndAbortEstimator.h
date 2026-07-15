@@ -34,6 +34,8 @@ inline const std::vector<ValueAndProb<double>> kHLCRelativeErrorPatterns = {
     {-100.0, 0.005}
 };
 
+constexpr double kUncertaintyWindowMs = 500.0;
+
 } // namespace cockroach_config
 
 enum class LockToAcquire {
@@ -43,7 +45,6 @@ enum class LockToAcquire {
 
 class CockroachWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
-    static constexpr double kUncertaintyWindowMs = 500.0;
 
     CockroachWithCCLatencyAndAbortEstimator(
         std::shared_ptr<const DBSize> db_size,

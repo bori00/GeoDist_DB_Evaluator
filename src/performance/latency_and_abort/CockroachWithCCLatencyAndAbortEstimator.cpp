@@ -134,7 +134,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefr
                 // It must also be within the uncertainty window: real_start_time + clock_error < kUncertaintyWindowMs.
                 // So real_start_time < kUncertaintyWindowMs - clock_error.
                 double min_start_time_ms = -clock_error;
-                double max_start_time_ms = std::min(real_max_start_time_ms, kUncertaintyWindowMs - clock_error);
+                double max_start_time_ms = std::min(real_max_start_time_ms, cockroach_config::kUncertaintyWindowMs - clock_error);
 
                 if (max_start_time_ms <= min_start_time_ms) {
                     continue;
