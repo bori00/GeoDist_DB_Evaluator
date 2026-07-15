@@ -82,6 +82,18 @@ public:
      */
     std::vector<ValueAndProb<double>>  GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
 
+    /**
+     * @brief Computes the overall probability that a read refresh fails because a concurrent
+     *        transaction has committed with a transaction timestamp in the range (0, new_timestamp_ms)
+     *        up until real time since_start_time_ms.
+     *
+     * @param since_start_time_ms Physical time elapsed since the start of our transaction (in milliseconds).
+     * @param new_timestamp_ms The new timestamp to check up to (in milliseconds).
+     * @param txn_type The type and access pattern of the transaction.
+     * @return The probability that the read refresh fails (a value between 0.0 and 1.0).
+     */
+    double GetProbOfReadRefreshFailing(double since_start_time_ms, double new_timestamp_ms, const TxnType& txn_type) const;
+
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
     std::vector<ValueAndProb<double>> hlc_error_patterns;

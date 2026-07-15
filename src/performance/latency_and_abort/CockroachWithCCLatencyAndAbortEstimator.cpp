@@ -177,7 +177,7 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
             }
         } else {
             // lock_to_acquire == LockToAcquire::WRITE
-            // We conflict with blocker reads (RW) and blocker writes (WW), if they have a higher timestamo.p.
+            // We conflict with blocker reads (RW) and blocker writes (WW), if they have a higher timestamp.
 
             // 1. RW Conflict: blocker reads, we write.
             // Blocker must have reached the read marked stage: real_start_time < since_txn_start_ms - no_contention_phase_1.
@@ -227,6 +227,57 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
     }
 
     return utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(refresh_events);
+}
+
+double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
+    double since_start_time_ms,
+    double new_timestamp_ms,
+    const TxnType& txn_type) const {
+
+    double prob_no_conflict = 1.0;
+
+    for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
+        double txn_type_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[i].kProportion;
+        const auto& txn_type_phase_latencies = networking_estimator.GetPhaseLatencies(kWorkload.kTxnTypes[i].kTxnType);
+        double txn_type_time_to_commit_ms = txn_type_phase_latencies.no_contention_phase_1 + txn_type_phase_latencies.read_timestamp_marked + txn_type_phase_latencies.write_intent_stored + txn_type_phase_latencies.no_contention_phase_2;
+
+        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(
+            *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
+            *txn_type.kTxnDataAccessPattern,
+            *kDBSize);
+        double conflict_prob_per_txn = conflict_probs.prob_wr;
+
+        for (const ValueAndProb<double>& clock_error_and_prob : hlc_error_patterns) {
+            double clock_error = clock_error_and_prob.value;
+            double scenario_prob = clock_error_and_prob.prob;
+
+            // Blocker must have finished the write intent stage (committed):
+            // real_start_time < since_start_time_ms - time_to_commit
+            double real_max_start_time_ms = since_start_time_ms - txn_type_time_to_commit_ms;
+
+            // Blocker logical start time must be > 0 and < new_timestamp_ms:
+            // 0.0 < real_start_time + clock_error < new_timestamp_ms
+            // So:
+            // real_start_time > -clock_error
+            // real_start_time < new_timestamp_ms - clock_error
+            double min_start_time_ms = -clock_error;
+            double max_start_time_ms = std::min(real_max_start_time_ms, new_timestamp_ms - clock_error);
+
+            if (max_start_time_ms <= min_start_time_ms) {
+                continue;
+            }
+
+            double duration = max_start_time_ms - min_start_time_ms;
+            double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(
+                txn_type_tps * scenario_prob,
+                duration);
+
+            double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_per_txn, txns_count);
+            prob_no_conflict *= (1.0 - refresh_prob);
+        }
+    }
+
+    return 1.0 - prob_no_conflict;
 }
 
 } // namespace performance

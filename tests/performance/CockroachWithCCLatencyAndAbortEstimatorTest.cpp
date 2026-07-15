@@ -207,7 +207,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
     
-    auto dist = cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw);
+    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw));
     EXPECT_NEAR(dist.GetAverage(), 0.0, 1e-4);
 }
 
@@ -229,7 +229,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
-    auto dist = cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw);
+    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw));
 
     // With since_txn_start_ms = 8.0:
     // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms.
@@ -258,6 +258,34 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_DifferentSinceStartTimeMs) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 100);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+
+    // The point here is not the exact values by which the read timestamp would get updated, but rather that if since_txn_start_ms is higher,
+    // than the change of a larger read refresh being requested is also higher.
+
+    auto dist1 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, LockToAcquire::WRITE, txn_rw));
+    EXPECT_NEAR(dist1.GetAverage(), 0.1240, 1e-4);
+
+    auto dist2 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(100.0, LockToAcquire::WRITE, txn_rw));
+    EXPECT_NEAR(dist2.GetAverage(), 25.2995, 1e-4);
+}
+
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_ReadLockAcquireExactValue) {
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
@@ -276,7 +304,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
-    auto dist = cc_estimator.GetProbOfReadRefreshTrigger(600.0, LockToAcquire::READ, txn_rw_real);
+    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(600.0, LockToAcquire::READ, txn_rw_real));
 
     // With since_txn_start_ms = 600.0:
     // - time_to_write_intent = 12.0 ms.
@@ -294,6 +322,71 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
     EXPECT_NEAR(dist.GetDistribution()[1].value, 250.0, 1e-9);
     EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshFailingTest_NoContention) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(100000000, 1);
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
+    
+    double fail_prob = cc_estimator.GetProbOfReadRefreshFailing(600.0, 20.0, txn_rw);
+    EXPECT_NEAR(fail_prob, 0.0, 1e-4);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshFailingTest_WithContentionExactValue) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_real(geo_local_srr, access_pattern_rw, "RW-Local-Real");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_real, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 1);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+    
+    double fail_prob = cc_estimator.GetProbOfReadRefreshFailing(600.0, 20.0, txn_rw_real);
+    EXPECT_NEAR(fail_prob, 1.0, 1e-9);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshFailingTest_WithContention_DifferentSinceStartTime) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_real(geo_local_srr, access_pattern_rw, "RW-Local-Real");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_real, 1.0} };
+
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 100);
+
+    std::vector<ValueAndProb<double>> test_error_patterns = {
+        {-10.0, 0.25},
+        {0.0, 0.5},
+        {20.0, 0.25}
+    };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
+
+    double fail_prob1 = cc_estimator.GetProbOfReadRefreshFailing(10.0, 20.0, txn_rw_real);
+    EXPECT_NEAR(fail_prob1, 0.0297, 1e-5);
+
+    // I didn't manually calculate the fail probs here. My point is to verify that if since_start_time_ms is higher, then
+    // the chance of a read refresh failure is also higher.
+    double fail_prob2 = cc_estimator.GetProbOfReadRefreshFailing(100.0, 20.0, txn_rw_real);
+    EXPECT_NEAR(fail_prob2, 0.18209, 1e-5);
 }
 
 } // namespace performance
