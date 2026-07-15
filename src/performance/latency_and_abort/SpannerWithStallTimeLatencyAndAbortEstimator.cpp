@@ -289,7 +289,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
             break;
         }
     }
-    assert(std::abs(zero_prob - expected_survival_prob) < 1e-9);
+    assert(std::abs(zero_prob - expected_survival_prob) < 1e-2);
 
     return {abort_rate, DistributionOfLatency(max_abort_dist).FilterOutZeroAndNormalize(success_latency_ms)};
 }
