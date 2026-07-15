@@ -48,12 +48,15 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         // TXN i
         auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
 
+        const auto& phase_latencies = networking_estimator.GetPhaseLatencies(txn_type);
+
         // Part 1: Read
         // Part 1.1: How many read refreshes and to what timestamp do we push the timestamp?
-        double timestamp_at_read_attempt = networking_estimator.GetPhaseLatencies(txn_type).no_contention_phase_1;
+        double timestamp_at_read_attempt = phase_latencies.no_contention_phase_1;
         std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, LockToAcquire::READ, txn_type);
 
         double scenario_prob = 1.0;
+        double prob_no_abort_in_scenario = 1.0;
 
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
@@ -63,6 +66,10 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 // Part 1.2: What's the probability that the read refresh will fail?
 
                 // Part 1.2.1: The read refresh fails if on any of the read keys the values have been changed.
+                double timestamp_at_read_refresh = timestamp_at_read_attempt + phase_latencies.read_timestamp_marked;
+                prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh, read_attempt_timestamp_push, txn_type);
+
+                // Part 1.2.2: We consider that the read refresh also fails if it trigge
             }
         }
     }
