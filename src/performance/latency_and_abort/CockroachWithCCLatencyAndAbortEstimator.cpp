@@ -29,6 +29,11 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
         throw std::invalid_argument("Relative timestamp error probabilities in hlc_error_patterns must sum up to 1.0");
     }
     assert(std::abs(rel_sum - 1.0) <= 1e-9);
+
+    additional_success_latencies.resize(workload.kTxnTypes.size());
+    read_refresh_abort_latencies.resize(workload.kTxnTypes.size());
+    read_refresh_abort_rates.resize(workload.kTxnTypes.size());
+    deadlock_abort_rates.resize(workload.kTxnTypes.size());
 }
 
 std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
@@ -165,6 +170,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 latency_and_prob_of_scenarios.push_back(ValueAndProb<DistributionOfLatency>(total_stall_time, prob_scenario_and_success));
             }
         }
+
+        additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(latency_and_prob_of_scenarios));
     }
 }
 

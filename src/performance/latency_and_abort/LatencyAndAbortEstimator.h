@@ -98,6 +98,11 @@ public:
         kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {
     }
 
+    DistributionOfLatency(const DistributionOfLatency& distribution_of_latency) :
+        kIncSortedValuesAndProbs(distribution_of_latency.kIncSortedValuesAndProbs),
+        kPercentiles(distribution_of_latency.kPercentiles)
+    {}
+
     double GetPercentile(double boundary) const {
         auto it = kPercentiles.find(boundary);
         if (it != kPercentiles.end()) {
