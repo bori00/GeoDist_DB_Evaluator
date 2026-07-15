@@ -57,6 +57,14 @@ public:
 
     void ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
 
+    const std::vector<std::shared_ptr<DistributionOfLatency>>& GetAdditionalSuccessLatencies() const {
+        return additional_success_latencies;
+    }
+
+    CockroachPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const {
+        return networking_estimator.GetPhaseLatencies(txn_type);
+    }
+
     /**
      * Estimates the probability and duration distribution of stalls experienced by a transaction
      * trying to acquire read or write locks at a given point in time (since_txn_start_ms) after its start.

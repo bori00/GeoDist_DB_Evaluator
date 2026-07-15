@@ -436,4 +436,80 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerBey
     EXPECT_NEAR(prob_above_300, 0.0, 1e-9);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest) {
+    // Walkthrough / Intermediary calculation comments:
+    // We create a local transaction (SR, Home) with 10 TPS and database size 1.
+    // 1. Transaction Type phase latencies:
+    //    - no_contention_phase_1 = 6.0 ms
+    //    - read_timestamp_marked = 6.0 ms
+    //    - write_intent_stored = 6.0 ms
+    //    - no_contention_phase_2 = 0.0 ms
+    //    - read_refresh_time = 6.0 ms
+    // 2. Read Refresh Trigger in Read Phase:
+    //    - GetProbOfReadRefreshTrigger(6.0, LockToAcquire::READ, txn_rw)
+    //      - since_txn_start_ms = 6.0, time_to_write_intent = 12.0
+    //      - max_start_time_ms = 6.0 - 12.0 = -6.0 -> no refresh triggered (push = 0.0 with prob 1.0)
+    //    - read_stall_time: GetStallTimeDistributionForWaitingForWriteIntent(6.0, LockToAcquire::READ, txn_rw)
+    //      - since_txn_start_ms = 6.0, time_to_write_intent = 12.0, stage_length = 6.0
+    //      - real_min_start_time_ms = -12.0, real_max_start_time_ms = -6.0
+    //      - fraction = 1.0, txns_count = 10 TPS * 6.0 ms = 0.06 txns
+    //      - stall_time = 0.5 * 6.0 = 3.0 ms, stall_prob = 1.0 - 0.0^0.06 = 1.0 (constant 3.0 ms)
+    // 3. Read Refresh Trigger in Write Phase:
+    //    - timestamp_at_write_attempt = 6.0 (read attempt) + 6.0 (read mark) + 3.0 (read stall) = 15.0 ms
+    //    - GetProbOfReadRefreshTrigger(15.0, LockToAcquire::WRITE, txn_rw)
+    //      - since_txn_start_ms = 15.0
+    //      - RW conflict: real_max_start_time_rw = 15.0 - 6.0 = 9.0 ms
+    //      - min_start_time_ms = 0.0, max_start_time_ms = 9.0 (duration = 9.0 ms)
+    //      - txns_count = 10 TPS * 9.0 ms = 0.09 txns
+    //      - average_push_ms = (0.0 + 9.0) / 2.0 = 4.5 ms
+    //      - refresh_prob = 1.0 - 0.0^0.09 = 1.0 (constant 4.5 ms push)
+    //    - write_stall_time: GetStallTimeDistributionForWaitingForWriteIntent(15.0 - 4.5 = 10.5, LockToAcquire::WRITE, txn_rw)
+    //      - since_txn_start_ms = 10.5
+    //      - real_min_start_time_ms = -7.5, real_max_start_time_ms = -1.5
+    //      - fraction = 1.0, stall_time = 0.5 * 6.0 = 3.0 ms, stall_prob = 1.0
+    // 4. Success Latency:
+    //    - total_stall_time = convolve(3.0, 3.0) = 6.0 ms
+    //    - total_read_refresh_time = 1 * 6.0 = 6.0 ms
+    //    - shifted_total_stall_time = 6.0 + 6.0 = 12.0 ms
+    //    - prob_scenario_and_success = 1.0 (read success) * 1.0 (write push) * 1.0 (no abort) = 1.0
+    //    - Expected additional success latency is exactly 12.0 ms.
+
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+    auto workload = std::make_shared<Workload>(10.0, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 1);
+    std::vector<ValueAndProb<double>> error_patterns = { {0.0, 1.0} };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+
+    // Assert that GetPhaseLatencies returns exactly what we expect:
+    auto phase_latencies = cc_estimator.GetPhaseLatencies(txn_rw);
+    EXPECT_DOUBLE_EQ(phase_latencies.no_contention_phase_1, 6.0);
+    EXPECT_DOUBLE_EQ(phase_latencies.read_timestamp_marked, 6.0);
+    EXPECT_DOUBLE_EQ(phase_latencies.write_intent_stored, 6.0);
+    EXPECT_DOUBLE_EQ(phase_latencies.no_contention_phase_2, 0.0);
+
+    cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
+    const auto& additional_latencies = cc_estimator.GetAdditionalSuccessLatencies();
+    ASSERT_EQ(additional_latencies.size(), 1);
+    ASSERT_NE(additional_latencies[0], nullptr);
+
+    EXPECT_DOUBLE_EQ(additional_latencies[0]->GetAverage(), 12.0);
+    const auto& dist_ref = additional_latencies[0]->GetDistribution();
+    bool found_12 = false;
+    for (const auto& vp : dist_ref) {
+        if (std::abs(vp.value - 12.0) < 1e-9) {
+            EXPECT_NEAR(vp.prob, 1.0, 1e-9);
+            found_12 = true;
+        } else {
+            EXPECT_NEAR(vp.prob, 0.0, 1e-9);
+        }
+    }
+    EXPECT_TRUE(found_12);
+}
+
 } // namespace performance
