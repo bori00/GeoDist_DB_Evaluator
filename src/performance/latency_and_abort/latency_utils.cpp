@@ -172,4 +172,12 @@ DistributionOfLatency UnifyLatencyDistributions(
     return DistributionOfLatency(combined_map);
 }
 
+double GetConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
+    return 1.0 - std::pow(1.0 - p_individual_conflict, txn_count);
+}
+
+double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
+    return std::pow(1.0 - p_individual_conflict, txn_count);
+}
+
 } // namespace performance::utils

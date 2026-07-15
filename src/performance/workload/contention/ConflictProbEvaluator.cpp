@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <cmath>
 #include <algorithm>
+#include "../../latency_and_abort/latency_utils.h"
 #include <bits/fs_fwd.h>
 #include <boost/math/special_functions/binomial.hpp>
 
@@ -98,20 +99,20 @@ namespace performance {
 
                         total_p_scenario += p_scenario;
 
-                        total_no_conflict_rw += p_scenario * std::pow(1.0 - p_hh.prob_rw, home_home_overlap_count)
-                                                    * std::pow(1.0 - p_hr.prob_rw, home_remote_overlap_count)
-                                                    * std::pow(1.0 - p_rh.prob_rw, remote_home_overlap_count)
-                                                    * std::pow(1.0 - p_rr.prob_rw, remote_remote_overlap_count);
+                        total_no_conflict_rw += p_scenario * utils::GetNoConflictProbabilityForNTransactions(p_hh.prob_rw, home_home_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_hr.prob_rw, home_remote_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_rh.prob_rw, remote_home_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_rr.prob_rw, remote_remote_overlap_count);
 
-                        total_no_conflict_wr += p_scenario * std::pow(1.0 - p_hh.prob_wr, home_home_overlap_count)
-                                                    * std::pow(1.0 - p_hr.prob_wr, home_remote_overlap_count)
-                                                    * std::pow(1.0 - p_rh.prob_wr, remote_home_overlap_count)
-                                                    * std::pow(1.0 - p_rr.prob_wr, remote_remote_overlap_count);
+                        total_no_conflict_wr += p_scenario * utils::GetNoConflictProbabilityForNTransactions(p_hh.prob_wr, home_home_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_hr.prob_wr, home_remote_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_rh.prob_wr, remote_home_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_rr.prob_wr, remote_remote_overlap_count);
 
-                        total_no_conflict_ww += p_scenario * std::pow(1.0 - p_hh.prob_ww, home_home_overlap_count)
-                                                    * std::pow(1.0 - p_hr.prob_ww, home_remote_overlap_count)
-                                                    * std::pow(1.0 - p_rh.prob_ww, remote_home_overlap_count)
-                                                    * std::pow(1.0 - p_rr.prob_ww, remote_remote_overlap_count);
+                        total_no_conflict_ww += p_scenario * utils::GetNoConflictProbabilityForNTransactions(p_hh.prob_ww, home_home_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_hr.prob_ww, home_remote_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_rh.prob_ww, remote_home_overlap_count)
+                                                    * utils::GetNoConflictProbabilityForNTransactions(p_rr.prob_ww, remote_remote_overlap_count);
                     }
                 }
             }

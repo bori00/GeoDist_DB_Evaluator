@@ -228,7 +228,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
             //   models the average remaining duration of the active write intent.
             double stall_time_ms = (1 - fraction + fraction / 2.0) * txn_type_write_intent_stage_length_ms;
 
-            double stall_prob = 1.0 - std::pow(1 - conflict_prob_per_txn, txn_in_write_intent_stored_staged_and_negative_timestamp_count);
+            double stall_prob = utils::GetConflictProbabilityForNTransactions(conflict_prob_per_txn, txn_in_write_intent_stored_staged_and_negative_timestamp_count);
             if (stall_prob > 1e-9) {
                 stall_events.emplace_back(stall_time_ms, stall_prob);
             }
@@ -277,7 +277,7 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
                 double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
 
                 double average_push_ms = (min_start_time_ms + max_start_time_ms) / 2.0 + clock_error;
-                double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_per_txn, txns_count);
+                double refresh_prob = utils::GetConflictProbabilityForNTransactions(conflict_prob_per_txn, txns_count);
                 if (refresh_prob > 1e-9) {
                     refresh_events.emplace_back(average_push_ms, refresh_prob);
                 }
@@ -308,7 +308,7 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
                         double duration = max_start_time_ms - min_start_time_ms;
                         double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
                         double average_push_ms = (min_start_time_ms + max_start_time_ms) / 2.0 + clock_error;
-                        double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_rw, txns_count);
+                        double refresh_prob = utils::GetConflictProbabilityForNTransactions(conflict_prob_rw, txns_count);
                         if (refresh_prob > 1e-9) {
                             refresh_events.emplace_back(average_push_ms, refresh_prob);
                         }
@@ -323,7 +323,7 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
                         double duration = max_start_time_ms - min_start_time_ms;
                         double txns_count = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_type_tps * scenario_prob, duration);
                         double average_push_ms = (min_start_time_ms + max_start_time_ms) / 2.0 + clock_error;
-                        double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_ww, txns_count);
+                        double refresh_prob = utils::GetConflictProbabilityForNTransactions(conflict_prob_ww, txns_count);
                         if (refresh_prob > 1e-9) {
                             refresh_events.emplace_back(average_push_ms, refresh_prob);
                         }
@@ -379,7 +379,7 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
                 txn_type_tps * scenario_prob,
                 duration);
 
-            double refresh_prob = 1.0 - std::pow(1.0 - conflict_prob_per_txn, txns_count);
+            double refresh_prob = utils::GetConflictProbabilityForNTransactions(conflict_prob_per_txn, txns_count);
             prob_no_conflict *= (1.0 - refresh_prob);
         }
     }
