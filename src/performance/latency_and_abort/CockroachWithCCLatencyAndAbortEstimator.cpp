@@ -210,6 +210,13 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
     }
 }
 
+void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
+    for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
+        double prob = GetProbOfAbortDueToDeadlock(i);
+        deadlock_abort_rates[i] = std::make_shared<AbortRate>(prob);
+    }
+}
+
 
 DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& stalled_txn_type) const {
     // All timestamps are considered relative to the start time of the transaction in question (whose stall time is getting computed).

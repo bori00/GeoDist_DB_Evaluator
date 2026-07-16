@@ -16,6 +16,9 @@ public:
     static const std::vector<std::shared_ptr<AbortRate>>& GetReadRefreshAbortRates(const CockroachWithCCLatencyAndAbortEstimator& estimator) {
         return estimator.read_refresh_abort_rates;
     }
+    static const std::vector<std::shared_ptr<AbortRate>>& GetDeadlockAbortRates(const CockroachWithCCLatencyAndAbortEstimator& estimator) {
+        return estimator.deadlock_abort_rates;
+    }
 };
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, TakeOverNetworkingValues) {
@@ -910,6 +913,13 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
     // Verify deadlock abort probability calculation
     EXPECT_DOUBLE_EQ(cc_estimator.GetProbOfAbortDueToDeadlock(0), 1.0 - std::pow(0.5, expected_cycles_mr));
     EXPECT_DOUBLE_EQ(cc_estimator.GetProbOfAbortDueToDeadlock(1), 1.0 - std::pow(0.5, expected_cycles_sr));
+
+    // Verify deadlock_abort_rates calculation using ComputeDeadlockAbortRates helper
+    cc_estimator.ComputeDeadlockAbortRates();
+    auto dl_rates = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetDeadlockAbortRates(cc_estimator);
+    ASSERT_EQ(dl_rates.size(), 2);
+    EXPECT_DOUBLE_EQ(dl_rates[0]->GetConstantRate(), 1.0 - std::pow(0.5, expected_cycles_mr));
+    EXPECT_DOUBLE_EQ(dl_rates[1]->GetConstantRate(), 1.0 - std::pow(0.5, expected_cycles_sr));
 }
 
 } // namespace performance

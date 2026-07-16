@@ -60,6 +60,11 @@ public:
 
     void ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
 
+    /**
+     * @brief Computes deadlock abort rates for each transaction type in the workload.
+     */
+    void ComputeDeadlockAbortRates();
+
     const std::vector<std::shared_ptr<DistributionOfLatency>>& GetAdditionalSuccessLatencies() const {
         return additional_success_latencies;
     }
