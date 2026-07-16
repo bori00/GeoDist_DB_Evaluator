@@ -763,4 +763,80 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     EXPECT_NEAR(total_prob, 1.0, 1e-9);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, AbortRateScalesWithTxnRate) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_remote_srr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_remote(geo_remote_srr, access_pattern_remote_rw, "RW-Remote");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_remote, 1.0} };
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    // Use a moderate database size so conflict scaling is visible and smooth
+    auto db_size = std::make_shared<GlobalDBSize>(2, 1000);
+
+    // Test transaction rates (TPS) from 1 to 5000
+    std::vector<double> tps_values = {1.0, 10.0, 100.0, 1000.0, 5000.0, 10000};
+    double prev_abort_rate = -1.0;
+
+    for (double tps : tps_values) {
+        auto workload = std::make_shared<Workload>(tps, txn_types);
+        CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+        cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
+        auto abort_rates = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetReadRefreshAbortRates(cc_estimator);
+        double abort_rate = abort_rates[0]->GetConstantRate();
+
+        if (tps == 1.0) {
+            // Under 1 TPS with 1000 keys, the conflict/abort rate should be very close to 0
+            EXPECT_NEAR(abort_rate, 0.0, 1e-4);
+        }
+
+        if (prev_abort_rate >= 0.0) {
+            // As txn rate increases, abort rate must increase monotonically
+            EXPECT_GT(abort_rate, prev_abort_rate);
+        }
+        prev_abort_rate = abort_rate;
+    }
+    // At the highest TPS, the abort rate should be very significant
+    EXPECT_GT(prev_abort_rate, 0.99);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, AbortRateScalesWithDBSize) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_remote_srr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_remote(geo_remote_srr, access_pattern_remote_rw, "RW-Remote");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_remote, 1.0} };
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    // Fixed transaction rate of 1000 TPS
+    auto workload = std::make_shared<Workload>(1000.0, txn_types);
+
+    // Test decreasing database size (number of keys)
+    std::vector<long long> db_sizes = {10000000, 100000, 10000, 1000, 200, 100};
+    double prev_abort_rate = -1.0;
+
+    for (long long keys : db_sizes) {
+        auto db_size = std::make_shared<GlobalDBSize>(2, keys);
+        CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+        cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
+        auto abort_rates = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetReadRefreshAbortRates(cc_estimator);
+        double abort_rate = abort_rates[0]->GetConstantRate();
+
+        if (keys == 10000000) {
+            // For a massive database of 10M keys under 1000 TPS, abort rate should be very close to 0
+            EXPECT_NEAR(abort_rate, 0.0, 1e-4);
+        }
+
+        if (prev_abort_rate >= 0.0) {
+            // As DB size decreases, density of conflicts increases, so abort rate must increase monotonically
+            EXPECT_GT(abort_rate, prev_abort_rate);
+        }
+        prev_abort_rate = abort_rate;
+    }
+    // For a tiny database of 100 keys under 1000 TPS, the abort rate should be very significant
+    EXPECT_GT(prev_abort_rate, 0.99);
+}
+
 } // namespace performance
