@@ -497,8 +497,11 @@ double CockroachWithCCLatencyAndAbortEstimator::GetConcurrentWriteTxnsCount(size
 }
 
 double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLengthTwo(size_t txn_type_idx) const {
-    double total_cycles = 0.0;
     const auto& txn_type_a = kWorkload.kTxnTypes[txn_type_idx].kTxnType;
+    if (txn_type_a.GetAccessType() == TxnAccessType::RO) {
+        return 0.0;
+    }
+    double total_cycles = 0.0;
     bool is_mr_a = (txn_type_a.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
 
     for (size_t b_idx = 0; b_idx < kWorkload.kTxnTypes.size(); ++b_idx) {
