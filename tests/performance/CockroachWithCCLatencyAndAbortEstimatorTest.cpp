@@ -4,6 +4,7 @@
 #include "TxnType.h"
 #include <memory>
 #include <vector>
+#include <iomanip>
 
 namespace performance {
 
@@ -580,6 +581,129 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 12.0);
     EXPECT_NEAR(dist_ref[6].prob, 0.00022248, 1e-9);
+}
+
+/**
+ * @brief Test for computing additional success latencies under contention for a Remote transaction (10 TPS).
+ * 
+ * What is tested here:
+ * 1. Transaction Locality: The transaction is remote (MR write distribution, Home locality), so IsLocal returns false.
+ * 2. Delay Scaling with Network RTT: For remote transactions, the read refresh overhead is kWRTTMs (200 ms) 
+ *    instead of the in-region read time (6 ms). Consequently, any triggered read refresh will push the write attempt 
+ *    timestamp by 200 ms.
+ * 3. Additional Latency under Remote Workloads: Any failures or stalls are penalized by cross-region round-trip delay. 
+ *    This highlights that additional success latencies under contention are dramatically higher (by orders of magnitude) 
+ *    for workloads dominated by remote transactions compared to local workloads under identical contention conditions.
+ */
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest_Remote) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+    
+    // MR write distribution and Home locality => Non-local (IsLocal returns false)
+    TxnGeoCategory geo_remote_srr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_remote(geo_remote_srr, access_pattern_remote_rw, "RW-Remote");
+    
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_remote, 1.0} };
+    auto workload = std::make_shared<Workload>(10.0, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(2, 10000000);
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+
+    // Verify it is Remote (non-local):
+    EXPECT_FALSE(cc_estimator.IsLocal(txn_rw_remote));
+
+    cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
+    const auto& additional_latencies = cc_estimator.GetAdditionalSuccessLatencies();
+    ASSERT_EQ(additional_latencies.size(), 1);
+    ASSERT_NE(additional_latencies[0], nullptr);
+
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.2116323746e-04, 1e-12);
+    const auto& dist_ref = additional_latencies[0]->GetDistribution();
+    ASSERT_EQ(dist_ref.size(), 7);
+
+    EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
+    EXPECT_NEAR(dist_ref[0].prob, 9.9999838800e-01, 1e-10);
+
+    EXPECT_DOUBLE_EQ(dist_ref[1].value, 97.0);
+    EXPECT_NEAR(dist_ref[1].prob, 1.1999980239e-08, 1e-18);
+
+    EXPECT_DOUBLE_EQ(dist_ref[2].value, 200.0);
+    EXPECT_NEAR(dist_ref[2].prob, 1.5999952640e-06, 1e-15);
+
+    EXPECT_NEAR(dist_ref[3].value, 273.5, 1e-5);
+    EXPECT_NEAR(dist_ref[3].prob, 1.0727171745e-13, 1e-22);
+
+    EXPECT_DOUBLE_EQ(dist_ref[4].value, 297.0);
+    EXPECT_NEAR(dist_ref[4].prob, 1.6943948798e-14, 1e-23);
+
+    EXPECT_NEAR(dist_ref[5].value, 370.5, 1e-5);
+    EXPECT_NEAR(dist_ref[5].prob, 1.2872605646e-21, 1e-30);
+
+    EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
+    EXPECT_NEAR(dist_ref[6].prob, 3.8051034429e-13, 1e-22);
+}
+
+/**
+ * @brief Test for computing additional success latencies under contention for a Remote transaction with higher rate (100 TPS).
+ * 
+ * What is tested here:
+ * 1. Scaling of Contention: Using the same transaction data as the 10 TPS test, this test runs at 100 TPS.
+ * 2. Predictable Estimator Scaling: At low transaction counts, conflict and stall probabilities scale linearly. 
+ *    The average additional success latency increases exactly tenfold (~0.0032 ms vs ~0.00032 ms).
+ * 3. Compounded Delays: Under workloads dominated by remote transactions, high transaction rates multiply the 
+ *    frequency of expensive cross-region read refreshes (200 ms delay each) and write stalls, showing that 
+ *    contention is much more punishing in geo-distributed systems.
+ */
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest_Remote_2) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+
+    // MR write distribution and Home locality => Non-local (IsLocal returns false)
+    TxnGeoCategory geo_remote_srr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_remote(geo_remote_srr, access_pattern_remote_rw, "RW-Remote");
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_remote, 1.0} };
+    auto workload = std::make_shared<Workload>(100.0, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(2, 10000000);
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+
+    // Verify it is Remote (non-local):
+    EXPECT_FALSE(cc_estimator.IsLocal(txn_rw_remote));
+
+    cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
+    const auto& additional_latencies = cc_estimator.GetAdditionalSuccessLatencies();
+    ASSERT_EQ(additional_latencies.size(), 1);
+    ASSERT_NE(additional_latencies[0], nullptr);
+
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 0.0032115623488251895, 1e-12);
+    const auto& dist_ref = additional_latencies[0]->GetDistribution();
+    ASSERT_EQ(dist_ref.size(), 7);
+
+    EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
+    EXPECT_NEAR(dist_ref[0].prob, 0.9999838804320611, 1e-10);
+
+    EXPECT_DOUBLE_EQ(dist_ref[1].value, 97.0);
+    EXPECT_NEAR(dist_ref[1].prob, 1.1999807399334612e-07, 1e-15);
+
+    EXPECT_DOUBLE_EQ(dist_ref[2].value, 200.0);
+    EXPECT_NEAR(dist_ref[2].prob, 1.5999519394049644e-05, 1e-12);
+
+    EXPECT_NEAR(dist_ref[3].value, 273.5, 1e-5);
+    EXPECT_NEAR(dist_ref[3].prob, 1.0726912970946748e-11, 1e-18);
+
+    EXPECT_DOUBLE_EQ(dist_ref[4].value, 297.0);
+    EXPECT_NEAR(dist_ref[4].prob, 1.6943487505375505e-12, 1e-19);
+
+    EXPECT_NEAR(dist_ref[5].value, 370.5, 1e-5);
+    EXPECT_NEAR(dist_ref[5].prob, 1.2872296459935837e-18, 1e-25);
+
+    EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
+    EXPECT_NEAR(dist_ref[6].prob, 3.8049512804142802e-11, 1e-18);
 }
 
 } // namespace performance
