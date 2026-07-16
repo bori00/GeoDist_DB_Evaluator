@@ -103,6 +103,16 @@ public:
     double GetProbOfReadRefreshFailing(double since_start_time_ms, double new_timestamp_ms, const TxnType& txn_type) const;
 
     /**
+     * @brief Determines whether a transaction type is local.
+     *        A transaction is considered local if its write distribution is SR (Single Region)
+     *        and its locality is Home.
+     *
+     * @param txn_type The transaction type.
+     * @return True if the transaction is local, false otherwise.
+     */
+    bool IsLocal(const TxnType& txn_type) const;
+
+    /**
      * @brief Calculates the time (in milliseconds) a read refresh takes for a transaction.
      *        It takes environment::kWRTTMs for not-local transactions and
      *        environment::kInRegionTxnReadTimeMs for local ones.

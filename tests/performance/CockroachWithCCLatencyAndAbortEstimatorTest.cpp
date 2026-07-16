@@ -407,6 +407,9 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetReadRefreshTimeTest) {
     auto db_size = std::make_shared<GlobalDBSize>(100000000, 1);
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
 
+    EXPECT_TRUE(cc_estimator.IsLocal(txn_local));
+    EXPECT_FALSE(cc_estimator.IsLocal(txn_remote));
+
     EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_local), environment::kInRegionTxnReadTimeMs);
     EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_remote), environment::kWRTTMs);
 }

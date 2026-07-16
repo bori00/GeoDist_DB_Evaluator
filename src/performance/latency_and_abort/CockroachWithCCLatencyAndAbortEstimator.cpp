@@ -89,7 +89,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
                 // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                 double timestamp_at_read_refresh = timestamp_at_read_attempt;
-                if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
+                if (!IsLocal(txn_type)) {
                     timestamp_at_read_refresh += environment::kWRTTMs;
                 }
 
@@ -102,8 +102,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, LockToAcquire::READ, txn_type, read_attempt_timestamp_push);
 
                 double abort_latency_fail_read_read_refresh = timestamp_at_read_refresh;
-                if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
-                    // The read refreshh failure response must be transderrdeferred back tcoordinator's region.o the
+                if (!IsLocal(txn_type)) {
+                    // The read refresh failure response must be transferred back to the coordinator's region
                     abort_latency_fail_read_read_refresh += 0.5 * environment::kWRTTMs;
                 }
 
@@ -147,7 +147,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
                     // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                     double timestamp_at_read_refresh = timestamp_at_write_attempt;
-                    if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
+                    if (!IsLocal(txn_type)) {
                         timestamp_at_read_refresh += environment::kWRTTMs;
                     }
 
@@ -160,7 +160,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     inner_prob_no_abort_in_scenario *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
 
                     double abort_latency_fail_write_read_refresh = timestamp_at_read_refresh;
-                    if (txn_type.kTxnGeoCategory.kDistribution != TxnDataDistribution::SR or txn_type.kTxnGeoCategory.kLocality != TransactionLocality::Home) {
+                    if (!IsLocal(txn_type)) {
                         // The read refreshh failure response must be transderrdeferred back tcoordinator's region.o the
                         abort_latency_fail_write_read_refresh += 0.5 * environment::kWRTTMs;
                     }
@@ -402,10 +402,13 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
     return 1.0 - prob_no_conflict;
 }
 
+bool CockroachWithCCLatencyAndAbortEstimator::IsLocal(const TxnType& txn_type) const {
+    return txn_type.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::SR &&
+           txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home;
+}
+
 double CockroachWithCCLatencyAndAbortEstimator::GetReadRefreshTime(const TxnType& txn_type) const {
-    bool is_local = (txn_type.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::SR &&
-                     txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home);
-    if (is_local) {
+    if (IsLocal(txn_type)) {
         return environment::kInRegionTxnReadTimeMs;
     } else {
         return environment::kWRTTMs;
