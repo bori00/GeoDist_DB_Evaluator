@@ -113,7 +113,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 double prob_scenario_and_read_read_refresh_abort = read_read_refresh_scenario_prob * (1.0 - prob_no_abort_up_to_read_read_refresh);
                 total_abort_prob += prob_scenario_and_read_read_refresh_abort;
 
-                abort_latency_to_prob_of_scenarios[abort_latency_fail_read_read_refresh] = prob_scenario_and_read_read_refresh_abort;
+                abort_latency_to_prob_of_scenarios[abort_latency_fail_read_read_refresh] += prob_scenario_and_read_read_refresh_abort;
 
                 timestamp_at_read_stall_trigger = timestamp_at_read_refresh;
             } else {
@@ -177,7 +177,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     double prob_scenario_and_write_read_refresh_abort = read_read_refresh_scenario_prob * write_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh * (1 - prob_no_abort_at_write_read_refresh);
                     total_abort_prob += prob_scenario_and_write_read_refresh_abort;
 
-                    abort_latency_to_prob_of_scenarios[abort_latency_fail_write_read_refresh] = prob_scenario_and_write_read_refresh_abort;
+                    abort_latency_to_prob_of_scenarios[abort_latency_fail_write_read_refresh] += prob_scenario_and_write_read_refresh_abort;
                 }
 
                 // Part 2.2: How much stall time on write attempt?
@@ -202,7 +202,9 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         assert(std::abs(total_success_prob + total_abort_prob - 1.0) < 1e-5);
 
         additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(success_latency_and_prob_of_scenarios));
-        read_refresh_abort_latencies[i] = std::make_shared<DistributionOfLatency>(abort_latency_to_prob_of_scenarios);
+        read_refresh_abort_latencies[i] = std::make_shared<DistributionOfLatency>(
+            DistributionOfLatency(abort_latency_to_prob_of_scenarios).FilterOutZeroAndNormalize(0)
+        );
         read_refresh_abort_rates[i] = std::make_shared<AbortRate>(total_abort_prob);
     }
 }
