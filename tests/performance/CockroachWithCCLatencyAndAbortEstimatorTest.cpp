@@ -861,4 +861,51 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, AbortRateScalesWithDBSize) {
     EXPECT_GT(prev_abort_rate, 0.99);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfLengthTwoTest) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(10, 5);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+    auto access_pattern_local_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    
+    // MR write distribution
+    TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_mr(geo_mr, access_pattern_remote_rw, "RW-MR");
+
+    // SR write distribution
+    TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_sr(geo_sr, access_pattern_local_rw, "RW-SR");
+
+    std::vector<TxnTypeAndData> txn_types = { 
+        {txn_rw_mr, 0.5},
+        {txn_rw_sr, 0.5}
+    };
+    auto workload = std::make_shared<Workload>(1000.0, txn_types); // Total TPS = 1000 => 500 TPS each
+    auto db_size = std::make_shared<GlobalDBSize>(2, 1000);
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+
+    // Verify concurrent counts across the branches
+    // 1. MR & MR: duration = 200 ms, TPS = 500 => count = 100.0
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 0), 100.0);
+
+    // 2. SR & SR: duration = 5 ms, TPS = 500 => count = 2.5
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 1), 2.5);
+
+    // 3. MR & SR (and vice versa): duration = 5 ms, TPS = 500 => count = 2.5
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 1), 2.5);
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 0), 2.5);
+
+    // Manually evaluate the conflict probabilities
+    ConflictProbability cp_0_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_mr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
+    ConflictProbability cp_0_1 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_mr.kTxnDataAccessPattern, *txn_rw_sr.kTxnDataAccessPattern, *db_size);
+    ConflictProbability cp_1_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
+    ConflictProbability cp_1_1 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_sr.kTxnDataAccessPattern, *db_size);
+
+    double expected_cycles_mr = 100.0 * cp_0_0.prob_ww + 2.5 * cp_0_1.prob_ww;
+    double expected_cycles_sr = 2.5 * cp_1_0.prob_ww + 2.5 * cp_1_1.prob_ww;
+
+    EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(0), expected_cycles_mr);
+    EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(1), expected_cycles_sr);
+}
+
 } // namespace performance

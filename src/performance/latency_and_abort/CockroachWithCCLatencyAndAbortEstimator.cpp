@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "ConcurrentTransactionCountEstimator.h"
+#include "ConflictProbEvaluator.h"
 #include "latency_utils.h"
 
 namespace performance {
@@ -449,6 +450,40 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTriggerBeyon
         }
     }
     return total_prob;
+}
+
+double CockroachWithCCLatencyAndAbortEstimator::GetConcurrentWriteTxnsCount(size_t txn_type_a_idx, size_t txn_type_b_idx) const {
+    bool is_mr_a = (kWorkload.kTxnTypes[txn_type_a_idx].kTxnType.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
+    bool is_mr_b = (kWorkload.kTxnTypes[txn_type_b_idx].kTxnType.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
+
+    double duration_ms = 0.0;
+    if (is_mr_a && is_mr_b) {
+        duration_ms = environment::kWRTTMs;
+    } else {
+        duration_ms = 5.0;
+    }
+
+    double txn_b_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[txn_type_b_idx].kProportion;
+    return ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_b_tps, duration_ms);
+}
+
+double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLengthTwo(size_t txn_type_idx) const {
+    double total_cycles = 0.0;
+    const auto& txn_type_a = kWorkload.kTxnTypes[txn_type_idx].kTxnType;
+
+    for (size_t b_idx = 0; b_idx < kWorkload.kTxnTypes.size(); ++b_idx) {
+        const auto& txn_type_b = kWorkload.kTxnTypes[b_idx].kTxnType;
+        double concurrent_count = GetConcurrentWriteTxnsCount(txn_type_idx, b_idx);
+
+        ConflictProbability cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(
+            *txn_type_a.kTxnDataAccessPattern,
+            *txn_type_b.kTxnDataAccessPattern,
+            *kDBSize
+        );
+
+        total_cycles += concurrent_count * cp_two.prob_ww;
+    }
+    return total_cycles;
 }
 
 } // namespace performance
