@@ -53,7 +53,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         // TXN i
         auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
 
-        std::vector<ValueAndProb<DistributionOfLatency>> latency_and_prob_of_scenarios;
+        std::vector<ValueAndProb<DistributionOfLatency>> success_latency_and_prob_of_scenarios;
+        std::map<double, double> abort_latency_to_prob_of_scenarios;
 
         const auto& phase_latencies = networking_estimator.GetPhaseLatencies(txn_type);
 
@@ -62,7 +63,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         std::map<double, double> additional_success_latency_dist;
         std::map<double, double> abort_latency_dist;
 
-        double abort_prob = 0.0;
+        double total_abort_prob = 0.0;
+        double total_success_prob = 0.0;
 
         // Part 1: Read
         // Part 1.1: How many read refreshes and to what timestamp do we push the timestamp?
@@ -75,6 +77,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
 
+        // TODO(bori00): to reduce the computational complexity, filter out cases with prob < Threshold, and renormalize the rest of the probabilities
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
             double read_read_refresh_scenario_prob = read_attempt_timestamp_push_and_prob.prob;
@@ -107,8 +110,10 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     abort_latency_fail_read_read_refresh += 0.5 * environment::kWRTTMs;
                 }
 
-                // TODO now: mark abort latency.
-                abort_prob += read_read_refresh_scenario_prob * (1.0 - prob_no_abort_up_to_read_read_refresh);
+                double prob_scenario_and_read_read_refresh_abort = read_read_refresh_scenario_prob * (1.0 - prob_no_abort_up_to_read_read_refresh);
+                total_abort_prob += prob_scenario_and_read_read_refresh_abort;
+
+                abort_latency_to_prob_of_scenarios[abort_latency_fail_read_read_refresh] = prob_scenario_and_read_read_refresh_abort;
 
                 timestamp_at_read_stall_trigger = timestamp_at_read_refresh;
             } else {
@@ -153,21 +158,26 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     }
 
                     // Part 1.2: What's the probability that the read refresh will fail?
+                    double prob_no_abort_at_write_read_refresh = 1.0;
 
                     // Part 1.2.1: The read refresh fails if on any of the read keys the values have been changed.
-                    prob_no_abort_up_to_write_read_refresh *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh - read_attempt_timestamp_push, write_attempt_timestamp_push, txn_type);
+                    prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh - read_attempt_timestamp_push, write_attempt_timestamp_push, txn_type);
 
                     // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
-                    prob_no_abort_up_to_write_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
+                    prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
+
+                    prob_no_abort_up_to_write_read_refresh *= prob_no_abort_at_write_read_refresh;
 
                     double abort_latency_fail_write_read_refresh = timestamp_at_read_refresh;
                     if (!IsLocal(txn_type)) {
-                        // The read refreshh failure response must be transderrdeferred back to the coordinator's region
+                        // The read refreshh failure response must be transferred back to the coordinator's region
                         abort_latency_fail_write_read_refresh += 0.5 * environment::kWRTTMs;
                     }
 
-                    // TODO now: mark abort latency.
-                    abort_prob += write_read_refresh_scenario_prob * (1.0 - prob_no_abort_up_to_write_read_refresh);
+                    double prob_scenario_and_write_read_refresh_abort = read_read_refresh_scenario_prob * write_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh * (1 - prob_no_abort_at_write_read_refresh);
+                    total_abort_prob += prob_scenario_and_write_read_refresh_abort;
+
+                    abort_latency_to_prob_of_scenarios[abort_latency_fail_write_read_refresh] = prob_scenario_and_write_read_refresh_abort;
                 }
 
                 // Part 2.2: How much stall time on write attempt?
@@ -182,11 +192,18 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
                 double prob_scenario_and_success = read_read_refresh_scenario_prob * write_read_refresh_scenario_prob * prob_no_abort_up_to_write_read_refresh;
 
-                latency_and_prob_of_scenarios.emplace_back(ValueAndProb<DistributionOfLatency>(shifted_total_stall_time, prob_scenario_and_success));
+                total_success_prob += prob_scenario_and_success;
+
+                success_latency_and_prob_of_scenarios.emplace_back(ValueAndProb<DistributionOfLatency>(shifted_total_stall_time, prob_scenario_and_success));
             }
         }
 
-        additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(latency_and_prob_of_scenarios));
+        // Verify that the total success prob and the total abort prob sum up to 1.0.
+        assert(std::abs(total_success_prob + total_abort_prob - 1.0) < 1e-5);
+
+        additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(success_latency_and_prob_of_scenarios));
+        read_refresh_abort_latencies[i] = std::make_shared<DistributionOfLatency>(abort_latency_to_prob_of_scenarios);
+        read_refresh_abort_rates[i] = std::make_shared<AbortRate>(total_abort_prob);
     }
 }
 
