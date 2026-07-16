@@ -69,6 +69,10 @@ public:
         return additional_success_latencies;
     }
 
+    const std::vector<std::shared_ptr<DistributionOfLatency>>& GetDeadlockAbortLatencies() const {
+        return deadlock_abort_latencies;
+    }
+
     CockroachPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const {
         return networking_estimator.GetPhaseLatencies(txn_type);
     }
@@ -184,6 +188,7 @@ private:
     std::vector<std::shared_ptr<DistributionOfLatency>> read_refresh_abort_latencies;
     std::vector<std::shared_ptr<AbortRate>> read_refresh_abort_rates;
     std::vector<std::shared_ptr<AbortRate>> deadlock_abort_rates;
+    std::vector<std::shared_ptr<DistributionOfLatency>> deadlock_abort_latencies;
 };
 
 } // namespace performance

@@ -19,6 +19,9 @@ public:
     static const std::vector<std::shared_ptr<AbortRate>>& GetDeadlockAbortRates(const CockroachWithCCLatencyAndAbortEstimator& estimator) {
         return estimator.deadlock_abort_rates;
     }
+    static const std::vector<std::shared_ptr<DistributionOfLatency>>& GetDeadlockAbortLatencies(const CockroachWithCCLatencyAndAbortEstimator& estimator) {
+        return estimator.deadlock_abort_latencies;
+    }
 };
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, TakeOverNetworkingValues) {
@@ -881,22 +884,22 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
         {txn_rw_mr, 0.5},
         {txn_rw_sr, 0.5}
     };
-    auto workload = std::make_shared<Workload>(1000.0, txn_types); // Total TPS = 1000 => 500 TPS each
+    auto workload = std::make_shared<Workload>(10.0, txn_types); // Total TPS = 10 => 5 TPS each
     auto db_size = std::make_shared<GlobalDBSize>(2, 1000);
     std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
 
     // Verify concurrent counts across the branches
-    // 1. MR & MR: duration = 200 ms, TPS = 500 => count = 100.0
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 0), 100.0);
+    // 1. MR & MR: duration = 200 ms, TPS = 5 => count = 1.0
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 0), 1.0);
 
-    // 2. SR & SR: duration = 5 ms, TPS = 500 => count = 2.5
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 1), 2.5);
+    // 2. SR & SR: duration = 5 ms, TPS = 5 => count = 0.025
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 1), 0.025);
 
-    // 3. MR & SR (and vice versa): duration = 5 ms, TPS = 500 => count = 2.5
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 1), 2.5);
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 0), 2.5);
+    // 3. MR & SR (and vice versa): duration = 5 ms, TPS = 5 => count = 0.025
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 1), 0.025);
+    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 0), 0.025);
 
     // Manually evaluate the conflict probabilities
     ConflictProbability cp_0_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_mr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
@@ -904,8 +907,8 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
     ConflictProbability cp_1_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
     ConflictProbability cp_1_1 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_sr.kTxnDataAccessPattern, *db_size);
 
-    double expected_cycles_mr = 25.0 * cp_0_0.prob_ww + 1.25 * cp_0_1.prob_ww;
-    double expected_cycles_sr = 1.25 * cp_1_0.prob_ww + 1.25 * cp_1_1.prob_ww;
+    double expected_cycles_mr = 0.25 * cp_0_0.prob_ww + 0.0125 * cp_0_1.prob_ww;
+    double expected_cycles_sr = 0.0125 * cp_1_0.prob_ww + 0.0125 * cp_1_1.prob_ww;
 
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(0), expected_cycles_mr);
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(1), expected_cycles_sr);
@@ -914,12 +917,32 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
     EXPECT_DOUBLE_EQ(cc_estimator.GetProbOfAbortDueToDeadlock(0), 1.0 - std::pow(0.5, expected_cycles_mr));
     EXPECT_DOUBLE_EQ(cc_estimator.GetProbOfAbortDueToDeadlock(1), 1.0 - std::pow(0.5, expected_cycles_sr));
 
-    // Verify deadlock_abort_rates calculation using ComputeDeadlockAbortRates helper
+    // Verify deadlock_abort_rates and deadlock_abort_latencies calculation using ComputeDeadlockAbortRates helper
+    cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
     cc_estimator.ComputeDeadlockAbortRates();
+
     auto dl_rates = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetDeadlockAbortRates(cc_estimator);
     ASSERT_EQ(dl_rates.size(), 2);
     EXPECT_DOUBLE_EQ(dl_rates[0]->GetConstantRate(), 1.0 - std::pow(0.5, expected_cycles_mr));
     EXPECT_DOUBLE_EQ(dl_rates[1]->GetConstantRate(), 1.0 - std::pow(0.5, expected_cycles_sr));
+
+    auto dl_latencies = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetDeadlockAbortLatencies(cc_estimator);
+    ASSERT_EQ(dl_latencies.size(), 2);
+    ASSERT_NE(dl_latencies[0], nullptr);
+    ASSERT_NE(dl_latencies[1], nullptr);
+
+    auto add_success_latencies = cc_estimator.GetAdditionalSuccessLatencies();
+    ASSERT_EQ(add_success_latencies.size(), 2);
+    ASSERT_NE(add_success_latencies[0], nullptr);
+    ASSERT_NE(add_success_latencies[1], nullptr);
+
+    auto phase_latencies_0 = cc_estimator.GetPhaseLatencies(txn_rw_mr);
+    double shift_0 = phase_latencies_0.no_contention_phase_1 + phase_latencies_0.read_timestamp_marked;
+    EXPECT_DOUBLE_EQ(dl_latencies[0]->GetAverage(), add_success_latencies[0]->GetAverage() + shift_0);
+
+    auto phase_latencies_1 = cc_estimator.GetPhaseLatencies(txn_rw_sr);
+    double shift_1 = phase_latencies_1.no_contention_phase_1 + phase_latencies_1.read_timestamp_marked;
+    EXPECT_DOUBLE_EQ(dl_latencies[1]->GetAverage(), add_success_latencies[1]->GetAverage() + shift_1);
 }
 
 } // namespace performance

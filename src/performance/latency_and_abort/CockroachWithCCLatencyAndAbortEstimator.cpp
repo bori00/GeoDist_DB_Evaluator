@@ -35,6 +35,7 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
     read_refresh_abort_latencies.resize(workload.kTxnTypes.size());
     read_refresh_abort_rates.resize(workload.kTxnTypes.size());
     deadlock_abort_rates.resize(workload.kTxnTypes.size());
+    deadlock_abort_latencies.resize(workload.kTxnTypes.size());
 }
 
 std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
@@ -214,6 +215,14 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
     for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
         double prob = GetProbOfAbortDueToDeadlock(i);
         deadlock_abort_rates[i] = std::make_shared<AbortRate>(prob);
+
+        const auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
+        const auto& phase_latencies = networking_estimator.GetPhaseLatencies(txn_type);
+        double time_up_to_write_intent = phase_latencies.no_contention_phase_1 + phase_latencies.read_timestamp_marked;
+
+        deadlock_abort_latencies[i] = std::make_shared<DistributionOfLatency>(
+                additional_success_latencies[i]->Shift(time_up_to_write_intent)
+        );
     }
 }
 
