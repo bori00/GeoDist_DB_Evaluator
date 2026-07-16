@@ -8,6 +8,16 @@
 
 namespace performance {
 
+class CockroachWithCCLatencyAndAbortEstimatorTestPeer {
+public:
+    static const std::vector<std::shared_ptr<DistributionOfLatency>>& GetReadRefreshAbortLatencies(const CockroachWithCCLatencyAndAbortEstimator& estimator) {
+        return estimator.read_refresh_abort_latencies;
+    }
+    static const std::vector<std::shared_ptr<AbortRate>>& GetReadRefreshAbortRates(const CockroachWithCCLatencyAndAbortEstimator& estimator) {
+        return estimator.read_refresh_abort_rates;
+    }
+};
+
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, TakeOverNetworkingValues) {
     auto reg_pattern_ro = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 0);
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
@@ -704,6 +714,53 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
     EXPECT_NEAR(dist_ref[6].prob, 3.8049512804142802e-11, 1e-18);
+}
+
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest_AbortCalculation) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+
+    // MR write distribution and Home locality => Non-local (IsLocal returns false)
+    TxnGeoCategory geo_remote_srr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_remote(geo_remote_srr, access_pattern_remote_rw, "RW-Remote");
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw_remote, 1.0} };
+    auto workload = std::make_shared<Workload>(10.0, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(2, 10000000);
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+
+    // Run the computation
+    cc_estimator.ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+
+    // Verify abort rate
+    auto abort_rates = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetReadRefreshAbortRates(cc_estimator);
+    ASSERT_EQ(abort_rates.size(), 1);
+    ASSERT_NE(abort_rates[0], nullptr);
+    
+    double abort_rate = abort_rates[0]->GetConstantRate();
+    // Verify it aborts with a small but non-zero probability due to read refresh failures
+    EXPECT_GT(abort_rate, 0.0);
+    EXPECT_LT(abort_rate, 1.0);
+    EXPECT_NEAR(abort_rate, 3.034027546813474e-12, 1e-24);
+
+    // Verify abort latency distribution
+    auto abort_latencies = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetReadRefreshAbortLatencies(cc_estimator);
+    ASSERT_EQ(abort_latencies.size(), 1);
+    ASSERT_NE(abort_latencies[0], nullptr);
+
+    const auto& abort_dist = abort_latencies[0]->GetDistribution();
+    EXPECT_FALSE(abort_dist.empty());
+
+    // Verify that the probabilities in the abort latency distribution are normalized and sum to 1.0
+    double total_prob = 0.0;
+    for (const auto& vp : abort_dist) {
+        total_prob += vp.prob;
+        // Verify all abort latencies are reasonable and >= 0.0
+        EXPECT_GE(vp.value, 0.0);
+    }
+    EXPECT_NEAR(total_prob, 1.0, 1e-9);
 }
 
 } // namespace performance

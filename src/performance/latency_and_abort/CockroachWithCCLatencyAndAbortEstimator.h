@@ -43,7 +43,10 @@ enum class LockToAcquire {
     WRITE
 };
 
+class CockroachWithCCLatencyAndAbortEstimatorTestPeer;
+
 class CockroachWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
+    friend class CockroachWithCCLatencyAndAbortEstimatorTestPeer;
 public:
 
     CockroachWithCCLatencyAndAbortEstimator(
