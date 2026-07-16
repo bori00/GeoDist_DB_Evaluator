@@ -189,6 +189,12 @@ private:
     std::vector<std::shared_ptr<AbortRate>> read_refresh_abort_rates;
     std::vector<std::shared_ptr<AbortRate>> deadlock_abort_rates;
     std::vector<std::shared_ptr<DistributionOfLatency>> deadlock_abort_latencies;
+
+    std::vector<std::shared_ptr<Latency>> success_latencies;
+    std::vector<std::shared_ptr<Latency>> abort_latencies;
+    std::vector<std::shared_ptr<AbortRate>> abort_rates;
+
+    void ComputeFinalLatenciesAndAbortRates();
 };
 
 } // namespace performance

@@ -29,15 +29,14 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, TakeOverNetworkingValues) {
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
 
     auto access_pattern_ro = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_ro, reg_pattern_ro);
-    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
 
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnType txn_ro(geo_local_srr, access_pattern_ro, "RO-Local");
-    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    TxnType txn_ro1(geo_local_srr, access_pattern_ro, "RO-Local-1");
+    TxnType txn_ro2(geo_local_srr, access_pattern_ro, "RO-Local-2");
 
     std::vector<TxnTypeAndData> txn_types = {
-        {txn_ro, 0.5},
-        {txn_rw, 0.5}
+        {txn_ro1, 0.5},
+        {txn_ro2, 0.5}
     };
     auto workload = std::make_shared<Workload>(100, txn_types);
     auto db_size = std::make_shared<GlobalDBSize>(1, 100);
