@@ -19,6 +19,23 @@ namespace performance {
         return Evaluate(txn_pattern_blocker, txn_pattern_blocked, db_size, std::nullopt);
     }
 
+    ConflictProbability ConflictProbEvaluator::EvaluateAtLeastTwoKeys(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
+        const AbstractTxnDataAccessPattern &txn_pattern_blocked,
+        const DBSize& db_size) {
+        unsigned int blocker_reads = txn_pattern_blocker.GetTotalReadKeyCount();
+        unsigned int blocker_writes = txn_pattern_blocker.GetTotalWriteKeyCount();
+        unsigned int blocked_reads = txn_pattern_blocked.GetTotalReadKeyCount();
+        unsigned int blocked_writes = txn_pattern_blocked.GetTotalWriteKeyCount();
+
+        ConflictProbability single_key_prob = Evaluate(txn_pattern_blocker, txn_pattern_blocked, db_size);
+
+        double prob_rw = (blocker_reads <= 1 || blocked_writes <= 1) ? 0.0 : single_key_prob.prob_rw * single_key_prob.prob_rw;
+        double prob_wr = (blocker_writes <= 1 || blocked_reads <= 1) ? 0.0 : single_key_prob.prob_wr * single_key_prob.prob_wr;
+        double prob_ww = (blocker_writes <= 1 || blocked_writes <= 1) ? 0.0 : single_key_prob.prob_ww * single_key_prob.prob_ww;
+
+        return ConflictProbability{prob_rw, prob_wr, prob_ww};
+    }
+
     ConflictProbability ConflictProbEvaluator::Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
                                     const AbstractTxnDataAccessPattern &txn_pattern_blocked,
                                     const DBSize& db_size, std::optional<bool> X_regions_matching) {

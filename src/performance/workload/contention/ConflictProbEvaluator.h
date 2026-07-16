@@ -27,6 +27,10 @@ public:
                                          const AbstractTxnDataAccessPattern &txn_pattern_blocked,
                                          const DBSize& db_size);
 
+    static ConflictProbability EvaluateAtLeastTwoKeys(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
+                                                       const AbstractTxnDataAccessPattern &txn_pattern_blocked,
+                                                       const DBSize& db_size);
+
 private:
     static ConflictProbability Evaluate(const AbstractTxnDataAccessPattern &txn_pattern_blocker,
                                         const AbstractTxnDataAccessPattern &txn_pattern_blocked,
