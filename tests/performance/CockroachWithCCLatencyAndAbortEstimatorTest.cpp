@@ -906,6 +906,10 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
 
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(0), expected_cycles_mr);
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(1), expected_cycles_sr);
+
+    // Verify deadlock abort probability calculation
+    EXPECT_DOUBLE_EQ(cc_estimator.GetProbOfAbortDueToDeadlock(0), 1.0 - std::pow(0.5, expected_cycles_mr));
+    EXPECT_DOUBLE_EQ(cc_estimator.GetProbOfAbortDueToDeadlock(1), 1.0 - std::pow(0.5, expected_cycles_sr));
 }
 
 } // namespace performance

@@ -163,6 +163,11 @@ public:
      */
     double GetExpectedWWConflictCyclesOfLengthTwo(size_t txn_type_idx) const;
 
+    /**
+     * @brief Calculates the probability that a transaction of type A gets aborted because of getting into a deadlock.
+     */
+    double GetProbOfAbortDueToDeadlock(size_t txn_type_idx) const;
+
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
     std::vector<ValueAndProb<double>> hlc_error_patterns;

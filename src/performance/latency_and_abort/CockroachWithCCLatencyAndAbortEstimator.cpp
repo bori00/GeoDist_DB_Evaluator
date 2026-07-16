@@ -486,4 +486,9 @@ double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLen
     return total_cycles;
 }
 
+double CockroachWithCCLatencyAndAbortEstimator::GetProbOfAbortDueToDeadlock(size_t txn_type_idx) const {
+    double expected_cycles = GetExpectedWWConflictCyclesOfLengthTwo(txn_type_idx);
+    return 1.0 - std::pow(0.5, expected_cycles);
+}
+
 } // namespace performance
