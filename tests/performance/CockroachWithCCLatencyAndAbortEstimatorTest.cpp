@@ -944,4 +944,44 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
     EXPECT_DOUBLE_EQ(dl_latencies[1]->GetAverage(), add_success_latencies[1]->GetAverage() + shift_1);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ROAndRWMixDeadlockAndReadRefreshTest) {
+    auto reg_pattern_ro = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(5, 0);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(5, 5);
+
+    auto access_pattern_ro = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_ro, reg_pattern_ro);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_ro(geo_local_srr, access_pattern_ro, "RO-Local");
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_ro, 0.5},
+        {txn_rw, 0.5}
+    };
+    auto workload = std::make_shared<Workload>(100.0, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 100);
+    std::vector<ValueAndProb<double>> error_patterns = { {300.0, 1.0} };
+
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
+
+    // Verify deadlock abort rate for RO transaction is exactly 0
+    double ro_deadlock_abort_prob = cc_estimator.GetProbOfAbortDueToDeadlock(0);
+    EXPECT_DOUBLE_EQ(ro_deadlock_abort_prob, 0.0);
+
+    auto dl_rates = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetDeadlockAbortRates(cc_estimator);
+    ASSERT_EQ(dl_rates.size(), 2);
+    EXPECT_DOUBLE_EQ(dl_rates[0]->GetConstantRate(), 0.0);
+
+    // Verify deadlock abort rate for RW transaction is non-zero (since there are WW conflicts)
+    double rw_deadlock_abort_prob = cc_estimator.GetProbOfAbortDueToDeadlock(1);
+    EXPECT_GT(rw_deadlock_abort_prob, 0.0);
+    EXPECT_GT(dl_rates[1]->GetConstantRate(), 0.0);
+
+    // Verify that the RO transaction can have additional success latencies due to read refreshes
+    auto add_success_latencies = cc_estimator.GetAdditionalSuccessLatencies();
+    ASSERT_EQ(add_success_latencies.size(), 2);
+    EXPECT_GT(add_success_latencies[0]->GetAverage(), 0.0);
+}
+
 } // namespace performance

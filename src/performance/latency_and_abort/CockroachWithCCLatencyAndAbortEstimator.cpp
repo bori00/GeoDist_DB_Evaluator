@@ -86,7 +86,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         double timestamp_at_read_attempt = phase_latencies.no_contention_phase_1;
         std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases;
         TxnAccessType access_type = txn_type.GetAccessType();
-        if (access_type == TxnAccessType::RW || access_type == TxnAccessType::WO) {
+        if (access_type == TxnAccessType::RW || access_type == TxnAccessType::RO) {
             read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, LockToAcquire::READ, txn_type);
         } else {
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
@@ -136,7 +136,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             }
 
             // Part 1.2: How much stall time on read attempt?
-            DistributionOfLatency read_stall_time = (access_type == TxnAccessType::RW || access_type == TxnAccessType::WO)
+            DistributionOfLatency read_stall_time = (access_type == TxnAccessType::RW || access_type == TxnAccessType::RO)
                 ? GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - read_attempt_timestamp_push, LockToAcquire::READ, txn_type)
                 : DistributionOfLatency(std::vector<ValueAndProb<double>>{ {0.0, 1.0} });
 
