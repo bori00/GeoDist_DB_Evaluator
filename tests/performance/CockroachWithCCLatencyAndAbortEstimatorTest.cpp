@@ -763,6 +763,17 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     EXPECT_NEAR(total_prob, 1.0, 1e-9);
 }
 
+/**
+ * @brief Test verifying that the read refresh abort rate increases monotonically with transaction rate.
+ * 
+ * Logic being tested:
+ * - With a fixed database size (1,000 keys) and increasing transaction rate (1 TPS to 10,000 TPS):
+ *   - The number of concurrent transactions increases, which directly raises the probability of concurrent 
+ *     write intents (conflicts) on any accessed key.
+ *   - Consequently, the probability of read refreshes failing (and causing transaction aborts) rises.
+ *   - The test asserts that the abort rate starts close to 0.0 at low load (1 TPS) and scales monotonically 
+ *     up to nearly 1.0 (99%+) under extreme contention (10,000 TPS).
+ */
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, AbortRateScalesWithTxnRate) {
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
@@ -801,6 +812,17 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, AbortRateScalesWithTxnRate) {
     EXPECT_GT(prev_abort_rate, 0.99);
 }
 
+/**
+ * @brief Test verifying that the read refresh abort rate increases monotonically as the database size decreases.
+ * 
+ * Logic being tested:
+ * - With a fixed transaction rate (1,000 TPS) and a shrinking database size (10M keys down to 100 keys):
+ *   - The key space density increases, meaning concurrent transactions are far more likely to target 
+ *     overlapping keys.
+ *   - The increased conflict probability drives up the probability of read refresh failures and write stalls.
+ *   - The test asserts that the abort rate is negligible at 10M keys (close to 0.0) and grows monotonically 
+ *     to nearly 1.0 (99%+) as the database size shrinks to 100 keys.
+ */
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, AbortRateScalesWithDBSize) {
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_remote_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
