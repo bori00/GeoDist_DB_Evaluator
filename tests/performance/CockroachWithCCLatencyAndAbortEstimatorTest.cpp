@@ -901,8 +901,8 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
     ConflictProbability cp_1_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
     ConflictProbability cp_1_1 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_sr.kTxnDataAccessPattern, *db_size);
 
-    double expected_cycles_mr = 100.0 * cp_0_0.prob_ww + 2.5 * cp_0_1.prob_ww;
-    double expected_cycles_sr = 2.5 * cp_1_0.prob_ww + 2.5 * cp_1_1.prob_ww;
+    double expected_cycles_mr = 25.0 * cp_0_0.prob_ww + 1.25 * cp_0_1.prob_ww;
+    double expected_cycles_sr = 1.25 * cp_1_0.prob_ww + 1.25 * cp_1_1.prob_ww;
 
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(0), expected_cycles_mr);
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(1), expected_cycles_sr);

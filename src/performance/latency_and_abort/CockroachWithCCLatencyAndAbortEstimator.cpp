@@ -470,10 +470,25 @@ double CockroachWithCCLatencyAndAbortEstimator::GetConcurrentWriteTxnsCount(size
 double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLengthTwo(size_t txn_type_idx) const {
     double total_cycles = 0.0;
     const auto& txn_type_a = kWorkload.kTxnTypes[txn_type_idx].kTxnType;
+    bool is_mr_a = (txn_type_a.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
 
     for (size_t b_idx = 0; b_idx < kWorkload.kTxnTypes.size(); ++b_idx) {
         const auto& txn_type_b = kWorkload.kTxnTypes[b_idx].kTxnType;
         double concurrent_count = GetConcurrentWriteTxnsCount(txn_type_idx, b_idx);
+        bool is_mr_b = (txn_type_b.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
+
+        double factor;
+        if (is_mr_a && is_mr_b) {
+            auto region_count = static_cast<double>(kDBSize->kRegionCount);
+            // If both txns are MR, we estimate that there is a (region_count - 1.0) / region_count chance that they have
+            // different homes and a roughly 50% chance that they have conflicts in at least 2 different regions, knowing that
+            // they have at least 2 conflicts.
+            factor = 0.5 * (region_count - 1.0) / region_count;
+        } else {
+            // If the two transactions can conflict in a single region only, there is a ~50% chance that they will acquire
+            // the locks in the same order and a 50% chance that they will be acquired in the wrong order.
+            factor = 0.5;
+        }
 
         ConflictProbability cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(
             *txn_type_a.kTxnDataAccessPattern,
@@ -481,7 +496,7 @@ double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLen
             *kDBSize
         );
 
-        total_cycles += concurrent_count * cp_two.prob_ww;
+        total_cycles += concurrent_count * factor * cp_two.prob_ww;
     }
     return total_cycles;
 }

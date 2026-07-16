@@ -165,6 +165,9 @@ public:
 
     /**
      * @brief Calculates the probability that a transaction of type A gets aborted because of getting into a deadlock.
+     *
+     * For now, we only consider deadlocks of 2 txns - cycles of length 2. We consider that for every cycle that a txn
+     * can get into, it gets aborted with probability 0.5.
      */
     double GetProbOfAbortDueToDeadlock(size_t txn_type_idx) const;
 
