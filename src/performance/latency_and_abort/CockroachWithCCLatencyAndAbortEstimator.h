@@ -96,11 +96,12 @@ public:
      *        timestamp is pushed ahead due to a read refresh.
      *
      * @param since_txn_start_ms Physical time elapsed since the timestamp of the stalled transaction (in milliseconds).
+     * @param uncertainty_window_length_ms The uncertainty window length relative to the current transaction timestamp.
      * @param lock_to_acquire The type of lock being requested (READ or WRITE).
      * @param txn_type The type and access pattern of the transaction.
      * @return std::vector<ValueAndProb<double>>  containing the probabilities of various push-ahead amounts, including 0.0 ms if no refresh occurs.
      */
-    std::vector<ValueAndProb<double>>  GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
+    std::vector<ValueAndProb<double>>  GetProbOfReadRefreshTrigger(double since_txn_start_ms, double uncertainty_window_length_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
 
     /**
      * @brief Computes the overall probability that a read refresh fails because a concurrent
@@ -139,6 +140,7 @@ public:
      *        transaction timestamp beyond a given threshold.
      *
      * @param since_txn_start_ms Physical time elapsed since the timestamp of the stalled transaction (in milliseconds).
+     * @param uncertainty_window_length_ms The uncertainty window length relative to the current transaction timestamp.
      * @param lock_to_acquire The type of lock being requested (READ or WRITE).
      * @param txn_type The type and access pattern of the transaction.
      * @param given_timestamp The threshold timestamp (in milliseconds).
@@ -146,6 +148,7 @@ public:
      */
     double GetProbOfReadRefreshTriggerBeyondGivenTimestamp(
         double since_txn_start_ms,
+        double uncertainty_window_length_ms,
         LockToAcquire lock_to_acquire,
         const TxnType& txn_type,
         double given_timestamp) const;

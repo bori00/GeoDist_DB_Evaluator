@@ -87,7 +87,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases;
         TxnAccessType access_type = txn_type.GetAccessType();
         if (access_type == TxnAccessType::RW || access_type == TxnAccessType::RO) {
-            read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, LockToAcquire::READ, txn_type);
+            read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, cockroach_config::kUncertaintyWindowMs, LockToAcquire::READ, txn_type);
         } else {
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
@@ -101,6 +101,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             int read_attempt_read_refresh_count = 0;
 
             double timestamp_at_read_stall_trigger = 0.0;
+            double remaining_uncertainty_window_read = cockroach_config::kUncertaintyWindowMs - read_attempt_timestamp_push;
 
             if (read_attempt_timestamp_push > 0.0) {
                 read_attempt_read_refresh_count++;
@@ -117,7 +118,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh, read_attempt_timestamp_push, txn_type);
 
                 // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
-                prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, LockToAcquire::READ, txn_type, read_attempt_timestamp_push);
+                prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, cockroach_config::kUncertaintyWindowMs, LockToAcquire::READ, txn_type, read_attempt_timestamp_push);
 
                 double abort_latency_fail_read_read_refresh = timestamp_at_read_refresh;
                 if (!IsLocal(txn_type)) {
@@ -135,7 +136,6 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 timestamp_at_read_stall_trigger = timestamp_at_read_attempt;
             }
 
-            // Part 1.2: How much stall time on read attempt?
             DistributionOfLatency read_stall_time = (access_type == TxnAccessType::RW || access_type == TxnAccessType::RO)
                 ? GetStallTimeDistributionForWaitingForWriteIntent(timestamp_at_read_stall_trigger - read_attempt_timestamp_push, LockToAcquire::READ, txn_type)
                 : DistributionOfLatency(std::vector<ValueAndProb<double>>{ {0.0, 1.0} });
@@ -149,7 +149,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             }
             std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases;
             if (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW) {
-                write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type);
+                write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, remaining_uncertainty_window_read, LockToAcquire::WRITE, txn_type);
             } else {
                 write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
             }
@@ -179,7 +179,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh - read_attempt_timestamp_push, write_attempt_timestamp_push, txn_type);
 
                     // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
-                    prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
+                    prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, remaining_uncertainty_window_read, LockToAcquire::WRITE, txn_type, write_attempt_timestamp_push);
 
                     prob_no_abort_up_to_write_read_refresh *= prob_no_abort_at_write_read_refresh;
 
@@ -302,7 +302,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
     return DistributionOfLatency(performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(stall_events));
 }
 
-std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTrigger(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const {
+std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTrigger(double since_txn_start_ms, double uncertainty_window_length_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const {
     // All timestamps are considered relative to the start time of our transaction.
     // A read refresh is triggered when the blocker transaction has a logically higher timestamp than our transaction, so a timestamp > 0.
 
@@ -328,10 +328,10 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
 
                 // Blocker logical start time must be > 0: real_start_time + clock_error > 0.
                 // So real_start_time > -clock_error.
-                // It must also be within the uncertainty window: real_start_time + clock_error < kUncertaintyWindowMs.
-                // So real_start_time < kUncertaintyWindowMs - clock_error.
+                // It must also be within the uncertainty window: real_start_time + clock_error < uncertainty_window_length_ms.
+                // So real_start_time < uncertainty_window_length_ms - clock_error.
                 double min_start_time_ms = -clock_error;
-                double max_start_time_ms = std::min(real_max_start_time_ms, cockroach_config::kUncertaintyWindowMs - clock_error);
+                double max_start_time_ms = std::min(real_max_start_time_ms, uncertainty_window_length_ms - clock_error);
 
                 if (max_start_time_ms <= min_start_time_ms) {
                     continue;
@@ -466,11 +466,12 @@ double CockroachWithCCLatencyAndAbortEstimator::GetReadRefreshTime(const TxnType
 
 double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshTriggerBeyondGivenTimestamp(
     double since_txn_start_ms,
+    double uncertainty_window_length_ms,
     LockToAcquire lock_to_acquire,
     const TxnType& txn_type,
     double given_timestamp) const {
 
-    std::vector<ValueAndProb<double>> trigger_distribution = GetProbOfReadRefreshTrigger(since_txn_start_ms, lock_to_acquire, txn_type);
+    std::vector<ValueAndProb<double>> trigger_distribution = GetProbOfReadRefreshTrigger(since_txn_start_ms, uncertainty_window_length_ms, lock_to_acquire, txn_type);
 
     double total_prob = 0.0;
     for (const auto& vp : trigger_distribution) {
