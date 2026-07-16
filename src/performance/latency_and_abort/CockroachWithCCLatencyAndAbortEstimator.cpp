@@ -124,8 +124,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             // Part 2.1: How many read refreshes and to what timestamp do we push the timestamp?
             // To reduce the computational complexity, we don't consider all the different cases of read stall times, but just advance the timestamp by the average stall time.
             double timestamp_at_write_attempt = phase_latencies.no_contention_phase_1 + phase_latencies.read_timestamp_marked + read_stall_time.GetAverage();
-            if (not IsLocal(txn_type) && read_attempt_read_refresh_count > 0) {
-                timestamp_at_write_attempt += environment::kWRTTMs;
+            if (read_attempt_read_refresh_count > 0) {
+                timestamp_at_write_attempt += read_refresh_time_ms;
             }
             std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases;
             if (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW) {
