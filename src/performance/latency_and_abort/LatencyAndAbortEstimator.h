@@ -86,6 +86,8 @@ private:
 
 class DistributionOfLatency : public Latency {
 public:
+    DistributionOfLatency() : DistributionOfLatency({ValueAndProb<double>(0.0, 1.0)}) {}
+
     explicit DistributionOfLatency(const std::vector<ValueAndProb<double>>& values_and_probs) :
         kIncSortedValuesAndProbs(GetSortedValuesAndProbs(values_and_probs)),
         kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {
@@ -95,6 +97,11 @@ public:
         kIncSortedValuesAndProbs(MapToSortedVector(values_and_probs)),
         kPercentiles(GetPercentiles(kIncSortedValuesAndProbs)) {
     }
+
+    DistributionOfLatency(const DistributionOfLatency& distribution_of_latency) :
+        kIncSortedValuesAndProbs(distribution_of_latency.kIncSortedValuesAndProbs),
+        kPercentiles(distribution_of_latency.kPercentiles)
+    {}
 
     double GetPercentile(double boundary) const {
         auto it = kPercentiles.find(boundary);
@@ -164,6 +171,8 @@ public:
         }
         return DistributionOfLatency(normalized);
     }
+
+    std::vector<ValueAndProb<double>>& GetSortedValuesAndProbs();
 
 private:
     static inline const std::vector<double> kPercentileBoundaries = {0.25, 0.50, 0.75, 0.9, 0.99, 1.0};

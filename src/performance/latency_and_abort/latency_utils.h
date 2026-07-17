@@ -22,4 +22,48 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     const std::shared_ptr<Latency>& abort_latency,
     const std::shared_ptr<AbortRate>& abort_rate);
 
+/**
+ * @brief Calculates the overall distribution of the maximum latency when multiple independent events
+ *        can occur, assuming each event has a latency and a probability. Since the events can happen
+ *        simultaneously, the overall latency is the "dominant one" out of all events that occurred, i.e. maximum latency of all occurred events.
+ *        If no event occurs, the latency is 0.0.
+ * @param events A vector of latency and probability pairs.
+ * @return A vector of ValueAndProb<double> representing the maximum latency distribution.
+ */
+std::vector<ValueAndProb<double>> CalculateLatencyDistributionFromSetOfExclusiveEvents(
+    const std::vector<ValueAndProb<double>>& events);
+
+/**
+ * @brief Convolves two discrete probability distributions of latencies.
+ * @param dist_A First distribution as a vector of latency and probability pairs.
+ * @param dist_B Second distribution as a vector of latency and probability pairs.
+ * @return The convolved DistributionOfLatency.
+ */
+DistributionOfLatency ConvolveLatencyDistributions(
+    const std::vector<ValueAndProb<double>>& dist_A,
+    const std::vector<ValueAndProb<double>>& dist_B);
+
+/**
+ * @brief Unifies a set of latency distributions, each associated with the probability of it being effective.
+ *        Since the probabilities might not sum to 1.0, they are first normalized.
+ * @param distributions A vector of DistributionOfLatency and double probability pairs.
+ * @return The unified overall DistributionOfLatency.
+ */
+DistributionOfLatency UnifyLatencyDistributions(
+    const std::vector<ValueAndProb<DistributionOfLatency>>& distributions);
+
+/**
+ * @brief Calculates the probability that at least one conflict occurs among txn_count concurrent transactions,
+ *        given an individual conflict probability p_individual_conflict.
+ *        Formula: 1 - (1 - p_individual_conflict)^txn_count
+ */
+double GetConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count);
+
+/**
+ * @brief Calculates the probability that no conflict occurs among txn_count concurrent transactions,
+ *        given an individual conflict probability p_individual_conflict.
+ *        Formula: (1 - p_individual_conflict)^txn_count
+ */
+double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count);
+
 } // namespace performance::utils

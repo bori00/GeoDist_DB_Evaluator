@@ -826,4 +826,42 @@ TEST_F(ConflictProbEvaluatorTest, RegionXNewOrderRemoteVsNewOrderHomeTest) {
     EXPECT_NEAR(cp.prob_ww, expected_conflict, 1e-6);
 }
 
+TEST_F(ConflictProbEvaluatorTest, EvaluateAtLeastTwoKeysTest) {
+    auto pattern_a = std::make_shared<TxnGlobalDataAccessPattern>(10, 5);
+    auto pattern_b = std::make_shared<TxnGlobalDataAccessPattern>(8, 4);
+    GlobalDBSize db_size(2, 1000);
+
+    ConflictProbability cp1 = ConflictProbEvaluator::Evaluate(*pattern_a, *pattern_b, db_size);
+    ConflictProbability cp2 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*pattern_a, *pattern_b, db_size);
+
+    EXPECT_DOUBLE_EQ(cp2.prob_rw, cp1.prob_rw * cp1.prob_rw);
+    EXPECT_DOUBLE_EQ(cp2.prob_wr, cp1.prob_wr * cp1.prob_wr);
+    EXPECT_DOUBLE_EQ(cp2.prob_ww, cp1.prob_ww * cp1.prob_ww);
+
+    // Test that conflict probability on 2 keys is 0 if either txn accesses at most 1 key in total
+    auto pattern_c = std::make_shared<TxnGlobalDataAccessPattern>(1, 0); // 1 key accessed (read)
+    ConflictProbability cp3 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*pattern_a, *pattern_c, db_size);
+    EXPECT_DOUBLE_EQ(cp3.prob_rw, 0.0);
+    EXPECT_DOUBLE_EQ(cp3.prob_wr, 0.0);
+    EXPECT_DOUBLE_EQ(cp3.prob_ww, 0.0);
+
+    auto pattern_d = std::make_shared<TxnGlobalDataAccessPattern>(0, 1); // 1 key accessed (write)
+    ConflictProbability cp4 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*pattern_d, *pattern_b, db_size);
+    EXPECT_DOUBLE_EQ(cp4.prob_rw, 0.0);
+    EXPECT_DOUBLE_EQ(cp4.prob_wr, 0.0);
+    EXPECT_DOUBLE_EQ(cp4.prob_ww, 0.0);
+
+    // Test fine-grained check: pattern_e (reads=5, writes=1), pattern_f (reads=1, writes=5)
+    auto pattern_e = std::make_shared<TxnGlobalDataAccessPattern>(5, 1);
+    auto pattern_f = std::make_shared<TxnGlobalDataAccessPattern>(1, 5);
+    ConflictProbability cp_single = ConflictProbEvaluator::Evaluate(*pattern_e, *pattern_f, db_size);
+    ConflictProbability cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*pattern_e, *pattern_f, db_size);
+
+    EXPECT_GT(cp_two.prob_rw, 0.0);        // blocker reads = 5, blocked writes = 5
+    EXPECT_DOUBLE_EQ(cp_two.prob_rw, cp_single.prob_rw * cp_single.prob_rw);
+    EXPECT_DOUBLE_EQ(cp_two.prob_wr, 0.0); // blocker writes = 1 <= 1
+    EXPECT_DOUBLE_EQ(cp_two.prob_ww, 0.0); // blocker writes = 1 <= 1
 }
+
+}
+

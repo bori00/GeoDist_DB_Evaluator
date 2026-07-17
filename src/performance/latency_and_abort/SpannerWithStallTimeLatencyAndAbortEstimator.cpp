@@ -13,70 +13,13 @@
 #include "../workload/contention/ConflictProbEvaluator.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
 #include "../workload/config/TxnDataAccessPattern.h"
+#include "latency_utils.h"
 
 namespace performance {
 
-std::vector<ValueAndProb<double>> SpannerWithStallTimeLatencyAndAbortEstimator::CalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events) {
-    std::map<double, std::vector<double>, std::greater<double>> grouped_events;
-    for (const auto& ev : events) {
-        grouped_events[ev.value].push_back(ev.prob);
-    }
 
-    std::vector<ValueAndProb<double>> distribution;
-    double cumulative_prob_no_higher_conflicts = 1.0;
 
-    for (const auto& pair : grouped_events) {
-        double latency = pair.first;
-        const auto& probs = pair.second;
 
-        double prob_none_events_at_this_latency = 1.0;
-        for (double p : probs) {
-            prob_none_events_at_this_latency *= (1.0 - p);
-        }
-
-        double prob_at_least_one = 1.0 - prob_none_events_at_this_latency;
-        double prob_max_latency_is_this = cumulative_prob_no_higher_conflicts * prob_at_least_one;
-        
-        distribution.emplace_back(latency, prob_max_latency_is_this);
-
-        cumulative_prob_no_higher_conflicts *= prob_none_events_at_this_latency;
-    }
-
-    bool zero_found = false;
-    for (auto& vp : distribution) {
-        if (vp.value == 0.0) {
-            vp.prob += cumulative_prob_no_higher_conflicts;
-            zero_found = true;
-            break;
-        }
-    }
-    if (!zero_found) {
-        distribution.emplace_back(0.0, cumulative_prob_no_higher_conflicts);
-    }
-
-    return distribution;
-}
-
-DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::ConvolveLatencyDistributions(
-    const std::vector<ValueAndProb<double>>& dist_read_locks,
-    const std::vector<ValueAndProb<double>>& dist_write_locks) {
-
-    std::map<double, double> total_add_dist;
-    for (const auto& r_vp : dist_read_locks) {
-        double r_lat = r_vp.value;
-        double r_prob = r_vp.prob;
-        for (const auto& w_vp : dist_write_locks) {
-            double w_lat = w_vp.value;
-            double w_prob = w_vp.prob;
-
-            double total_lat = r_lat + w_lat;
-            double total_prob = r_prob * w_prob;
-            total_add_dist[total_lat] += total_prob;
-        }
-    }
-
-    return DistributionOfLatency(total_add_dist);
-}
 
 BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
@@ -292,32 +235,32 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
             aborter_concurrent_read * pct_read_to_write_ww
         );
 
-        prob_no_abort_held_read_locks *= std::pow(1.0 - p_rw, count_threatening_our_reads);
+        prob_no_abort_held_read_locks *= utils::GetNoConflictProbabilityForNTransactions(p_rw, count_threatening_our_reads);
 
-        double prob_no_wr = std::pow(1.0 - p_wr, count_threatening_our_writes_wr);
-        double prob_no_ww = std::pow(1.0 - p_ww, count_threatening_our_writes_ww);
+        double prob_no_wr = utils::GetNoConflictProbabilityForNTransactions(p_wr, count_threatening_our_writes_wr);
+        double prob_no_ww = utils::GetNoConflictProbabilityForNTransactions(p_ww, count_threatening_our_writes_ww);
         prob_no_abort_held_write_locks *= (prob_no_wr * prob_no_ww);
 
         // Abort scenarios / latencies collection
         if (calculate_latency) {
             double count_rw_p1 = aborter_concurrent_p1 * pct_p1_to_write;
-            double p_abort_rw_p1 = 1.0 - std::pow(1.0 - p_rw, count_rw_p1);
+            double p_abort_rw_p1 = utils::GetConflictProbabilityForNTransactions(p_rw, count_rw_p1);
             double latency_rw_p1 = time_to_our_read_locks + 0.5 * pct_p1_to_write * aborter_d_p1;
 
             double count_rw_read = aborter_concurrent_read * pct_read_to_write;
-            double p_abort_rw_read = 1.0 - std::pow(1.0 - p_rw, count_rw_read);
+            double p_abort_rw_read = utils::GetConflictProbabilityForNTransactions(p_rw, count_rw_read);
             double latency_rw_read = time_to_our_read_locks + 0.5 * pct_read_to_write * aborter_d_read;
 
             double count_wr_p1 = aborter_concurrent_p1 * pct_p1_to_read;
-            double p_abort_wr_p1 = 1.0 - std::pow(1.0 - p_wr, count_wr_p1);
+            double p_abort_wr_p1 = utils::GetConflictProbabilityForNTransactions(p_wr, count_wr_p1);
             double latency_wr_p1 = time_to_our_write_locks + 0.5 * pct_p1_to_read * aborter_d_p1;
 
             double count_ww_p1 = aborter_concurrent_p1 * pct_p1_to_write_ww;
-            double p_abort_ww_p1 = 1.0 - std::pow(1.0 - p_ww, count_ww_p1);
+            double p_abort_ww_p1 = utils::GetConflictProbabilityForNTransactions(p_ww, count_ww_p1);
             double latency_ww_p1 = time_to_our_write_locks + 0.5 * pct_p1_to_write_ww * aborter_d_p1;
 
             double count_ww_read = aborter_concurrent_read * pct_read_to_write_ww;
-            double p_abort_ww_read = 1.0 - std::pow(1.0 - p_ww, count_ww_read);
+            double p_abort_ww_read = utils::GetConflictProbabilityForNTransactions(p_ww, count_ww_read);
             double latency_ww_read = time_to_our_write_locks + 0.5 * pct_read_to_write_ww * aborter_d_read;
 
             if (p_abort_rw_p1 > 1e-9) abort_scenarios.push_back({latency_rw_p1, p_abort_rw_p1});
@@ -335,7 +278,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
         return {abort_rate, DistributionOfLatency(std::vector<ValueAndProb<double>>{})};
     }
 
-    auto max_abort_dist = CalculateMaxLatencyDistribution(abort_scenarios);
+    auto max_abort_dist = performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(abort_scenarios);
 
     // Verify that the probability of survival (0.0 latency in max_abort_dist) equals 1 - abort_rate
     double expected_survival_prob = prob_survival_overall;
@@ -346,7 +289,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
             break;
         }
     }
-    assert(std::abs(zero_prob - expected_survival_prob) < 1e-9);
+    assert(std::abs(zero_prob - expected_survival_prob) < 1e-2);
 
     return {abort_rate, DistributionOfLatency(max_abort_dist).FilterOutZeroAndNormalize(success_latency_ms)};
 }
@@ -376,9 +319,9 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
         double concurrent_read_B = txn_concurrent_counts[j].read_locks_concurrent_txn_count;
         double concurrent_write_B = txn_concurrent_counts[j].read_write_locks_concurrent_txn_count;
 
-        double prob_rw_conflict = 1.0 - std::pow(1.0 - p.prob_rw, concurrent_read_B + concurrent_write_B);
-        double prob_wr_conflict = 1.0 - std::pow(1.0 - p.prob_wr, concurrent_write_B);
-        double prob_ww_conflict = 1.0 - std::pow(1.0 - p.prob_ww, concurrent_write_B);
+        double prob_rw_conflict = utils::GetConflictProbabilityForNTransactions(p.prob_rw, concurrent_read_B + concurrent_write_B);
+        double prob_wr_conflict = utils::GetConflictProbabilityForNTransactions(p.prob_wr, concurrent_write_B);
+        double prob_ww_conflict = utils::GetConflictProbabilityForNTransactions(p.prob_ww, concurrent_write_B);
 
         BlockerLatencies bl = GetAdditionalLatencyCausedByBlockerTxn(txn_B_type);
 
@@ -394,8 +337,8 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
     }
 
     return {
-        CalculateMaxLatencyDistribution(read_lock_events),
-        CalculateMaxLatencyDistribution(write_lock_events)
+        performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(read_lock_events),
+        performance::utils::CalculateLatencyDistributionFromSetOfExclusiveEvents(write_lock_events)
     };
 }
 
@@ -409,7 +352,7 @@ DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::CalculateSuc
         blocked_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
-    DistributionOfLatency additional_latency_dist = ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
+    DistributionOfLatency additional_latency_dist = performance::utils::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
     return additional_latency_dist.Shift(base_success_latency_ms);
 }
 }

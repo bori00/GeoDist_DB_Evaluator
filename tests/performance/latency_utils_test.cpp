@@ -174,4 +174,128 @@ TEST(LatencyUtilsTest, NullInputsThrowTest) {
     }, std::invalid_argument);
 }
 
+TEST(LatencyUtilsTest, CalculateMaxLatencyDistributionTest) {
+    // Intuitively:
+    // If we have two independent conflict events:
+    // - Event 1: latency = 2.0, probability = 0.3
+    // - Event 2: latency = 3.0, probability = 0.2
+    //
+    // The maximum latency is:
+    // - 3.0 if Event 2 occurs -> prob = 0.2
+    // - 2.0 if Event 2 does not occur, but Event 1 does -> prob = (1 - 0.2) * 0.3 = 0.24
+    // - 0.0 if neither Event occurs -> prob = (1 - 0.2) * (1 - 0.3) = 0.8 * 0.7 = 0.56
+    std::vector<ValueAndProb<double>> events = {
+        {2.0, 0.3},
+        {3.0, 0.2}
+    };
+
+    auto distribution = CalculateLatencyDistributionFromSetOfExclusiveEvents(events);
+
+    ASSERT_EQ(distribution.size(), 3);
+
+    // Grouped and sorted in descending order
+    EXPECT_DOUBLE_EQ(distribution[0].value, 3.0);
+    EXPECT_DOUBLE_EQ(distribution[0].prob, 0.2);
+
+    EXPECT_DOUBLE_EQ(distribution[1].value, 2.0);
+    EXPECT_DOUBLE_EQ(distribution[1].prob, 0.24);
+
+    EXPECT_DOUBLE_EQ(distribution[2].value, 0.0);
+    EXPECT_DOUBLE_EQ(distribution[2].prob, 0.56);
+}
+
+TEST(LatencyUtilsTest, ConvolveLatencyDistributionsTest) {
+    std::vector<ValueAndProb<double>> dist_A = {
+        {10.0, 0.4},
+        {20.0, 0.6}
+    };
+    std::vector<ValueAndProb<double>> dist_B = {
+        {5.0, 0.3},
+        {15.0, 0.7}
+    };
+
+    auto convolved = ConvolveLatencyDistributions(dist_A, dist_B);
+    const auto& dist = convolved.GetDistribution();
+
+    // Combinations:
+    // - 10 + 5 = 15: prob = 0.4 * 0.3 = 0.12
+    // - 10 + 15 = 25: prob = 0.4 * 0.7 = 0.28
+    // - 20 + 5 = 25: prob = 0.6 * 0.3 = 0.18 -> Total 25: 0.28 + 0.18 = 0.46
+    // - 20 + 15 = 35: prob = 0.6 * 0.7 = 0.42
+    ASSERT_EQ(dist.size(), 3);
+    EXPECT_DOUBLE_EQ(dist[0].value, 15.0);
+    EXPECT_DOUBLE_EQ(dist[0].prob, 0.12);
+    EXPECT_DOUBLE_EQ(dist[1].value, 25.0);
+    EXPECT_DOUBLE_EQ(dist[1].prob, 0.46);
+    EXPECT_DOUBLE_EQ(dist[2].value, 35.0);
+    EXPECT_DOUBLE_EQ(dist[2].prob, 0.42);
+}
+
+TEST(LatencyUtilsTest, UnifyLatencyDistributionsTest) {
+    EXPECT_THROW({
+        UnifyLatencyDistributions({});
+    }, std::invalid_argument);
+
+    DistributionOfLatency dist1(std::vector<ValueAndProb<double>>{{10.0, 1.0}});
+    EXPECT_THROW({
+        UnifyLatencyDistributions({{dist1, 0.0}});
+    }, std::runtime_error);
+
+    DistributionOfLatency dist2(std::vector<ValueAndProb<double>>{{20.0, 1.0}});
+    
+    std::vector<ValueAndProb<DistributionOfLatency>> inputs = {
+        {dist1, 0.3},
+        {dist2, 0.5}
+    };
+
+    auto unified = UnifyLatencyDistributions(inputs);
+    const auto& dist = unified.GetDistribution();
+
+    ASSERT_EQ(dist.size(), 2);
+    EXPECT_DOUBLE_EQ(dist[0].value, 10.0);
+    EXPECT_DOUBLE_EQ(dist[0].prob, 0.375);
+    EXPECT_DOUBLE_EQ(dist[1].value, 20.0);
+    EXPECT_DOUBLE_EQ(dist[1].prob, 0.625);
+}
+
+TEST(LatencyUtilsTest, GetConflictProbabilityForNTransactionsTest) {
+    // 1. p = 0.0
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.0, 0.5), 0.0, 1e-9);
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.0, 2.0), 0.0, 1e-9);
+
+    // 2. p = 1.0
+    // N < 1: N = 0.5 -> 1 - (1 - 0.5 + 0.5 * (1 - 1.0)) = 0.5
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(1.0, 0.5), 0.5, 1e-9);
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(1.0, 2.0), 1.0, 1e-9);
+
+    // 3. p = 0.5 (middle)
+    // N < 1: N = 0.5 -> 1 - (1 - 0.5 + 0.5 * (1 - 0.5)) = 1 - 0.75 = 0.25
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.5, 0.5), 0.25, 1e-9);
+    // N >= 1: N = 2.0 -> 1 - 0.5^2 = 1 - 0.25 = 0.75
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.5, 2.0), 0.75, 1e-9);
+    
+    // N = 0.0
+    EXPECT_NEAR(GetConflictProbabilityForNTransactions(0.5, 0.0), 0.0, 1e-9);
+}
+
+TEST(LatencyUtilsTest, GetNoConflictProbabilityForNTransactionsTest) {
+    // 1. p = 0.0
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.0, 0.5), 1.0, 1e-9);
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.0, 2.0), 1.0, 1e-9);
+
+    // 2. p = 1.0
+    // N < 1: N = 0.5 -> 1 - 0.5 + 0.5 * (1 - 1.0) = 0.5
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(1.0, 0.5), 0.5, 1e-9);
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(1.0, 2.0), 0.0, 1e-9);
+
+    // 3. p = 0.5 (middle)
+    // N < 1: N = 0.5 -> 1 - 0.5 + 0.5 * (1 - 0.5) = 0.75
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.5, 0.5), 0.75, 1e-9);
+    // N >= 1: N = 2.0 -> 0.5^2 = 0.25
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.5, 2.0), 0.25, 1e-9);
+
+    // N = 0.0
+    EXPECT_NEAR(GetNoConflictProbabilityForNTransactions(0.5, 0.0), 1.0, 1e-9);
+}
+
 } // namespace performance::utils

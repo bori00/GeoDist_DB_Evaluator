@@ -73,19 +73,9 @@ private:
      */
     BlockerLatencies GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const;
 
-    /**
-     * @brief Computes the probability distribution of the maximum additional latency (stall time) 
-     *        in a lock acquisition phase.
-     */
-    static std::vector<ValueAndProb<double>> CalculateMaxLatencyDistribution(const std::vector<ValueAndProb<double>>& events);
 
-    /**
-     * @brief Convolves the probability distributions of additional latencies for read locks 
-     *        and write locks to calculate the distribution of total additional latency.
-     */
-    static DistributionOfLatency ConvolveLatencyDistributions(
-        const std::vector<ValueAndProb<double>>& dist_read_locks,
-        const std::vector<ValueAndProb<double>>& dist_write_locks);
+
+
 
     /**
      * @brief Calculates both the Wound-Wait abort rate and the probability distribution of abort latencies
