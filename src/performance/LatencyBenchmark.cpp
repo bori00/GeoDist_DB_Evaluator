@@ -5,6 +5,8 @@
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include "SunstormLatencyAndAbortEstimator.h"
+#include "CockroachNetworkingOnlyLatencyAndAbortEstimator.h"
+#include "CockroachWithCCLatencyAndAbortEstimator.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -34,6 +36,14 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
         } else if (model_name == "Sunstorm") {
             AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "CockroachNetworkingOnly") {
+            AddModel("CockroachNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "CockroachWithCC") {
+            AddModel("CockroachWithCC", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -66,6 +76,12 @@ void LatencyBenchmark::AddDefaultModels() {
     });
     AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
+    AddModel("CockroachNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
+    AddModel("CockroachWithCC", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
 }
 

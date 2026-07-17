@@ -28,8 +28,8 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     // 3. Run benchmark
     auto results = benchmark.Run();
     
-    // We added 5 default models, so we should get 5 results
-    ASSERT_EQ(results.size(), 5);
+    // We added 7 default models, so we should get 7 results
+    ASSERT_EQ(results.size(), 7);
     EXPECT_EQ(results[0].workload->name, "test_workload");
     EXPECT_EQ(results[0].success_latencies.size(), 1);
     EXPECT_EQ(results[0].abort_latencies.size(), 1);
@@ -199,7 +199,9 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
   ],
   "models": [
     "DSQL",
-    "SpannerNetworkingOnly"
+    "SpannerNetworkingOnly",
+    "CockroachNetworkingOnly",
+    "CockroachWithCC"
   ]
 })";
     cfg_file.close();
@@ -210,10 +212,12 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
 
     // 4. Run and assert
     auto results = benchmark.Run();
-    ASSERT_EQ(results.size(), 2);
+    ASSERT_EQ(results.size(), 4);
     EXPECT_EQ(results[0].workload->name, "wl_constructor_test");
     EXPECT_EQ(results[0].model_name, "DSQL");
     EXPECT_EQ(results[1].model_name, "SpannerNetworkingOnly");
+    EXPECT_EQ(results[2].model_name, "CockroachNetworkingOnly");
+    EXPECT_EQ(results[3].model_name, "CockroachWithCC");
 
     // Clean up
     std::remove(workload_filename.c_str());
