@@ -85,13 +85,16 @@ All of these are from the original CRDB paper, to the best of our understanding:
   * Returns `0.0` conflict probability if either the blocker or blocked transaction does not access at least two keys of the types required for a specific conflict type (RW, WR, WW).
 
 #### Estimating the number of concurrent transactions which can end up in a WW cycle
-We try to estimate how long is the time window in which transaction B can enter the write-stage, so that it can potentially form a WW cycle with transaction A (separately for eaxh txn type pair):
-* **Concurrency Time Windows**:
-  * **MR & MR**: If both transactions A and B are Multi-Region (`MR`), the time window duration is exactly **1 WRTT** (`environment::kWRTTMs`). This is because with probability `(region count - 1) / region count` they have a different home but they access data in a region to whi
-  * **SR / Mixed**: If at least one transaction is Single-Region (`SR`), the window is **5ms**.
-* **Cycle Scaling Factors**:
-  * **MR & MR**: scaled by `0.5 * (region count - 1) / region count`.
-  * **SR / Mixed**: scaled by `0.5`.
+We estimate the time window in which transaction B can enter the write stage such that it potentially forms a WW deadlock cycle with transaction A (evaluated per transaction type pair). Thus, we can estimate how many such transactions B are expected to form a cycle with A:
+* **For MR & MR Pairs (Dual Contributions)**:
+  Multi-Region transactions can deadlock in two distinct ways:
+  1. **Wide (Cross-Region) Deadlocks**: Occur when transactions homed in different regions attempt to acquire locks across multiple regions. Because lock requests take time to travel, if they start within **1 WRTT** (`environment::kWRTTMs`) of each other, they can lock their local keys first and then get stuck waiting on each other's remote keys. The probability of them having different home regions is $\frac{R-1}{R}$. We (conservatively) estimate the probability of both of them accessing data in each other's home region by $\frac{1}{R^2}$ Thus, this wide-concurrency contribution is scaled by a factor of $\frac{R-1}{R^3}$.
+  2. **Local (In-Region) Deadlocks**: Occur when transactions attempt to write to overlapping keys in the same region at almost the same time. Since local lock acquisition does not require cross-region network round-trips to start, they must start within a very small **constant 5ms window**. We estimate that only half of these transactions B will actually acquire the locks in the "wrong" order, by random chance, and thus, a scaling factor of **0.5** applies.
+  
+  The total expected cycles for an MR-MR pair is the sum of both the wide deadlock contribution and the local deadlock contribution.
+* **For SR / Mixed Pairs**:
+  If at least one transaction is Single-Region (`SR`), all conflicts are restricted within a single region. Therefore, only the local **5ms window** applies, scaled by a factor of **0.5**.
+
 * **Abort Rule**: Each cycle has a `0.5` chance of aborting the transaction. The deadlock abort probability after $N$ expected cycles is:
   $$P_{\text{deadlock\_abort}} = 1 - 0.5^N$$
 
