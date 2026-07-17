@@ -52,7 +52,8 @@ public:
     CockroachWithCCLatencyAndAbortEstimator(
         std::shared_ptr<const DBSize> db_size,
         const Workload& workload,
-        std::vector<ValueAndProb<double>> hlc_error_patterns = cockroach_config::kHLCRelativeErrorPatterns);
+        std::vector<ValueAndProb<double>> hlc_error_patterns = cockroach_config::kHLCRelativeErrorPatterns,
+        double uncertainty_window_ms = cockroach_config::kUncertaintyWindowMs);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
@@ -186,6 +187,7 @@ public:
 private:
     CockroachNetworkingOnlyLatencyAndAbortEstimator networking_estimator;
     std::vector<ValueAndProb<double>> hlc_error_patterns;
+    double uncertainty_window_ms;
 
     std::vector<std::shared_ptr<DistributionOfLatency>> additional_success_latencies;
     std::vector<std::shared_ptr<DistributionOfLatency>> read_refresh_abort_latencies;

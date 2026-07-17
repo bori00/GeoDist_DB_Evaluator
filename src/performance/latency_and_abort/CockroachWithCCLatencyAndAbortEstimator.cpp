@@ -16,10 +16,12 @@ namespace performance {
 CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator(
     std::shared_ptr<const DBSize> db_size,
     const Workload& workload,
-    std::vector<ValueAndProb<double>> hlc_error_patterns)
+    std::vector<ValueAndProb<double>> hlc_error_patterns,
+    double uncertainty_window_ms)
     : LatencyAndAbortEstimator(db_size, workload),
       networking_estimator(std::move(db_size), workload),
-      hlc_error_patterns(std::move(hlc_error_patterns)) {
+      hlc_error_patterns(std::move(hlc_error_patterns)),
+      uncertainty_window_ms(uncertainty_window_ms) {
     
     double rel_sum = 0.0;
     for (const auto& pattern : this->hlc_error_patterns) {
@@ -87,7 +89,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         std::vector<ValueAndProb<double>> read_attempt_timestamp_push_and_prob_cases;
         TxnAccessType access_type = txn_type.GetAccessType();
         if (access_type == TxnAccessType::RW || access_type == TxnAccessType::RO) {
-            read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, cockroach_config::kUncertaintyWindowMs, OperationToExecute::READ, txn_type);
+            read_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_read_attempt, uncertainty_window_ms, OperationToExecute::READ, txn_type);
         } else {
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
@@ -101,6 +103,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             int read_attempt_read_refresh_count = 0;
 
             double timestamp_at_read_stall_trigger = 0.0;
+            double remaining_window_read = uncertainty_window_ms - read_attempt_timestamp_push;
 
             if (read_attempt_timestamp_push > 0.0) {
                 read_attempt_read_refresh_count++;
@@ -117,7 +120,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh, read_attempt_timestamp_push, txn_type);
 
                 // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
-                prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, cockroach_config::kUncertaintyWindowMs, OperationToExecute::READ, txn_type, read_attempt_timestamp_push);
+                prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, uncertainty_window_ms, OperationToExecute::READ, txn_type, read_attempt_timestamp_push);
 
                 double abort_latency_fail_read_read_refresh = timestamp_at_read_refresh;
                 if (!IsLocal(txn_type)) {
@@ -148,7 +151,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             }
             std::vector<ValueAndProb<double>> write_attempt_timestamp_push_and_prob_cases;
             if (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW) {
-                write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, cockroach_config::kUncertaintyWindowMs - read_attempt_timestamp_push, OperationToExecute::WRITE, txn_type);
+                write_attempt_timestamp_push_and_prob_cases = GetProbOfReadRefreshTrigger(timestamp_at_write_attempt - read_attempt_timestamp_push, uncertainty_window_ms - read_attempt_timestamp_push, OperationToExecute::WRITE, txn_type);
             } else {
                 write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
             }
@@ -178,7 +181,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshFailing(timestamp_at_read_refresh - read_attempt_timestamp_push, write_attempt_timestamp_push, txn_type);
 
                     // Part 1.2.2: We consider that the read refresh also fails if it triggers a second (cascading) read refresh.
-                    prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, cockroach_config::kUncertaintyWindowMs - read_attempt_timestamp_push, OperationToExecute::WRITE, txn_type, write_attempt_timestamp_push);
+                    prob_no_abort_at_write_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh - read_attempt_timestamp_push, uncertainty_window_ms - read_attempt_timestamp_push, OperationToExecute::WRITE, txn_type, write_attempt_timestamp_push);
 
                     prob_no_abort_up_to_write_read_refresh *= prob_no_abort_at_write_read_refresh;
 

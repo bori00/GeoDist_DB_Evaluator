@@ -984,4 +984,36 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ROAndRWMixDeadlockAndReadRefre
     EXPECT_GT(add_success_latencies[0]->GetAverage(), 0.0);
 }
 
+TEST(CockroachWithCCLatencyAndAbortEstimatorTest, InjectableUncertaintyWindowTest) {
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
+    std::vector<TxnTypeAndData> txn_types = { {txn_rw, 1.0} };
+    
+    auto workload = std::make_shared<Workload>(1000, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 100);
+
+    // No clock error scenario: relative clock error = 0.0
+    std::vector<ValueAndProb<double>> error_patterns = { {0.0, 1.0} };
+    
+    // Injected uncertainty window = 100.0 ms
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator_custom(db_size, *workload, error_patterns, 100.0);
+    auto trigger_cases_custom = cc_estimator_custom.GetProbOfReadRefreshTrigger(600.0, 100.0, OperationToExecute::READ, txn_rw);
+    auto dist_custom = DistributionOfLatency(trigger_cases_custom);
+    
+    // Default uncertainty window = 500.0 ms (when omitted)
+    CockroachWithCCLatencyAndAbortEstimator cc_estimator_default(db_size, *workload, error_patterns);
+    auto trigger_cases_default = cc_estimator_default.GetProbOfReadRefreshTrigger(600.0, 500.0, OperationToExecute::READ, txn_rw);
+    auto dist_default = DistributionOfLatency(trigger_cases_default);
+
+    // Verify that both have non-zero average push latencies
+    EXPECT_GT(dist_custom.GetAverage(), 0.0);
+    EXPECT_GT(dist_default.GetAverage(), 0.0);
+
+    // A smaller uncertainty window limits the maximum push size (50ms vs 250ms), 
+    // so the average push latency for custom (100ms window) must be strictly less than default (500ms window).
+    EXPECT_LT(dist_custom.GetAverage(), dist_default.GetAverage());
+}
+
 } // namespace performance
