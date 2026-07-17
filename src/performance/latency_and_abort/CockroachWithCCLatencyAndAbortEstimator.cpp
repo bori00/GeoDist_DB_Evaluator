@@ -262,7 +262,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
         double real_min_start_time_ms = since_txn_start_ms - txn_type_time_to_write_intent_stage_ms - txn_type_write_intent_stage_length_ms;
         double real_max_start_time_ms = since_txn_start_ms - txn_type_time_to_write_intent_stage_ms;
 
-        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(*kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, *stalled_txn_type.kTxnDataAccessPattern, *kDBSize);
+        ConflictProbability conflict_probs = GetConflictProbability(kWorkload.kTxnTypes[i].kTxnType, stalled_txn_type);
         double conflict_prob_per_txn = lock_to_acquire == OperationToExecute::READ ? conflict_probs.prob_wr : conflict_probs.prob_ww;
 
         for (const ValueAndProb<double>& clock_error_and_prob : hlc_error_patterns) {
@@ -316,7 +316,7 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
         double txn_type_time_to_write_intent_stage_ms = txn_type_phase_latencies.no_contention_phase_1 + txn_type_phase_latencies.read_timestamp_marked;
         double txn_type_write_intent_stage_length_ms = txn_type_phase_latencies.write_intent_stored;
 
-        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(*kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, *txn_type.kTxnDataAccessPattern, *kDBSize);
+        ConflictProbability conflict_probs = GetConflictProbability(kWorkload.kTxnTypes[i].kTxnType, txn_type);
 
         if (lock_to_acquire == OperationToExecute::READ) {
             // WR conflict: blocker writes, we read. The blocker may have a write intent or may have committed already, both cases trigger a read refresh.
@@ -414,10 +414,7 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
         const auto& txn_type_phase_latencies = networking_estimator.GetPhaseLatencies(kWorkload.kTxnTypes[i].kTxnType);
         double txn_type_time_to_commit_ms = txn_type_phase_latencies.no_contention_phase_1 + txn_type_phase_latencies.read_timestamp_marked + txn_type_phase_latencies.write_intent_stored + txn_type_phase_latencies.no_contention_phase_2;
 
-        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(
-            *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
-            *txn_type.kTxnDataAccessPattern,
-            *kDBSize);
+        ConflictProbability conflict_probs = GetConflictProbability(kWorkload.kTxnTypes[i].kTxnType, txn_type);
         double conflict_prob_per_txn = conflict_probs.prob_wr;
 
         for (const ValueAndProb<double>& clock_error_and_prob : hlc_error_patterns) {
@@ -506,11 +503,21 @@ double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLen
         bool is_mr_b = (txn_type_b.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
         double txn_b_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[b_idx].kProportion;
 
-        ConflictProbability cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(
-            *txn_type_a.kTxnDataAccessPattern,
-            *txn_type_b.kTxnDataAccessPattern,
-            *kDBSize
-        );
+        ConflictProbability cp_two;
+        if (txn_type_a.kTxnDataAccessPattern && txn_type_b.kTxnDataAccessPattern) {
+            cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(
+                *txn_type_a.kTxnDataAccessPattern,
+                *txn_type_b.kTxnDataAccessPattern,
+                *kDBSize
+            );
+        } else {
+            ConflictProbability single_key_prob = GetConflictProbability(txn_type_idx, b_idx);
+            cp_two = ConflictProbability{
+                single_key_prob.prob_rw * single_key_prob.prob_rw,
+                single_key_prob.prob_wr * single_key_prob.prob_wr,
+                single_key_prob.prob_ww * single_key_prob.prob_ww
+            };
+        }
 
         if (is_mr_a && is_mr_b) {
             auto region_count = static_cast<double>(kDBSize->kRegionCount);
