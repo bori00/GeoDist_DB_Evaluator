@@ -9,6 +9,7 @@
 #include "CockroachWithCCLatencyAndAbortEstimator.h"
 #include <iostream>
 #include <cstdlib>
+#include <chrono>
 
 namespace performance {
 
@@ -90,11 +91,13 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
     size_t evaluated_count = 0;
     for (const auto& b_workload : workloads_) {
         if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
+        std::vector<std::pair<std::string, long long>> model_durations;
         for (const auto& model_pair : models_) {
             const auto& model_name = model_pair.first;
             const auto& creator = model_pair.second;
             
             try {
+                auto start_time = std::chrono::high_resolution_clock::now();
                 auto estimator = creator(b_workload->db_size, *b_workload->workload);
                 auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
                 auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
@@ -109,6 +112,9 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                     overall_lats,
                     abort_rates
                 });
+                auto end_time = std::chrono::high_resolution_clock::now();
+                auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
+                model_durations.push_back({model_name, duration_ms});
             } catch (const std::exception& e) {
                 std::cerr << "Error running model '" << model_name << "' on workload '" << b_workload->name << "': " << e.what() << "\n";
                 std::exit(1);
@@ -119,6 +125,9 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
         }
         evaluated_count++;
         std::cout << "Evaluated workload " << evaluated_count << "/" << workloads_.size() << ": " << b_workload->name << std::endl;
+        for (const auto& md : model_durations) {
+            std::cout << "  - Model '" << md.first << "' took " << md.second << " ms" << std::endl;
+        }
     }
     return results;
 }
