@@ -1,4 +1,5 @@
 #include "latency_utils.h"
+#include "math_utils.h"
 #include <map>
 #include <vector>
 #include <stdexcept>
@@ -32,7 +33,8 @@ std::vector<ValueAndProb<double>> Convolve(
 DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     const std::shared_ptr<Latency>& success_latency,
     const std::shared_ptr<Latency>& abort_latency,
-    const std::shared_ptr<AbortRate>& abort_rate) {
+    const std::shared_ptr<AbortRate>& abort_rate,
+    double bin_size_ms) {
 
     if (!success_latency) {
         throw std::invalid_argument("success_latency pointer cannot be null");
@@ -44,8 +46,8 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
         throw std::invalid_argument("abort_rate pointer cannot be null");
     }
 
-    std::vector<ValueAndProb<double>> success_dist = success_latency->GetDistribution();
-    std::vector<ValueAndProb<double>> abort_dist = abort_latency->GetDistribution();
+    std::vector<ValueAndProb<double>> success_dist = math::Quantize(success_latency->GetDistribution(), bin_size_ms);
+    std::vector<ValueAndProb<double>> abort_dist = math::Quantize(abort_latency->GetDistribution(), bin_size_ms);
 
     // Track the distribution of failing the first n-1 attempts
     // For n=1, we have convolved 0 failures, which has latency 0.0 with probability 1.0

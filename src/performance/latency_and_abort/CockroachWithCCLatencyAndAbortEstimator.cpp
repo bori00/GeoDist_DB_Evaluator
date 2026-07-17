@@ -315,7 +315,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
 void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
     for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
-        double prob = 0.0; // GetProbOfAbortDueToDeadlock(i);
+        double prob = GetProbOfAbortDueToDeadlock(i);
         deadlock_abort_rates[i] = std::make_shared<AbortRate>(prob);
 
         const auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
@@ -678,6 +678,19 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeFinalLatenciesAndAbortRates
     auto end_time = std::chrono::high_resolution_clock::now();
     auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
     std::cout << "Get Final Latencies - End: " << duration_ms << std::endl;
+}
+
+std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetOverallLatencyForTransactionTypes() {
+    std::vector<std::shared_ptr<Latency>> overall_latencies;
+    overall_latencies.reserve(success_latencies.size());
+
+    for (size_t i = 0; i < success_latencies.size(); ++i) {
+        auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
+            success_latencies[i], abort_latencies[i], abort_rates[i], 10.0
+        );
+        overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
+    }
+    return overall_latencies;
 }
 
 } // namespace performance
