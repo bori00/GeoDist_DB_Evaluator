@@ -96,7 +96,7 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
         ConflictProbability cp = GetConflictProbability(a_idx, txn_B_idx);
         double p_rw = cp.prob_rw;
         double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, D_a + D_b);
-        p_no_in *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_A);
+        p_no_in *= std::pow(1.0 - p_rw, nr_concurrent_A);
     }
     double p_in = 1.0 - p_no_in;
 
@@ -115,7 +115,7 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
         // D_C + pre_commit_time_B - pre_commit_time_C.
         double nr_concurrent_earlier_commit_C = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_C, D_c + pre_commit_in_DB_latencies_ms_[txn_B_idx] - pre_commit_in_DB_latencies_ms_[c_idx]);
 
-        p_no_out_and_commit *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_earlier_commit_C);
+        p_no_out_and_commit *= std::pow(1.0 - p_rw, nr_concurrent_earlier_commit_C);
     }
     double p_out_and_commit = 1.0 - p_no_out_and_commit;
 

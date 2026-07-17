@@ -172,23 +172,4 @@ DistributionOfLatency UnifyLatencyDistributions(
     return DistributionOfLatency(combined_map);
 }
 
-double GetConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
-    return 1.0 - GetNoConflictProbabilityForNTransactions(p_individual_conflict, txn_count);
-}
-
-double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
-    assert(txn_count >= 0);
-    if (txn_count >= 1.0) {
-        return std::pow(1.0 - p_individual_conflict, txn_count);
-    } else {
-        // With prob 1-txn_count, there are no transactions at all.
-        // With prob txn_count there is one transaction, which
-        // Formula: (1 - txn_count) + txn_count * (1 - p_individual_conflict)
-        // Simplified formula: 1 - txn_count * p_individual_conflict
-        // Note: if we assumed that txns are arriving according to a Poisson distribution
-        // with rate N=txn_count, we'd get the formula e^(-N*p). Our formula is a first order approximation of this one.
-        return (1 - txn_count) + txn_count * (1 - p_individual_conflict);
-    }
-}
-
 } // namespace performance::utils
