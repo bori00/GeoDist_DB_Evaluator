@@ -144,22 +144,43 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLat
     EXPECT_DOUBLE_EQ(cat_rw_local_mrr.no_contention_phase_2_ms, 0.0);
 
     // Case 6: RW transaction, Remote, MRR
-    // Map: {0.5, 0.1, 1.5, 0.0}
+    // Map: {0.5, 1.0, 1.5, 0.0}
     // no_contention_phase_1 = 0.5 * 200 = 100.0
-    // read_timestamp_marked = 0.1 * 200 + compute (6.0) = 26.0
+    // read_timestamp_marked = 1.0 * 200 + compute (6.0) = 206.0
     // write_intent_stored = 1.5 * 200 = 300.0
     // no_contention_phase_2 = 0.0
-    // success = 426.0 ms
+    // success = 606.0 ms
     TxnGeoCategory geo_remote_mrr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_rw_remote_mrr(geo_remote_mrr, access_pattern_rw_remote, "RW-Remote-MRR");
     CockroachNetworkingOnlyLatencyCategory cat_rw_remote_mrr(txn_rw_remote_mrr);
     cat_rw_remote_mrr.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_remote_mrr.success_latency_ptr)->kLatencyMs, 426.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_remote_mrr.success_latency_ptr)->kLatencyMs, 606.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.no_contention_phase_1_ms, 100.0);
-    EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.read_timestamp_marked_ms, 26.0);
+    EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.read_timestamp_marked_ms, 206.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.write_intent_stored_ms, 300.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.no_contention_phase_2_ms, 0.0);
+
+    // Case 7: RW transaction, Mixed read (Local) and write (Remote), SRR
+    // distribution = {SR, MR}, locality = Home, replication = SRR
+    // read_locality = Local, write_locality = Remote, replication = SRR
+    // Map: {{CockroachLocality::Local, CockroachLocality::Remote, TransactionDataReplication::SRR}, {0.0, 0.5, 0.5, 0.0}}
+    // no_contention_phase_1 = 0.0 * 200 + read (6.0) = 6.0
+    // read_timestamp_marked = 0.5 * 200 + compute (6.0) = 106.0
+    // write_intent_stored = 0.5 * 200 = 100.0
+    // no_contention_phase_2 = 0.0
+    // success = 212.0 ms
+    auto access_pattern_rw_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
+    TxnGeoCategory geo_mixed_srr(TxnDataDistribution(TxnDataDistribution::SR, TxnDataDistribution::MR), TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw_mixed_srr(geo_mixed_srr, access_pattern_rw_mr, "RW-Mixed-SRR");
+    CockroachNetworkingOnlyLatencyCategory cat_rw_mixed_srr(txn_rw_mixed_srr);
+    cat_rw_mixed_srr.CalculateLatencies();
+
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_mixed_srr.success_latency_ptr)->kLatencyMs, 212.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.no_contention_phase_1_ms, 6.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.read_timestamp_marked_ms, 106.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.write_intent_stored_ms, 100.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.no_contention_phase_2_ms, 0.0);
 }
 
 // 3. Verify estimator class GetPhaseLatencies method

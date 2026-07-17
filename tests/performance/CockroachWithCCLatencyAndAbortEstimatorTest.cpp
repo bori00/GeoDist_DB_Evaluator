@@ -418,16 +418,31 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetReadRefreshTimeTest) {
     TxnGeoCategory geo_remote(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_remote(geo_remote, access_pattern_remote_rw, "RemoteTxn");
 
-    std::vector<TxnTypeAndData> txn_types = { {txn_local, 0.5}, {txn_remote, 0.5} };
+    // 3. Mixed transaction (SR read distribution, MR write distribution, Home locality)
+    TxnGeoCategory geo_mixed(TxnDataDistribution(TxnDataDistribution::SR, TxnDataDistribution::MR), TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_mixed(geo_mixed, access_pattern_remote_rw, "MixedTxn");
+
+    std::vector<TxnTypeAndData> txn_types = { {txn_local, 0.33}, {txn_remote, 0.33}, {txn_mixed, 0.34} };
     auto workload = std::make_shared<Workload>(1000, txn_types);
     auto db_size = std::make_shared<GlobalDBSize>(100000000, 1);
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
 
     EXPECT_TRUE(cc_estimator.IsLocal(txn_local));
     EXPECT_FALSE(cc_estimator.IsLocal(txn_remote));
+    EXPECT_FALSE(cc_estimator.IsLocal(txn_mixed));
+
+    EXPECT_TRUE(cc_estimator.IsReadLocal(txn_local));
+    EXPECT_TRUE(cc_estimator.IsWriteLocal(txn_local));
+
+    EXPECT_FALSE(cc_estimator.IsReadLocal(txn_remote));
+    EXPECT_FALSE(cc_estimator.IsWriteLocal(txn_remote));
+
+    EXPECT_TRUE(cc_estimator.IsReadLocal(txn_mixed));
+    EXPECT_FALSE(cc_estimator.IsWriteLocal(txn_mixed));
 
     EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_local), environment::kInRegionTxnReadTimeMs);
     EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_remote), environment::kWRTTMs);
+    EXPECT_DOUBLE_EQ(cc_estimator.GetReadRefreshTime(txn_mixed), environment::kInRegionTxnReadTimeMs);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerBeyondGivenTimestampTest) {
