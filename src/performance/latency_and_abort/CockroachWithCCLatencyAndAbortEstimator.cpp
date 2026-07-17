@@ -15,39 +15,56 @@
 namespace performance {
 
 namespace {
-void FilterTopCases(std::vector<ValueAndProb<double>>& cases, size_t max_cases = 5) {
-    if (cases.size() <= max_cases) return;
+void FilterTopCases(std::vector<ValueAndProb<double>>& cases, double coverage_fraction = 0.9999) {
+    if (cases.size() <= 2) return;
 
-    ValueAndProb<double> zero_case(0.0, 0.0);
-    bool found_zero = false;
-    std::vector<ValueAndProb<double>> other_cases;
-    other_cases.reserve(cases.size());
-
+    // Find the zero-case
+    double zero_case_prob = 0.0;
     for (const auto& c : cases) {
         if (c.value == 0.0) {
-            zero_case = c;
-            found_zero = true;
-        } else {
-            other_cases.push_back(c);
+            zero_case_prob = c.prob;
+            break;
         }
     }
 
-    std::sort(other_cases.begin(), other_cases.end(), [](const ValueAndProb<double>& a, const ValueAndProb<double>& b) {
+    double total_refresh_prob = 1.0 - zero_case_prob;
+    double threshold = 1.0 - total_refresh_prob * (1.0 - coverage_fraction);
+
+    // Sort all cases by probability descending
+    std::vector<ValueAndProb<double>> sorted_cases = cases;
+    std::sort(sorted_cases.begin(), sorted_cases.end(), [](const ValueAndProb<double>& a, const ValueAndProb<double>& b) {
         return a.prob > b.prob;
     });
 
-    size_t keep_count = max_cases - (found_zero ? 1 : 0);
-    if (other_cases.size() > keep_count) {
-        other_cases.erase(other_cases.begin() + keep_count, other_cases.end());
-    }
-
     std::vector<ValueAndProb<double>> kept_cases;
-    kept_cases.reserve(max_cases);
-    if (found_zero) {
-        kept_cases.push_back(zero_case);
-    }
-    kept_cases.insert(kept_cases.end(), other_cases.begin(), other_cases.end());
+    double accumulated_prob = 0.0;
 
+    for (size_t i = 0; i < sorted_cases.size(); ++i) {
+        kept_cases.push_back(sorted_cases[i]);
+        accumulated_prob += sorted_cases[i].prob;
+        if (accumulated_prob >= threshold && kept_cases.size() >= 2) {
+            break;
+        }
+    }
+
+    // Always ensure the zero-case (0.0) is included
+    bool zero_found = false;
+    for (const auto& c : kept_cases) {
+        if (c.value == 0.0) {
+            zero_found = true;
+            break;
+        }
+    }
+    if (!zero_found) {
+        for (const auto& c : cases) {
+            if (c.value == 0.0) {
+                kept_cases.push_back(c);
+                break;
+            }
+        }
+    }
+
+    // Renormalize
     double total_prob = 0.0;
     for (const auto& c : kept_cases) {
         total_prob += c.prob;
@@ -142,7 +159,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
 
-        FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 5);
+        FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 0.99);
 
         std::cout << "Read Read refresh scenarios count: " << read_attempt_timestamp_push_and_prob_cases.size() << std::endl;
 
@@ -208,7 +225,14 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
             }
 
-            FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 5);
+            double ignorable_prob = 0.1;
+            if (read_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh > 0.5) {
+                ignorable_prob = 0.01;
+            } else if (read_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh > 0.1) {
+                ignorable_prob = 0.05;
+            }
+
+            FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 1.0 - ignorable_prob);
 
             std::cout << "Write Read refresh scenarios count: " << write_attempt_timestamp_push_and_prob_cases.size() << std::endl;
 
