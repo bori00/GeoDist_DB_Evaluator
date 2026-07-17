@@ -7,6 +7,7 @@
 #include <vector>
 #include <variant>
 #include <stdexcept>
+#include <iostream>
 
 namespace performance {
 
@@ -17,26 +18,23 @@ public:
      * @param constant_rate The constant abort rate (must be between 0.0 and 1.0).
      */
     explicit AbortRate(double constant_rate)
-        : rate_(constant_rate) {
-        if (constant_rate < 0.0 || constant_rate > 1.0) {
-            throw std::invalid_argument("Constant abort rate must be between 0.0 and 1.0");
-        }
+        : rate_(ClampIfNeeded(constant_rate)) {
     }
 
     /**
      * @brief Construct an AbortRate with attempt-specific abort rates.
      * @param attempt_rates Vector of abort rates for successive attempts (must be non-empty and between 0.0 and 1.0).
      */
-    explicit AbortRate(const std::vector<double>& attempt_rates)
-        : rate_(attempt_rates) {
+    explicit AbortRate(const std::vector<double>& attempt_rates) {
         if (attempt_rates.empty()) {
             throw std::invalid_argument("Attempt rates vector cannot be empty");
         }
+        std::vector<double> clamped_rates;
+        clamped_rates.reserve(attempt_rates.size());
         for (double r : attempt_rates) {
-            if (r < 0.0 || r > 1.0) {
-                throw std::invalid_argument("Attempt abort rate must be between 0.0 and 1.0");
-            }
+            clamped_rates.push_back(ClampIfNeeded(r));
         }
+        rate_ = clamped_rates;
     }
 
     /**
@@ -86,6 +84,19 @@ public:
     }
 
 private:
+    static double ClampIfNeeded(double rate) {
+        if (rate >= -1e-5 && rate < 0.0) {
+            return 0.0;
+        }
+        if (rate > 1.0 && rate <= 1.0 + 1e-5) {
+            return 1.0;
+        }
+        if (rate < 0.0 || rate > 1.0) {
+            throw std::invalid_argument("Constant abort rate must be between 0.0 and 1.0");
+        }
+        return rate;
+    }
+
     std::variant<double, std::vector<double>> rate_;
 };
 
