@@ -77,6 +77,39 @@ All of these are from the original CRDB paper, to the best of our understanding:
 * **Uncertainty Window Shrinking**: Because the end of the uncertainty window is fixed in physical time, if the transaction's logical read timestamp is pushed forward by a read refresh, the remaining uncertainty window length relative to the new logical timestamp shrinks:
   $$\text{RemainingUncertaintyWindow} = \text{kUncertaintyWindowMs} - \text{TotalPush}$$
 
+### 3.1.1. Implementation Details of CC Rules
+
+The concurrency control rules are computed using a set of dedicated helper functions, unified inside the core pipeline method `ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail()`.
+
+#### 1. Core Pipeline: `ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail()`
+This method coordinates the lifecycle of a transaction across its **read** and **write** phases, to get the total additional latency due to read refreshes and stall times (compared to the networking only model):
+* **Read Phase**:
+  1. Calls `GetProbOfReadRefreshTrigger()` for `OperationToExecute::READ` to evaluate the probability of a timestamp push during read lock acquisition. This returns a set of candidate push-amount scenarios.
+  2. For each push scenario, it evaluates whether the read refresh succeeds or aborts:
+     * **Failure Aborts**: Calls `GetProbOfReadRefreshFailing()` to determine the probability that a blocker transaction committed a write in the logical interval.
+     * **Cascading Aborts**: Calls `GetProbOfReadRefreshTriggerBeyondGivenTimestamp()` to check if a subsequent conflict pushes the logical timestamp beyond the original uncertainty window.
+  3. Computes the transaction stall time using `GetStallTimeDistributionForWaitingForWriteIntent()`.
+* **Write Phase**:
+  1. Advances the logical time to the write attempt stage, accounting for the average read stall and read refresh latency.
+  2. If the transaction writes (`WO` or `RW`), it calls `GetProbOfReadRefreshTrigger()` for `OperationToExecute::WRITE` to determine if a write conflict pushes the logical timestamp.
+  3. Computes the write-phase stall distribution using `GetStallTimeDistributionForWaitingForWriteIntent()`.
+  4. Convolves the read and write stall distributions to yield the total stall latency, and adds the total read refresh-caused delays to get the total additional latency. 
+
+#### 2. Refresh Trigger: `GetProbOfReadRefreshTrigger()`
+Estimates the probability distribution of logical timestamp pushes:
+* **For `OperationToExecute::READ` (WR Conflicts)**: A read refresh is triggered if a concurrent transaction writes to the same key with a higher logical timestamp within the uncertainty window ($0 < \text{Logical}_{\text{blocker}} - \text{Logical}_{\text{our}} < \text{uncertainty\_window\_length\_ms}$).
+* **For `OperationToExecute::WRITE` (RW/WW Conflicts)**: A write refresh is triggered if a concurrent transaction has read the key with a higher logical timestamp (RW) or committed a value (WW).
+* Under each clock drift scenario in `hlc_error_patterns`, it calculates the real-time range of conflicting blocker starts, computes the concurrent blocker transaction count, and evaluates conflict probability.
+
+#### 3. Refresh Failure Check: `GetProbOfReadRefreshFailing()`
+Evaluates whether a logical timestamp push is invalid (resulting in a transaction abort). A read refresh fails if a concurrent transaction committed a write to the read keys with a logical timestamp in $(0, \text{new\_timestamp\_ms})$. It maps the physical overlap interval and uses the conflict probabilities to evaluate the chance that at least one such transaction committed.
+
+#### 4. Cascading Refresh Check: `GetProbOfReadRefreshTriggerBeyondGivenTimestamp()`
+Determines the probability that a cascading conflict pushes the logical timestamp beyond the timestamp to which a push was already triggered.
+
+#### 5. Stall Evaluation: `GetStallTimeDistributionForWaitingForWriteIntent()`
+Estimates the probability and duration of physical stalls when encountering uncommitted write intents. A stall is triggered if the blocker's logical timestamp is lower than ours ($\text{Logical}_{\text{blocker}} - \text{Logical}_{\text{our}} < 0$). Under each clock drift scenario, it checks if the blocker started before ours logically, and computes the blocker commit delay (the remaining time until the blocker commits), convolving these delays into a discrete latency distribution.
+
 ### 3.2. Deadlock Abort Model (Write-Write Cycles of Length 2)
 
 #### Conflict Evaluator Extension
