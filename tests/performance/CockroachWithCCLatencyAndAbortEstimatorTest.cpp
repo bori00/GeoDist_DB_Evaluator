@@ -73,7 +73,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
     auto db_size = std::make_shared<GlobalDBSize>(1, 100);
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
-    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(150.0, LockToAcquire::READ, txn_ro);
+    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(150.0, OperationToExecute::READ, txn_ro);
     
     EXPECT_DOUBLE_EQ(dist.GetAverage(), 0.0);
     ASSERT_EQ(dist.GetDistribution().size(), 1);
@@ -95,7 +95,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
     
-    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, LockToAcquire::WRITE, txn_rw);
+    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, OperationToExecute::WRITE, txn_rw);
 
     EXPECT_GT(dist.GetAverage(), 0.0);
     
@@ -126,7 +126,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
-    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, LockToAcquire::WRITE, txn_rw);
+    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, OperationToExecute::WRITE, txn_rw);
 
     // With since_txn_start_ms = 8.0:
     // - real_min_start_time = 8 - 12 - 6 = -10 ms.
@@ -175,7 +175,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
-    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, LockToAcquire::WRITE, txn_rw);
+    auto dist = cc_estimator.GetStallTimeDistributionForWaitingForWriteIntent(8.0, OperationToExecute::WRITE, txn_rw);
 
     // With since_txn_start_ms = 8.0:
     // - real_min_start_time = 8 - 12 - 6 = -10 ms.
@@ -223,7 +223,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload);
     
-    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::WRITE, txn_rw));
+    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
     EXPECT_NEAR(dist.GetAverage(), 0.0, 1e-4);
 }
 
@@ -245,7 +245,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
-    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::WRITE, txn_rw));
+    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
 
     // With since_txn_start_ms = 8.0:
     // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms.
@@ -295,10 +295,10 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     // The point here is not the exact values by which the read timestamp would get updated, but rather that if since_txn_start_ms is higher,
     // than the change of a larger read refresh being requested is also higher.
 
-    auto dist1 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::WRITE, txn_rw));
+    auto dist1 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
     EXPECT_NEAR(dist1.GetAverage(), 0.1240, 1e-4);
 
-    auto dist2 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(100.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::WRITE, txn_rw));
+    auto dist2 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(100.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
     EXPECT_NEAR(dist2.GetAverage(), 25.2995, 1e-4);
 }
 
@@ -320,7 +320,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
     
-    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(600.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::READ, txn_rw_real));
+    auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(600.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::READ, txn_rw_real));
 
     // With since_txn_start_ms = 600.0:
     // - time_to_write_intent = 12.0 ms.
@@ -448,10 +448,10 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerBey
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, test_error_patterns);
 
-    double prob_above_200 = cc_estimator.GetProbOfReadRefreshTriggerBeyondGivenTimestamp(600.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::READ, txn_rw_real, 200.0);
+    double prob_above_200 = cc_estimator.GetProbOfReadRefreshTriggerBeyondGivenTimestamp(600.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::READ, txn_rw_real, 200.0);
     EXPECT_NEAR(prob_above_200, 1.0, 1e-9);
 
-    double prob_above_300 = cc_estimator.GetProbOfReadRefreshTriggerBeyondGivenTimestamp(600.0, cockroach_config::kUncertaintyWindowMs, LockToAcquire::READ, txn_rw_real, 300.0);
+    double prob_above_300 = cc_estimator.GetProbOfReadRefreshTriggerBeyondGivenTimestamp(600.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::READ, txn_rw_real, 300.0);
     EXPECT_NEAR(prob_above_300, 0.0, 1e-9);
 }
 

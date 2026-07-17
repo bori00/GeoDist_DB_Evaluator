@@ -38,7 +38,7 @@ constexpr double kUncertaintyWindowMs = 500.0;
 
 } // namespace cockroach_config
 
-enum class LockToAcquire {
+enum class OperationToExecute {
     READ,
     WRITE
 };
@@ -89,7 +89,7 @@ public:
      * @param stalled_txn_type The type and access pattern of the stalled transaction.
      * @return DistributionOfLatency containing the probabilities of various stall durations, including 0.0 ms if no stall occurs.
      */
-    DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, LockToAcquire lock_to_acquire, const TxnType& stalled_txn_type) const;
+    DistributionOfLatency GetStallTimeDistributionForWaitingForWriteIntent(double since_txn_start_ms, OperationToExecute lock_to_acquire, const TxnType& stalled_txn_type) const;
 
     /**
      * @brief Computes the probability distribution of the amount by which a transaction's
@@ -101,7 +101,7 @@ public:
      * @param txn_type The type and access pattern of the transaction.
      * @return std::vector<ValueAndProb<double>>  containing the probabilities of various push-ahead amounts, including 0.0 ms if no refresh occurs.
      */
-    std::vector<ValueAndProb<double>>  GetProbOfReadRefreshTrigger(double since_txn_start_ms, double uncertainty_window_length_ms, LockToAcquire lock_to_acquire, const TxnType& txn_type) const;
+    std::vector<ValueAndProb<double>>  GetProbOfReadRefreshTrigger(double since_txn_start_ms, double uncertainty_window_length_ms, OperationToExecute lock_to_acquire, const TxnType& txn_type) const;
 
     /**
      * @brief Computes the overall probability that a read refresh fails because a concurrent
@@ -149,7 +149,7 @@ public:
     double GetProbOfReadRefreshTriggerBeyondGivenTimestamp(
         double since_txn_start_ms,
         double uncertainty_window_length_ms,
-        LockToAcquire lock_to_acquire,
+        OperationToExecute lock_to_acquire,
         const TxnType& txn_type,
         double given_timestamp) const;
 
