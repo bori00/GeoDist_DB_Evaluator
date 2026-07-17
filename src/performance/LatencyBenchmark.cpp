@@ -87,6 +87,7 @@ void LatencyBenchmark::AddDefaultModels() {
 
 std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
     std::vector<BenchmarkResult> results;
+    size_t evaluated_count = 0;
     for (const auto& b_workload : workloads_) {
         if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
         for (const auto& model_pair : models_) {
@@ -116,6 +117,8 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                 std::exit(1);
             }
         }
+        evaluated_count++;
+        std::cout << "Evaluated workload " << evaluated_count << "/" << workloads_.size() << ": " << b_workload->name << std::endl;
     }
     return results;
 }
