@@ -6,12 +6,60 @@
 #include <cassert>
 #include <cmath>
 #include <stdexcept>
+#include <iostream>
 
 #include "ConcurrentTransactionCountEstimator.h"
 #include "ConflictProbEvaluator.h"
 #include "latency_utils.h"
 
 namespace performance {
+
+namespace {
+void FilterTopCases(std::vector<ValueAndProb<double>>& cases, size_t max_cases = 5) {
+    if (cases.size() <= max_cases) return;
+
+    ValueAndProb<double> zero_case(0.0, 0.0);
+    bool found_zero = false;
+    std::vector<ValueAndProb<double>> other_cases;
+    other_cases.reserve(cases.size());
+
+    for (const auto& c : cases) {
+        if (c.value == 0.0) {
+            zero_case = c;
+            found_zero = true;
+        } else {
+            other_cases.push_back(c);
+        }
+    }
+
+    std::sort(other_cases.begin(), other_cases.end(), [](const ValueAndProb<double>& a, const ValueAndProb<double>& b) {
+        return a.prob > b.prob;
+    });
+
+    size_t keep_count = max_cases - (found_zero ? 1 : 0);
+    if (other_cases.size() > keep_count) {
+        other_cases.erase(other_cases.begin() + keep_count, other_cases.end());
+    }
+
+    std::vector<ValueAndProb<double>> kept_cases;
+    kept_cases.reserve(max_cases);
+    if (found_zero) {
+        kept_cases.push_back(zero_case);
+    }
+    kept_cases.insert(kept_cases.end(), other_cases.begin(), other_cases.end());
+
+    double total_prob = 0.0;
+    for (const auto& c : kept_cases) {
+        total_prob += c.prob;
+    }
+    if (total_prob > 1e-9) {
+        for (auto& c : kept_cases) {
+            c.prob /= total_prob;
+        }
+    }
+    cases = std::move(kept_cases);
+}
+} // namespace
 
 CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator(
     std::shared_ptr<const DBSize> db_size,
@@ -94,6 +142,10 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
 
+        FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 5);
+
+        std::cout << "Read Read refresh scenarios count: " << read_attempt_timestamp_push_and_prob_cases.size() << std::endl;
+
         // TODO(bori00): to reduce the computational complexity, filter out cases with prob < Threshold, and renormalize the rest of the probabilities
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
@@ -155,6 +207,11 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             } else {
                 write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
             }
+
+            FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 5);
+
+            std::cout << "Write Read refresh scenarios count: " << write_attempt_timestamp_push_and_prob_cases.size() << std::endl;
+
 
             for (ValueAndProb<double>& write_attempt_timestamp_push_and_prob : write_attempt_timestamp_push_and_prob_cases) {
                 double write_attempt_timestamp_push = write_attempt_timestamp_push_and_prob.value;
