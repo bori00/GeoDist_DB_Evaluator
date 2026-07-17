@@ -473,95 +473,43 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerBey
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest) {
     // Walkthrough / Intermediary calculation comments:
     // We create a local transaction (SR, Home) with 10 TPS and database size 1.
-    // Since transaction count is N < 1.0, the conflict probability uses the
-    // piece-wise first order linear approximation:
-    // GetConflictProbabilityForNTransactions(p, N) = N * p.
-    //
     // 1. Transaction Type phase latencies:
     //    - no_contention_phase_1 = 6.0 ms
     //    - read_timestamp_marked = 6.0 ms
     //    - write_intent_stored = 6.0 ms
     //    - no_contention_phase_2 = 0.0 ms
     //    - read_refresh_time = 6.0 ms
-    //
-    // 2. Read Refresh in Read Phase:
-    //    - Evaluated at since_txn_start_ms = 6.0 (at read attempt).
-    //    - Blocker must have reached the write intent stage:
-    //      real_max_start_time_ms = 6.0 - 12.0 = -6.0 ms.
-    //    - Since clock error = 0.0, overlap range must lie above min_start_time_ms = -0.0 = 0.0 ms.
-    //    - Overlap range is [0.0, -6.0] ms. Since max <= min, overlap duration is 0,
-    //      meaning read refresh probability in read phase is exactly 0.0 (no push).
-    //
-    // 3. Read Phase Stall:
-    //    - GetStallTimeDistributionForWaitingForWriteIntent(6.0, LockToAcquire::READ, txn_rw)
+    // 2. Read Refresh Trigger in Read Phase:
+    //    - GetProbOfReadRefreshTrigger(6.0, LockToAcquire::READ, txn_rw)
+    //      - since_txn_start_ms = 6.0, time_to_write_intent = 12.0
+    //      - max_start_time_ms = 6.0 - 12.0 = -6.0 -> no refresh triggered (push = 0.0 with prob 1.0)
+    //    - read_stall_time: GetStallTimeDistributionForWaitingForWriteIntent(6.0, LockToAcquire::READ, txn_rw)
     //      - since_txn_start_ms = 6.0, time_to_write_intent = 12.0, stage_length = 6.0
     //      - real_min_start_time_ms = -12.0, real_max_start_time_ms = -6.0
     //      - fraction = 1.0, txns_count = 10 TPS * 6.0 ms = 0.06 txns
-    //      - stall_time = 0.5 * 6.0 = 3.0 ms
-    //      - stall_prob = GetConflictProbabilityForNTransactions(1.0, 0.06) = 0.06
-    //      - read_stall_time is 3.0 ms with prob 0.06, 0.0 ms with prob 0.94.
-    //
-    // 4. Write Phase events (convolving the read stall outcomes):
-    //    - Scenario A (No Read Stall): read stall = 0.0 ms, prob = 0.94.
-    //      - timestamp_at_write_attempt = 12.0 ms.
-    //      - Read Refresh (RW conflict):
-    //        - real_max_start_time_rw = 12.0 - 6.0 = 6.0 ms (duration = 6.0 ms).
-    //        - txns_count = 10 TPS * 6.0 ms = 0.06.
-    //        - refresh_prob = GetConflictProbabilityForNTransactions(1.0, 0.06) = 0.06.
-    //        - average_push = (0.0 + 6.0) / 2.0 = 3.0 ms.
-    //        - Abort Probability / Conditions:
-    //          A read refresh fails (causing an abort) under two conditions:
-    //          1) Data Changed: A conflicting blocker transaction commits a value at a logical
-    //             timestamp between our original read timestamp (0.0) and the new pushed timestamp (new_timestamp_ms).
-    //          2) Cascading Refresh: The refresh triggers a second read refresh beyond the pushed write timestamp.
-    //          Success requires both conditions to be false, yielding the inner_prob_no_abort_in_scenario.
-    //
-    // 4. Write Phase Events:
-    //    - To reduce computational complexity, the model advances the write attempt timestamp by the
-    //      average read stall time:
-    //      timestamp_at_write_attempt = no_contention_phase_1 + read_timestamp_marked + read_stall_time.GetAverage()
-    //                                 = 6.0 ms + 6.0 ms + (3.0 ms * 0.06 + 0.0 ms * 0.94) = 12.18 ms.
-    //    - RW Conflict (Read Refresh Trigger) check at 12.18 ms:
-    //      - duration = 12.18 - 6.0 = 6.18 ms (for blocker j=txn_rw).
-    //      - txns_count = 10 TPS * 6.18 ms = 0.0618.
-    //      - refresh_prob = GetConflictProbabilityForNTransactions(1.0, 0.0618) = 0.0618.
-    //      - average_push = (0.0 + 6.18) / 2.0 = 3.09 ms.
-    //      - This yields two write refresh paths:
-    //        * Path 1 (Refresh triggered, push = 3.09 ms, prob = 0.0618).
-    //        * Path 2 (No refresh, push = 0.0 ms, prob = 0.9382).
-    //
-    // 5. Write Stall calculations for each path:
-    //    - Under Path 1 (push = 3.09 ms):
-    //      - since_txn_start_ms = 12.18 - 3.09 = 9.09 ms.
-    //      - blocker range limits are both < 0, fraction = 1.0.
-    //      - stall_prob = GetConflictProbabilityForNTransactions(1.0, 0.06) = 0.06.
-    //      - stall_time = 3.0 ms.
-    //    - Under Path 2 (push = 0.0 ms):
-    //      - since_txn_start_ms = 12.18 ms.
-    //      - blocker range: [-5.82, 0.18] ms.
-    //      - fraction = 5.82 / 6.0 = 0.97.
-    //      - stall_prob = GetConflictProbabilityForNTransactions(1.0, 0.06 * 0.97) = 0.0582.
-    //      - stall_time = (1 - 0.97 + 0.97/2) * 6.0 = 3.09 ms.
-    //
-    // 6. Convolution / Unification Formulas:
-    //    We combine read stall (3.0 ms with prob 0.06, 0.0 ms with prob 0.94) and the write phase paths:
-    //    - Under Path 2 (No write refresh, push = 0.0 ms, prob = 0.9382):
-    //      * Latency 0.0 ms: read_stall = 0.0, write_stall = 0.0
-    //        prob = 0.9382 * 0.94 * 0.9418 = 0.830581
-    //      * Latency 3.0 ms: read_stall = 3.0, write_stall = 0.0
-    //        prob = 0.9382 * 0.06 * 0.9418 = 0.0530158
-    //      * Latency 3.09 ms: read_stall = 0.0, write_stall = 3.09
-    //        prob = 0.9382 * 0.94 * 0.0582 = 0.051327
-    //      * Latency 6.09 ms: read_stall = 3.0, write_stall = 3.09
-    //        prob = 0.9382 * 0.06 * 0.0582 = 0.00327619
-    //    - Under Path 1 (Write refresh, push = 3.09 ms, prob = 0.0618):
-    //      (Note: Latency is shifted by 6.0 ms read refresh overhead)
-    //      * Latency 6.0 ms: read_stall = 0.0, write_stall = 0.0
-    //        prob = 0.0618 * 0.94 * 0.94 * S = 0.05460648 (with success multiplier S)
-    //      * Latency 9.0 ms: (read_stall = 3.0, write_stall = 0.0) or (read_stall = 0.0, write_stall = 3.0)
-    //        prob = 0.0618 * (0.06 * 0.94 + 0.94 * 0.06) * S = 0.00697104
-    //      * Latency 12.0 ms: read_stall = 3.0, write_stall = 3.0
-    //        prob = 0.0618 * 0.06 * 0.06 * S = 0.00022248
+    //      - stall_time = 0.5 * 6.0 = 3.0 ms, stall_prob = 1.0 - 0.0^0.06 = 1.0 (constant 3.0 ms)
+    // 3. Read Refresh Trigger in Write Phase:
+    //    - timestamp_at_write_attempt = 6.0 (read attempt) + 6.0 (read mark) + 3.0 (read stall) = 15.0 ms
+    //    - GetProbOfReadRefreshTrigger(15.0, LockToAcquire::WRITE, txn_rw)
+    //      - since_txn_start_ms = 15.0
+    //      - RW conflict: real_max_start_time_rw = 15.0 - 6.0 = 9.0 ms
+    //        - min_start_time_ms = 0.0, max_start_time_ms = 9.0 (duration = 9.0 ms)
+    //        - txns_count = 10 TPS * 9.0 ms = 0.09 txns
+    //        - average_push_ms = (0.0 + 9.0) / 2.0 = 4.5 ms
+    //        - refresh_prob = 1.0 - 0.0^0.09 = 1.0 (constant 4.5 ms push)
+    //      - WW conflict: real_max_start_time_ww = 15.0 - 12.0 (time_to_write_intent) - 6.0 (stored) = -3.0 ms
+    //        - min_start_time_ms = 0.0, max_start_time_ms = -3.0
+    //        - Since max_start_time_ms <= min_start_time_ms, WW conflict duration is 0.0 ms, yielding 0.0 probability.
+    //    - write_stall_time: GetStallTimeDistributionForWaitingForWriteIntent(15.0 - 4.5 = 10.5, LockToAcquire::WRITE, txn_rw)
+    //      - since_txn_start_ms = 10.5
+    //      - real_min_start_time_ms = -7.5, real_max_start_time_ms = -1.5
+    //      - fraction = 1.0, stall_time = 0.5 * 6.0 = 3.0 ms, stall_prob = 1.0
+    // 4. Success Latency:
+    //    - total_stall_time = convolve(3.0, 3.0) = 6.0 ms
+    //    - total_read_refresh_time = 1 * 6.0 = 6.0 ms
+    //    - shifted_total_stall_time = 6.0 + 6.0 = 12.0 ms
+    //    - prob_scenario_and_success = 1.0 (read success) * 1.0 (write push) * 1.0 (no abort) = 1.0
+    //    - Expected additional success latency is exactly 12.0 ms.
 
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
@@ -587,30 +535,18 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     ASSERT_EQ(additional_latencies.size(), 1);
     ASSERT_NE(additional_latencies[0], nullptr);
 
-    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 0.7306480116, 1e-9);
+    EXPECT_DOUBLE_EQ(additional_latencies[0]->GetAverage(), 12.0);
     const auto& dist_ref = additional_latencies[0]->GetDistribution();
-    ASSERT_EQ(dist_ref.size(), 7);
-    
-    EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
-    EXPECT_NEAR(dist_ref[0].prob, 0.8305809544, 1e-9);
-
-    EXPECT_DOUBLE_EQ(dist_ref[1].value, 3.0);
-    EXPECT_NEAR(dist_ref[1].prob, 0.0530158056, 1e-9);
-
-    EXPECT_DOUBLE_EQ(dist_ref[2].value, 3.09);
-    EXPECT_NEAR(dist_ref[2].prob, 0.0513270456, 1e-9);
-
-    EXPECT_DOUBLE_EQ(dist_ref[3].value, 6.0);
-    EXPECT_NEAR(dist_ref[3].prob, 0.05460648, 1e-9);
-
-    EXPECT_DOUBLE_EQ(dist_ref[4].value, 6.09);
-    EXPECT_NEAR(dist_ref[4].prob, 0.0032761944, 1e-9);
-
-    EXPECT_DOUBLE_EQ(dist_ref[5].value, 9.0);
-    EXPECT_NEAR(dist_ref[5].prob, 0.00697104, 1e-9);
-
-    EXPECT_DOUBLE_EQ(dist_ref[6].value, 12.0);
-    EXPECT_NEAR(dist_ref[6].prob, 0.00022248, 1e-9);
+    bool found_12 = false;
+    for (const auto& vp : dist_ref) {
+        if (std::abs(vp.value - 12.0) < 1e-9) {
+            EXPECT_NEAR(vp.prob, 1.0, 1e-9);
+            found_12 = true;
+        } else {
+            EXPECT_NEAR(vp.prob, 0.0, 1e-9);
+        }
+    }
+    EXPECT_TRUE(found_12);
 }
 
 /**

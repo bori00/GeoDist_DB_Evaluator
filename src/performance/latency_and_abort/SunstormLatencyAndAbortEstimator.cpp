@@ -5,7 +5,6 @@
 #include "SunstormLatencyAndAbortEstimator.h"
 #include "../workload/config/Environment.h"
 #include "../workload/contention/ConcurrentTransactionCountEstimator.h"
-#include "latency_utils.h"
 #include <cmath>
 #include <stdexcept>
 
@@ -99,8 +98,7 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToInvalidRe
             double p_ww = cp.prob_ww;
             double p_rw = cp.prob_rw;
 
-            double p_single = 1.0 - (1.0 - p_ww) * (1.0 - p_rw);
-            prob_no_conflict_overall *= utils::GetNoConflictProbabilityForNTransactions(p_single, nr_concurrent_B);
+            prob_no_conflict_overall *= std::pow((1.0 - p_ww) * (1.0 - p_rw), nr_concurrent_B);
         }
 
         abort_probs[i] = 1.0 - prob_no_conflict_overall;
@@ -158,8 +156,8 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRu
             double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);
             double nr_concurrent_prepared_or_committed_B = nr_concurrent_prepared_B + nr_concurrent_committed_B;
 
-            double prob_no_abort_in_conflict = utils::GetNoConflictProbabilityForNTransactions(p_in_RW_conflict, nr_concurrent_prepared_B);
-            double prob_no_abort_out_conflict = utils::GetNoConflictProbabilityForNTransactions(p_out_RW_conflict, nr_concurrent_prepared_or_committed_B);
+            double prob_no_abort_in_conflict = std::pow(1 - p_in_RW_conflict, nr_concurrent_prepared_B);
+            double prob_no_abort_out_conflict = std::pow(1 - p_out_RW_conflict, nr_concurrent_prepared_or_committed_B);
 
             prob_no_conflict_overall *= prob_no_abort_in_conflict * prob_no_abort_out_conflict;
         }
@@ -220,8 +218,8 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToPorstgreS
 
             double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);
 
-            double prob_no_abort_1_a_if_B_has_in_RW_conflict = utils::GetNoConflictProbabilityForNTransactions(prob_B_to_A_RW_conflict, nr_concurrent_committed_B);
-            double prob_no_abort_1_b_if_B_has_in_RW_conflict = (!A_is_mr && !B_is_mr) ? utils::GetNoConflictProbabilityForNTransactions(prob_B_to_A_RW_conflict, nr_concurrent_prepared_B) : 1.0;
+            double prob_no_abort_1_a_if_B_has_in_RW_conflict = std::pow(1.0 - prob_B_to_A_RW_conflict, nr_concurrent_committed_B);
+            double prob_no_abort_1_b_if_B_has_in_RW_conflict = (!A_is_mr && !B_is_mr) ? std::pow((1.0 - prob_B_to_A_RW_conflict), nr_concurrent_prepared_B) : 1.0;
 
             double prob_no_abort = (1 - prob_txn_B_has_in_RW_conflict) + prob_txn_B_has_in_RW_conflict * prob_no_abort_1_a_if_B_has_in_RW_conflict * prob_no_abort_1_b_if_B_has_in_RW_conflict;
 
@@ -284,7 +282,7 @@ double SunstormLatencyAndAbortEstimator::CalculateProbInRWConflict(size_t txn_id
         double txn_j_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[j].kProportion;
         double nr_concurrent_txn_j = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_j_tps, overlap_time);
 
-        prob_no_conflict *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_txn_j);
+        prob_no_conflict *= std::pow(1.0 - p_rw, nr_concurrent_txn_j);
     }
 
     return 1.0 - prob_no_conflict;
