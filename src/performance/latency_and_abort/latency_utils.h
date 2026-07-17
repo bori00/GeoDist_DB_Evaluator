@@ -56,14 +56,13 @@ DistributionOfLatency UnifyLatencyDistributions(
 /**
  * @brief Calculates the probability that at least one conflict occurs among txn_count concurrent transactions,
  *        given an individual conflict probability p_individual_conflict.
- *        Formula: 1 - (1 - p_individual_conflict)^txn_count
+ *        Formula: 1 - p_no_conflict
  */
 double GetConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count);
 
 /**
  * @brief Calculates the probability that no conflict occurs among txn_count concurrent transactions,
  *        given an individual conflict probability p_individual_conflict.
- *        Formula: (1 - p_individual_conflict)^txn_count
  */
 double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count);
 
