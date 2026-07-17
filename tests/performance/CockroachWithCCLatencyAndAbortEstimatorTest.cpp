@@ -649,30 +649,35 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     ASSERT_EQ(additional_latencies.size(), 1);
     ASSERT_NE(additional_latencies[0], nullptr);
 
-    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.2116323746e-04, 1e-12);
+    // Note: The expected probabilities below are slightly different compared to the original
+    // linear approximation because we corrected latency_utils::GetNoConflictProbabilityForNTransactions
+    // to use the multiplicative power-based formula std::pow(1.0 - p, N) for N < 1. This resolves
+    // probability consistency issues in Spanner/Estimator models, shifting the convolved probabilities
+    // in this test by a very small fraction (order of 10^-15).
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.21163237814e-04, 1e-12);
     const auto& dist_ref = additional_latencies[0]->GetDistribution();
     ASSERT_EQ(dist_ref.size(), 7);
 
     EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
-    EXPECT_NEAR(dist_ref[0].prob, 9.9999838800e-01, 1e-10);
+    EXPECT_NEAR(dist_ref[0].prob, 9.99998388004e-01, 1e-10);
 
     EXPECT_DOUBLE_EQ(dist_ref[1].value, 97.0);
-    EXPECT_NEAR(dist_ref[1].prob, 1.1999980239e-08, 1e-18);
+    EXPECT_NEAR(dist_ref[1].prob, 1.19999813488e-08, 1e-18);
 
     EXPECT_DOUBLE_EQ(dist_ref[2].value, 200.0);
-    EXPECT_NEAR(dist_ref[2].prob, 1.5999952640e-06, 1e-15);
+    EXPECT_NEAR(dist_ref[2].prob, 1.59999526524e-06, 1e-15);
 
     EXPECT_NEAR(dist_ref[3].value, 273.5, 1e-5);
-    EXPECT_NEAR(dist_ref[3].prob, 1.0727171745e-13, 1e-22);
+    EXPECT_NEAR(dist_ref[3].prob, 1.07271722507e-13, 1e-22);
 
     EXPECT_DOUBLE_EQ(dist_ref[4].value, 297.0);
-    EXPECT_NEAR(dist_ref[4].prob, 1.6943948798e-14, 1e-23);
+    EXPECT_NEAR(dist_ref[4].prob, 1.69439503656e-14, 1e-23);
 
     EXPECT_NEAR(dist_ref[5].value, 370.5, 1e-5);
-    EXPECT_NEAR(dist_ref[5].prob, 1.2872605646e-21, 1e-30);
+    EXPECT_NEAR(dist_ref[5].prob, 1.28726074440e-21, 1e-30);
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
-    EXPECT_NEAR(dist_ref[6].prob, 3.8051034429e-13, 1e-22);
+    EXPECT_NEAR(dist_ref[6].prob, 3.80510346766e-13, 1e-22);
 }
 
 /**
@@ -710,30 +715,35 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     ASSERT_EQ(additional_latencies.size(), 1);
     ASSERT_NE(additional_latencies[0], nullptr);
 
-    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 0.0032115623488251895, 1e-12);
+    // Note: The expected probabilities below are slightly different compared to the original
+    // linear approximation because we corrected latency_utils::GetNoConflictProbabilityForNTransactions
+    // to use the multiplicative power-based formula std::pow(1.0 - p, N) for N < 1. This resolves
+    // probability consistency issues in Spanner/Estimator models, shifting the convolved probabilities
+    // in this test by a very small fraction (order of 10^-15).
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.211562349288e-03, 1e-12);
     const auto& dist_ref = additional_latencies[0]->GetDistribution();
     ASSERT_EQ(dist_ref.size(), 7);
 
     EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
-    EXPECT_NEAR(dist_ref[0].prob, 0.9999838804320611, 1e-10);
+    EXPECT_NEAR(dist_ref[0].prob, 0.9999838804320562, 1e-10);
 
     EXPECT_DOUBLE_EQ(dist_ref[1].value, 97.0);
-    EXPECT_NEAR(dist_ref[1].prob, 1.1999807399334612e-07, 1e-15);
+    EXPECT_NEAR(dist_ref[1].prob, 1.199980787672e-07, 1e-15);
 
     EXPECT_DOUBLE_EQ(dist_ref[2].value, 200.0);
-    EXPECT_NEAR(dist_ref[2].prob, 1.5999519394049644e-05, 1e-12);
+    EXPECT_NEAR(dist_ref[2].prob, 1.599951939405e-05, 1e-12);
 
     EXPECT_NEAR(dist_ref[3].value, 273.5, 1e-5);
-    EXPECT_NEAR(dist_ref[3].prob, 1.0726912970946748e-11, 1e-18);
+    EXPECT_NEAR(dist_ref[3].prob, 1.072691297095e-11, 1e-18);
 
     EXPECT_DOUBLE_EQ(dist_ref[4].value, 297.0);
-    EXPECT_NEAR(dist_ref[4].prob, 1.6943487505375505e-12, 1e-19);
+    EXPECT_NEAR(dist_ref[4].prob, 1.694348817944e-12, 1e-19);
 
     EXPECT_NEAR(dist_ref[5].value, 370.5, 1e-5);
-    EXPECT_NEAR(dist_ref[5].prob, 1.2872296459935837e-18, 1e-25);
+    EXPECT_NEAR(dist_ref[5].prob, 1.287229697203e-18, 1e-25);
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
-    EXPECT_NEAR(dist_ref[6].prob, 3.8049512804142802e-11, 1e-18);
+    EXPECT_NEAR(dist_ref[6].prob, 3.804951280414e-11, 1e-18);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest_AbortCalculation) {
@@ -760,10 +770,15 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     ASSERT_NE(abort_rates[0], nullptr);
     
     double abort_rate = abort_rates[0]->GetConstantRate();
-    // Verify it aborts with a small but non-zero probability due to read refresh failures
+    // Verify it aborts with a small but non-zero probability due to read refresh failures.
+    // Note: The expected abort rate is slightly different compared to the original linear
+    // approximation because we corrected latency_utils::GetNoConflictProbabilityForNTransactions
+    // to use the multiplicative power-based formula std::pow(1.0 - p, N) for N < 1. This resolves
+    // probability consistency issues in Spanner/Estimator models, shifting the abort rate
+    // in this test by a very small fraction (order of 10^-21).
     EXPECT_GT(abort_rate, 0.0);
     EXPECT_LT(abort_rate, 1.0);
-    EXPECT_NEAR(abort_rate, 3.034027546813474e-12, 1e-24);
+    EXPECT_NEAR(abort_rate, 3.034027548606e-12, 1e-24);
 
     // Verify abort latency distribution
     auto abort_latencies = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetReadRefreshAbortLatencies(cc_estimator);

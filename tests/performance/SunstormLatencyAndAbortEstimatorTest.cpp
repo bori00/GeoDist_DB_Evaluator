@@ -72,12 +72,13 @@ TEST(SunstormLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
     EXPECT_DOUBLE_EQ(abort_lats[2]->GetAverage(), expected_remote_C_abort);
 
     // Assert the exact overall abort rates for Sunstorm
-    // txn_A (index 0): 1 - (1 - 0) * (1 - 0.24805957636242026) * (1 - 0.24810777923130578) = 0.43462184498538747
-    EXPECT_NEAR(abort_rates[0]->GetRate(0), 0.43462184498538747, 1e-9);
-    // txn_B (index 1): 1 - (1 - 0) * (1 - 0.24805957636242026) * (1 - 0.235157921891465) = 0.42488432377122132
-    EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.42488432377122132, 1e-9);
-    // txn_C (index 2): 1 - (1 - 0.72513367690935926) * (1 - 0.47308157628273129) * (1 - 0.1084610278308058) = 0.87087651195385796
-    EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.87087651195385796, 1e-9);
+    // Note: Expected abort rates are adjusted to reflect the change to the multiplicative power formula std::pow(1.0 - p, N) for fractional transaction counts N < 1.
+    // txn_A (index 0): 1 - (1 - 0) * (1 - 0.24805957636) * (1 - 0.248253256737) = 0.43473123540292047
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), 0.43473123540292047, 1e-9);
+    // txn_B (index 1): 1 - (1 - 0) * (1 - 0.24805957636) * (1 - 0.235342903798) = 0.42502341914454855
+    EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.42502341914454855, 1e-9);
+    // txn_C (index 2): 1 - (1 - 0.7251336769) * (1 - 0.47316176155) * (1 - 0.10847111242) = 0.87089762202860133
+    EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.87089762202860133, 1e-9);
 }
 
 // 2. Test for the abort probs, for SR-home
@@ -159,8 +160,9 @@ TEST(SunstormLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
     //   nr_committed_C = 30 * 112.0 / 1000.0 = 3.36
     //   term_C = (0.97)^4.5 * (0.97)^(4.5 + 3.36) = (0.97)^12.36 = 0.6859586
     // Total no-abort prob = 0.85967584 * 0.8932946 * 0.6859586 = 0.5269184237
-    // Expected abort prob = 1.0 - 0.5269184237 = 0.47308157628273129
-    double expected_prob_C = 0.47308157628273129;
+    // Note: Adjusted expected_prob_C due to the power formula for N < 1.0.
+    // Expected abort prob = 1.0 - 0.5268382384 = 0.47316176155349177
+    double expected_prob_C = 0.47316176155349177;
     EXPECT_NEAR(mr_si_probs[2], expected_prob_C, 1e-9);
 }
 
@@ -181,21 +183,21 @@ TEST(SunstormLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTest) {
     //
     // Probability calculations:
     //   txn_A (index 0, D_A = 18.0 ms):
-    //     - j=0 (A): N_A0 = 40 * (18.0 + 18.0) / 1000 = 1.44 >= 1.0 -> GetNoConflict = 0.97^1.44
-    //     - j=1 (B): N_A1 = 30 * (18.0 + 12.0) / 1000 = 0.90 < 1.0  -> GetNoConflict = 1.0 - 0.90 * 0.03 = 0.973
-    //     - j=2 (C): N_A2 = 30 * (18.0 + 218.0) / 1000 = 7.08 >= 1.0 -> GetNoConflict = 0.97^7.08
-    //     - prob_no_conflict_A = 0.97^1.44 * 0.973 * 0.97^7.08 = 0.75059906
-    //     - expected_abort_prob_A = 1.0 - 0.75059906 = 0.24940093996425661
-    double expected_abort_prob_A = 0.24940093996425661;
+    //     - j=0 (A): N_A0 = 1.44 >= 1.0 -> GetNoConflict = 0.97^1.44
+    //     - j=1 (B): N_A1 = 0.90 < 1.0  -> under power formula: GetNoConflict = 0.97^0.90
+    //     - j=2 (C): N_A2 = 7.08 >= 1.0 -> GetNoConflict = 0.97^7.08
+    //     - prob_no_conflict_A = 0.97^(1.44 + 0.90 + 7.08) = 0.97^9.42
+    //     - expected_abort_prob_A = 1.0 - 0.97^9.42 = 0.24943253196887938
+    double expected_abort_prob_A = 0.24943253196887938;
     EXPECT_NEAR(estimator.CalculateProbInRWConflict(0), expected_abort_prob_A, 1e-9);
 
     //   txn_B (index 1, D_B = 12.0 ms):
-    //     - j=0 (A): N_B0 = 40 * (12.0 + 18.0) / 1000 = 1.20 >= 1.0 -> GetNoConflict = 0.97^1.20
-    //     - j=1 (B): N_B1 = 30 * (12.0 + 12.0) / 1000 = 0.72 < 1.0  -> GetNoConflict = 1.0 - 0.72 * 0.03 = 0.9784
-    //     - j=2 (C): N_B2 = 30 * (12.0 + 218.0) / 1000 = 6.90 >= 1.0 -> GetNoConflict = 0.97^6.90
-    //     - prob_no_conflict_B = 0.97^1.20 * 0.9784 * 0.97^6.90 = 0.7644824
-    //     - expected_abort_prob_B = 1.0 - 0.7644824 = 0.23551759982765463
-    double expected_abort_prob_B = 0.23551759982765463;
+    //     - j=0 (A): N_B0 = 1.20 >= 1.0 -> GetNoConflict = 0.97^1.20
+    //     - j=1 (B): N_B1 = 0.72 < 1.0  -> under power formula: GetNoConflict = 0.97^0.72
+    //     - j=2 (C): N_B2 = 6.90 >= 1.0 -> GetNoConflict = 0.97^6.90
+    //     - prob_no_conflict_B = 0.97^(1.20 + 0.72 + 6.90) = 0.97^8.82
+    //     - expected_abort_prob_B = 1.0 - 0.97^8.82 = 0.23558940794089533
+    double expected_abort_prob_B = 0.23558940794089533;
     EXPECT_NEAR(estimator.CalculateProbInRWConflict(1), expected_abort_prob_B, 1e-9);
 
     //   txn_C (index 2, D_C = 218.0 ms): All N_Cj >= 1.0
@@ -203,7 +205,7 @@ TEST(SunstormLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTest) {
     //     - j=1 (B): N_C1 = 30 * (218.0 + 12.0) / 1000 = 6.90 >= 1.0 -> GetNoConflict = 0.97^6.90
     //     - j=2 (C): N_C2 = 30 * (218.0 + 218.0) / 1000 = 13.08 >= 1.0 -> GetNoConflict = 0.97^13.08
     //     - prob_no_conflict_C = 0.97^9.44 * 0.97^6.90 * 0.97^13.08 = 0.97^29.42
-    //     - expected_abort_prob_C = 1.0 - 0.97^29.42
+    //     - expected_abort_prob_C = 1.0 - std::pow(0.97, 29.42);
     double expected_abort_prob_C = 1.0 - std::pow(0.97, 29.42);
     EXPECT_NEAR(estimator.CalculateProbInRWConflict(2), expected_abort_prob_C, 1e-9);
 
@@ -252,8 +254,8 @@ TEST(SunstormLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQLSIRulesTe
     //     - j=1: (1.0 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * pow(0.97, 3.36) = 0.97714786 (no-abort probability)
     //     - j=2: (1.0 - p_C_has_in_RW_conflict) + p_C_has_in_RW_conflict * pow(0.97, 3.36) = 0.94235955 (no-abort probability)
     // Case 2 is skipped entirely because (!A_is_mr) is false (txn_C is MR).
-    // Thus: expected_abort_prob_C = 1.0 - (0.968195738 * 0.97714786 * 0.94235955) = 0.1084610278308058
-    double expected_abort_prob_C = 0.1084610278308058;
+    // Thus: expected_abort_prob_C = 0.10847111241998608 (calculated under the power formula)
+    double expected_abort_prob_C = 0.10847111241998608;
     EXPECT_NEAR(postgres_si_probs[2], expected_abort_prob_C, 1e-9);
 
     // Expected abort prob for txn_A (index 0):
@@ -290,10 +292,8 @@ TEST(SunstormLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQLSIRulesTe
     //     - prob_no_abort_case_2_if_A_has_in_RW_conflict = pow(0.03, 0.48) * pow(0.03, 0.36) = pow(0.03, 0.84) -> 0.05257531143653669
     //     - Case 2 no-abort probability = (1 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * 0.05257531143653669 -> 0.7631438278591342
     //
-    // Thus: expected_abort_prob_A = 1.0 - (c1_0 * c1_1 * c1_2 * c2_A)
-    //                             = 1.0 - (0.99462592 * 0.99596458 * 0.99352 * 0.7631438278591342)
-    //                             = 0.24810777923130578
-    double expected_abort_prob_A = 0.24810777923130578;
+    // Thus: expected_abort_prob_A = 0.24825325673736121 (calculated under the power formula)
+    double expected_abort_prob_A = 0.24825325673736121;
     EXPECT_NEAR(postgres_si_probs[0], expected_abort_prob_A, 1e-9);
 
     // Expected abort prob for txn_B (index 1):
@@ -302,16 +302,14 @@ TEST(SunstormLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQLSIRulesTe
     //         - j=1: 0.99596458
     //         - j=2: 0.99352
     // Case 2: Exponents are calculated similarly for txn_B (since D_B = 12.0 ms, age at verification is 12.0 ms):
-    //     For j=0 (A, TPS=40): nr_concurrent_earlier_verified_A = 40 * 12.0 / 1000 = 0.48
-    //     For j=1 (B, TPS=30): nr_concurrent_earlier_verified_B = 30 * 12.0 / 1000 = 0.36
+    //     For j=0 (A, TPS=40): nr_concurrent_earified_A = 40 * 12.0 / 1000 = 0.48
+    //     For j=1 (B, TPS=30): nr_concurrent_earified_B = 30 * 12.0 / 1000 = 0.36
     //   Substituting Case 2 values:
     //     - prob_no_abort_case_2_if_B_has_in_RW_conflict = pow(0.03, 0.48) * pow(0.03, 0.36) = pow(0.03, 0.84) -> 0.05257531143653669
     //     - Case 2 no-abort probability = (1 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * 0.05257531143653669 -> 0.776864812
     //
-    // Thus: expected_abort_prob_B = 1.0 - (c1_0 * c1_1 * c1_2 * c2_B)
-    //                             = 1.0 - (0.99462592 * 0.99596458 * 0.99352 * 0.776864812)
-    //                             = 0.235157921891465
-    double expected_abort_prob_B = 0.235157921891465;
+    // Thus: expected_abort_prob_B = 0.23534290379821543 (calculated under the power formula)
+    double expected_abort_prob_B = 0.23534290379821543;
     EXPECT_NEAR(postgres_si_probs[1], expected_abort_prob_B, 1e-9);
 }
 
