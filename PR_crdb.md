@@ -110,19 +110,14 @@ The error patterns can be customized, byt for now we use the following (relative
 When evaluating contention, the blocker transaction's logical timestamp relative to our transaction is shifted by the scenario's HLC clock drift $e$:
 $$\text{LogicalTime}_{\text{Blocker}} - \text{LogicalTime}_{\text{Our}} = (\text{StartPhysical}_{\text{Blocker}} - \text{StartPhysical}_{\text{Our}}) + e$$
 
-For read refresh checks, a refresh is triggered if this logical difference is positive and falls within the uncertainty window:
-$$0 < (\text{StartPhysical}_{\text{Blocker}} - \text{StartPhysical}_{\text{Our}}) + e < \text{uncertainty\_window\_length\_ms}$$
-
-The likelihood of each drift scenario is weighted by the fraction of the blocker's activity interval that logically overlaps with our transaction within these bounds.
-
 ---
 
 ## 4. Final Integration Math
 
-The final success/abort metrics are integrated at constructor-time:
+The final success/abort metrics are integrated at constructor-time, for each transaction type $i$:
 1. **Success Latencies**: The base networking-only latency is convolved (summed) with the contention-induced success latency distribution by shifting the additional success latencies:
-   $$\text{SuccessLatency}_{i} = \text{Shift}(\text{AdditionalSuccessLatency}_{i}, \text{BaseSuccessLatency}_{i})$$
+   $$\text{SuccessLatency}_{i} = \text{AdditionalSuccessLatency}_{i} + \text{NetworkingOnlySuccessLatency}_{i}$$
 2. **Abort Rates**: Combines read refresh aborts and deadlock aborts:
-   $$\text{Rate}_{\text{final}} = \text{Rate}_{\text{ReadRefresh}} + (1 - \text{Rate}_{\text{ReadRefresh}}) \times \text{Rate}_{\text{Deadlock}}$$
+   $$\text{Rate}_{\text{abort_final}} = \text{Rate}_{\text{Abort_ReadRefresh}} + (1 - \text{Rate}_{\text{Abort_ReadRefresh}}) \times \text{Rate}_{\text{Deadlock}}$$
 3. **Abort Latencies**: A unified mixture distribution of `read_refresh_abort_latencies` (scaled by $P_{\text{ReadRefresh}}$) and `deadlock_abort_latencies` (scaled by $(1 - P_{\text{ReadRefresh}}) \times P_{\text{Deadlock}}$), normalized using `DistributionOfLatency::Normalize()` so the conditional abort latency distribution sums to $1.0$.
 
