@@ -111,14 +111,9 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
     abort_latencies.resize(workload.kTxnTypes.size());
     abort_rates.resize(workload.kTxnTypes.size());
 
-    try {
-        ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
-        ComputeDeadlockAbortRates();
-        ComputeFinalLatenciesAndAbortRates();
-    } catch (const std::exception& e) {
-        // Safe fallback: allow basic helper tests with extreme parameters (like db_size=1, TPS=1000)
-        // to instantiate the estimator without throwing in the constructor.
-    }
+    ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+    ComputeDeadlockAbortRates();
+    ComputeFinalLatenciesAndAbortRates();
 }
 
 std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
@@ -671,7 +666,7 @@ std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::G
 
     for (size_t i = 0; i < success_latencies.size(); ++i) {
         auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
-            success_latencies[i], abort_latencies[i], abort_rates[i], 10.0
+            success_latencies[i], abort_latencies[i], abort_rates[i], 25.0
         );
         overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
     }
