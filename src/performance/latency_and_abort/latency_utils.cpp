@@ -181,7 +181,7 @@ double GetConflictProbabilityForNTransactions(double p_individual_conflict, doub
 double GetNoConflictProbabilityForNTransactions(double p_individual_conflict, double txn_count) {
     assert(txn_count >= 0);
     if (p_individual_conflict == 1.0) {
-        if (txn_count < 1) return 1-txn_count;
+        if (txn_count < 1) return 1.0 - txn_count;
         return 0.0;
     }
     return std::pow(1.0 - p_individual_conflict, txn_count);
