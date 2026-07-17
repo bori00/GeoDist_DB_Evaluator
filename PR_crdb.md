@@ -110,6 +110,15 @@ Determines the probability that a cascading conflict pushes the logical timestam
 #### 5. Stall Evaluation: `GetStallTimeDistributionForWaitingForWriteIntent()`
 Estimates the probability and duration of physical stalls when encountering uncommitted write intents. A stall is triggered if the blocker's logical timestamp is lower than ours ($\text{Logical}_{\text{blocker}} - \text{Logical}_{\text{our}} < 0$). Under each clock drift scenario, it checks if the blocker started before ours logically, and computes the blocker commit delay (the remaining time until the blocker commits), convolving these delays into a discrete latency distribution.
 
+#### 6. Note on Joint Physical Time and Logical Timestamp Tracking for all the above helper functions
+In CockroachDB, the outcome of a conflict (whether it triggers a stall, a read refresh, or no conflict at all) depends on the interplay between **physical time** and **logical timestamps** under **relative clock drift**:
+* **Physical Time  = Real Time(`since_txn_start_ms`)**: Physical time bounds the start times of concurrent blockers. `since_txn_start_ms` tells us how much physical time has gone by since the timestamp of our transaction was True.
+* **Logical Timestamps & Clock Errors (`hlc_error_patterns`)**: Determines the serialization outcome of the conflict. While physical time dictates *concurrency*, HLC timestamps dictate *ordering*. A relative clock error $e$ shifts the logical difference:
+  $$\text{Logical}_{\text{Blocker}} - \text{Logical}_{\text{Our}} = (T_{\text{Blocker, Physical}} - T_{\text{Our, Physical}}) + e$$
+* If the logical difference is **positive** ($> 0$), the blocker is logically ahead. If it's within the uncertainty window, we must perform a **read refresh** (logical push).
+* If the logical difference is **negative** ($< 0$), the blocker is logically behind, and we must **stall** waiting for its write intent to commit.
+* Therefore, the estimator must track both physical time (to count active concurrent transactions of each txn type in each potentially conflicting transaction stage (reading, writing, etc.) and logical timestamps with clock error distributions (to partition conflicts into stalls vs. read refreshes).
+
 ### 3.2. Deadlock Abort Model (Write-Write Cycles of Length 2)
 
 #### Conflict Evaluator Extension
