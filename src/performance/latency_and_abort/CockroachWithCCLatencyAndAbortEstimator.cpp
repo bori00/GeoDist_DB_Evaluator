@@ -228,7 +228,12 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         // Verify that the total success prob and the total abort prob sum up to 1.0.
         assert(std::abs(total_success_prob + total_abort_prob - 1.0) < 1e-5);
 
-        additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(success_latency_and_prob_of_scenarios));
+        if (total_success_prob <= 1e-2) {
+            // The transaction gets aborted all the time. We skip tracking the success latency.
+            additional_success_latencies[i] = std::make_shared<DistributionOfLatency>();
+        } else {
+            additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(success_latency_and_prob_of_scenarios));
+        }
         read_refresh_abort_latencies[i] = std::make_shared<DistributionOfLatency>(
             DistributionOfLatency(abort_latency_to_prob_of_scenarios).FilterOutZeroAndNormalize(0)
         );
