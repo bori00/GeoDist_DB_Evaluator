@@ -101,7 +101,11 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                 auto estimator = creator(b_workload->db_size, *b_workload->workload);
                 auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
                 auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
+                auto abort_end_time = std::chrono::high_resolution_clock::now();
+                std::cout << "Got abort latencies in " << std::chrono::duration_cast<std::chrono::milliseconds>(abort_end_time - start_time).count() << std::endl;
                 auto overall_lats = estimator->GetOverallLatencyForTransactionTypes();
+                auto overall_end_time = std::chrono::high_resolution_clock::now();
+                std::cout << "Got overall latencies in " << std::chrono::duration_cast<std::chrono::milliseconds>(overall_end_time - start_time).count() << std::endl;
                 auto abort_rates = estimator->GetAbortRateForTransactionTypes();
                 
                 results.push_back({

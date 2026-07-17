@@ -7,10 +7,13 @@
 #include <cmath>
 #include <stdexcept>
 #include <iostream>
+#include <chrono>
+
 
 #include "ConcurrentTransactionCountEstimator.h"
 #include "ConflictProbEvaluator.h"
 #include "latency_utils.h"
+
 
 namespace performance {
 
@@ -304,12 +307,15 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             DistributionOfLatency(abort_latency_to_prob_of_scenarios).FilterOutZeroAndNormalize(0)
         );
         read_refresh_abort_rates[i] = std::make_shared<AbortRate>(total_abort_prob);
+        std::cout << "Finished computing additional latency for txn " << i << std::endl;
     }
+
+    std::cout << "Finished computing additional latencies" << std::endl;
 }
 
 void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
     for (size_t i = 0; i < kWorkload.kTxnTypes.size(); ++i) {
-        double prob = GetProbOfAbortDueToDeadlock(i);
+        double prob = 0.0; // GetProbOfAbortDueToDeadlock(i);
         deadlock_abort_rates[i] = std::make_shared<AbortRate>(prob);
 
         const auto& txn_type = kWorkload.kTxnTypes[i].kTxnType;
@@ -320,6 +326,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
                 additional_success_latencies[i]->Shift(time_up_to_write_intent)
         );
     }
+    std::cout << "Finished computing deadlock abort rates and latencies" << std::endl;
 }
 
 
@@ -626,6 +633,8 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfAbortDueToDeadlock(size
 }
 
 void CockroachWithCCLatencyAndAbortEstimator::ComputeFinalLatenciesAndAbortRates() {
+    std::cout << "Get Final Latencies - Start" << std::endl;
+    auto start_time = std::chrono::high_resolution_clock::now();
     size_t num_txns = kWorkload.kTxnTypes.size();
     auto networking_success_latencies = networking_estimator.GetSuccessLatencyForTransactionTypes();
 
@@ -666,6 +675,9 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeFinalLatenciesAndAbortRates
             abort_latencies[i] = std::make_shared<DistributionOfLatency>();
         }
     }
+    auto end_time = std::chrono::high_resolution_clock::now();
+    auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
+    std::cout << "Get Final Latencies - End: " << duration_ms << std::endl;
 }
 
 } // namespace performance
