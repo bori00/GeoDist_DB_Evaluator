@@ -164,9 +164,6 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
         FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 0.99);
 
-        std::cout << "Read Read refresh scenarios count: " << read_attempt_timestamp_push_and_prob_cases.size() << std::endl;
-
-        // TODO(bori00): to reduce the computational complexity, filter out cases with prob < Threshold, and renormalize the rest of the probabilities
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
             double read_read_refresh_scenario_prob = read_attempt_timestamp_push_and_prob.prob;
@@ -237,9 +234,6 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
             FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 1.0 - ignorable_prob);
 
-            std::cout << "Write Read refresh scenarios count: " << write_attempt_timestamp_push_and_prob_cases.size() << std::endl;
-
-
             for (ValueAndProb<double>& write_attempt_timestamp_push_and_prob : write_attempt_timestamp_push_and_prob_cases) {
                 double write_attempt_timestamp_push = write_attempt_timestamp_push_and_prob.value;
                 double write_read_refresh_scenario_prob = write_attempt_timestamp_push_and_prob.prob;
@@ -307,10 +301,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             DistributionOfLatency(abort_latency_to_prob_of_scenarios).FilterOutZeroAndNormalize(0)
         );
         read_refresh_abort_rates[i] = std::make_shared<AbortRate>(total_abort_prob);
-        std::cout << "Finished computing additional latency for txn " << i << std::endl;
     }
-
-    std::cout << "Finished computing additional latencies" << std::endl;
 }
 
 void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
@@ -326,7 +317,6 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeDeadlockAbortRates() {
                 additional_success_latencies[i]->Shift(time_up_to_write_intent)
         );
     }
-    std::cout << "Finished computing deadlock abort rates and latencies" << std::endl;
 }
 
 
@@ -633,8 +623,6 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfAbortDueToDeadlock(size
 }
 
 void CockroachWithCCLatencyAndAbortEstimator::ComputeFinalLatenciesAndAbortRates() {
-    std::cout << "Get Final Latencies - Start" << std::endl;
-    auto start_time = std::chrono::high_resolution_clock::now();
     size_t num_txns = kWorkload.kTxnTypes.size();
     auto networking_success_latencies = networking_estimator.GetSuccessLatencyForTransactionTypes();
 
@@ -675,9 +663,6 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeFinalLatenciesAndAbortRates
             abort_latencies[i] = std::make_shared<DistributionOfLatency>();
         }
     }
-    auto end_time = std::chrono::high_resolution_clock::now();
-    auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
-    std::cout << "Get Final Latencies - End: " << duration_ms << std::endl;
 }
 
 std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetOverallLatencyForTransactionTypes() {
