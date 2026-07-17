@@ -110,7 +110,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
                 // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                 double timestamp_at_read_refresh = timestamp_at_read_attempt;
-                if (!IsLocal(txn_type)) {
+                if (!IsReadLocal(txn_type)) {
                     timestamp_at_read_refresh += environment::kWRTTMs;
                 }
 
@@ -123,7 +123,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 prob_no_abort_up_to_read_read_refresh *= 1.0 - GetProbOfReadRefreshTriggerBeyondGivenTimestamp(timestamp_at_read_refresh, uncertainty_window_ms, OperationToExecute::READ, txn_type, read_attempt_timestamp_push);
 
                 double abort_latency_fail_read_read_refresh = timestamp_at_read_refresh;
-                if (!IsLocal(txn_type)) {
+                if (!IsReadLocal(txn_type)) {
                     // The read refresh failure response must be transferred back to the coordinator's region
                     abort_latency_fail_read_read_refresh += 0.5 * environment::kWRTTMs;
                 }
@@ -170,7 +170,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
 
                     // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                     double timestamp_at_read_refresh = timestamp_at_write_attempt;
-                    if (!IsLocal(txn_type)) {
+                    if (!IsReadLocal(txn_type)) {
                         timestamp_at_read_refresh += environment::kWRTTMs;
                     }
 
@@ -186,7 +186,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     prob_no_abort_up_to_write_read_refresh *= prob_no_abort_at_write_read_refresh;
 
                     double abort_latency_fail_write_read_refresh = timestamp_at_read_refresh;
-                    if (!IsLocal(txn_type)) {
+                    if (!IsReadLocal(txn_type)) {
                         // The read refreshh failure response must be transferred back to the coordinator's region
                         abort_latency_fail_write_read_refresh += 0.5 * environment::kWRTTMs;
                     }
@@ -454,12 +454,21 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
 }
 
 bool CockroachWithCCLatencyAndAbortEstimator::IsLocal(const TxnType& txn_type) const {
+    return IsWriteLocal(txn_type);
+}
+
+bool CockroachWithCCLatencyAndAbortEstimator::IsReadLocal(const TxnType& txn_type) const {
+    return txn_type.kTxnGeoCategory.kDistribution.read_value == TxnDataDistribution::SR &&
+           txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home;
+}
+
+bool CockroachWithCCLatencyAndAbortEstimator::IsWriteLocal(const TxnType& txn_type) const {
     return txn_type.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::SR &&
            txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home;
 }
 
 double CockroachWithCCLatencyAndAbortEstimator::GetReadRefreshTime(const TxnType& txn_type) const {
-    if (IsLocal(txn_type)) {
+    if (IsReadLocal(txn_type)) {
         return environment::kInRegionTxnReadTimeMs;
     } else {
         return environment::kWRTTMs;

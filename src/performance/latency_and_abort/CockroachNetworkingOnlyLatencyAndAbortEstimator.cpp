@@ -8,11 +8,16 @@
 namespace performance {
 
 CockroachNetworkingOnlyLatencyCategory::CockroachNetworkingOnlyLatencyCategory(const TxnType& txn_type)
-    : access_type(txn_type.GetAccessType()),
-      replication(txn_type.kTxnGeoCategory.kDataReplication) {
-    bool is_local = (txn_type.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::SR &&
-                     txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home);
-    locality_to_coordinator = is_local ? CockroachLocality::Local : CockroachLocality::Remote;
+    : access_type(txn_type.GetAccessType()) {
+    bool read_is_local = (txn_type.kTxnGeoCategory.kDistribution.read_value == TxnDataDistribution::SR &&
+                          txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home);
+    read_locality = read_is_local ? CockroachLocality::Local : CockroachLocality::Remote;
+
+    bool write_is_local = (txn_type.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::SR &&
+                           txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home);
+    write_locality = write_is_local ? CockroachLocality::Local : CockroachLocality::Remote;
+
+    replication = txn_type.kTxnGeoCategory.kDataReplication;
 }
 
 bool CockroachNetworkingOnlyLatencyCategory::Matches(const TxnType& txn_type) const {
@@ -27,7 +32,7 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
     if (access_type == TxnAccessType::RO) {
         double wrtt_count = 0.0;
         double pre_write_mark_wrtt_count = 0.0;
-        if (locality_to_coordinator == CockroachLocality::Local) {
+        if (read_locality == CockroachLocality::Local) {
             wrtt_count = 0.0;
             pre_write_mark_wrtt_count = 0.0;
         } else {
@@ -42,7 +47,7 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         write_intent_stored_ms = 0.0;
         no_contention_phase_2_ms = 0.0;
     } else {
-        CockroachGeoKey key{locality_to_coordinator, replication};
+        CockroachGeoKey key{read_locality, write_locality, replication};
         auto it = kCockroachPhaseLatenciesMap.find(key);
         if (it == kCockroachPhaseLatenciesMap.end()) {
             throw std::invalid_argument("Unknown transaction category combination");

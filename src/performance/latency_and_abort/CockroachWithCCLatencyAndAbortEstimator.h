@@ -131,6 +131,16 @@ public:
     bool IsLocal(const TxnType& txn_type) const;
 
     /**
+     * @brief Determines whether a transaction type is local for reads.
+     */
+    bool IsReadLocal(const TxnType& txn_type) const;
+
+    /**
+     * @brief Determines whether a transaction type is local for writes.
+     */
+    bool IsWriteLocal(const TxnType& txn_type) const;
+
+    /**
      * @brief Calculates the time (in milliseconds) a read refresh takes for a transaction.
      *        It takes environment::kWRTTMs for not-local transactions and
      *        environment::kInRegionTxnReadTimeMs for local ones.
