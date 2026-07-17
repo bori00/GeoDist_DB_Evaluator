@@ -58,6 +58,7 @@ public:
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
+    std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes() override;
 
     /**
      * Computes how much additional latency each txn type incurs, beyond the networking only base latencies, due to read

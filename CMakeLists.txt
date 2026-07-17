@@ -72,6 +72,8 @@ add_library(performance
         src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/latency_utils.cpp
         src/performance/latency_and_abort/latency_utils.h
+        src/performance/latency_and_abort/math_utils.cpp
+        src/performance/latency_and_abort/math_utils.h
         src/performance/LatencyBenchmark.cpp
         src/performance/LatencyBenchmark.h
         src/performance/io/BenchmarkCsvWriter.cpp

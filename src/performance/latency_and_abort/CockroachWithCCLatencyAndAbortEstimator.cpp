@@ -6,10 +6,15 @@
 #include <cassert>
 #include <cmath>
 #include <stdexcept>
+#include <iostream>
+#include <chrono>
+
 
 #include "ConcurrentTransactionCountEstimator.h"
 #include "ConflictProbEvaluator.h"
 #include "latency_utils.h"
+#include "math_utils.h"
+
 
 namespace performance {
 
@@ -43,14 +48,9 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
     abort_latencies.resize(workload.kTxnTypes.size());
     abort_rates.resize(workload.kTxnTypes.size());
 
-    try {
-        ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
-        ComputeDeadlockAbortRates();
-        ComputeFinalLatenciesAndAbortRates();
-    } catch (const std::exception& e) {
-        // Safe fallback: allow basic helper tests with extreme parameters (like db_size=1, TPS=1000)
-        // to instantiate the estimator without throwing in the constructor.
-    }
+    ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
+    ComputeDeadlockAbortRates();
+    ComputeFinalLatenciesAndAbortRates();
 }
 
 std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
@@ -94,7 +94,8 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
 
-        // TODO(bori00): to reduce the computational complexity, filter out cases with prob < Threshold, and renormalize the rest of the probabilities
+        math::FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 0.99);
+
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
             double read_read_refresh_scenario_prob = read_attempt_timestamp_push_and_prob.prob;
@@ -155,6 +156,15 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             } else {
                 write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
             }
+
+            double ignorable_prob = 0.1;
+            if (read_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh > 0.5) {
+                ignorable_prob = 0.01;
+            } else if (read_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh > 0.1) {
+                ignorable_prob = 0.05;
+            }
+
+            math::FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 1.0 - ignorable_prob);
 
             for (ValueAndProb<double>& write_attempt_timestamp_push_and_prob : write_attempt_timestamp_push_and_prob_cases) {
                 double write_attempt_timestamp_push = write_attempt_timestamp_push_and_prob.value;
@@ -262,7 +272,7 @@ DistributionOfLatency CockroachWithCCLatencyAndAbortEstimator::GetStallTimeDistr
         double real_min_start_time_ms = since_txn_start_ms - txn_type_time_to_write_intent_stage_ms - txn_type_write_intent_stage_length_ms;
         double real_max_start_time_ms = since_txn_start_ms - txn_type_time_to_write_intent_stage_ms;
 
-        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(*kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, *stalled_txn_type.kTxnDataAccessPattern, *kDBSize);
+        ConflictProbability conflict_probs = GetConflictProbability(kWorkload.kTxnTypes[i].kTxnType, stalled_txn_type);
         double conflict_prob_per_txn = lock_to_acquire == OperationToExecute::READ ? conflict_probs.prob_wr : conflict_probs.prob_ww;
 
         for (const ValueAndProb<double>& clock_error_and_prob : hlc_error_patterns) {
@@ -316,7 +326,7 @@ std::vector<ValueAndProb<double>>  CockroachWithCCLatencyAndAbortEstimator::GetP
         double txn_type_time_to_write_intent_stage_ms = txn_type_phase_latencies.no_contention_phase_1 + txn_type_phase_latencies.read_timestamp_marked;
         double txn_type_write_intent_stage_length_ms = txn_type_phase_latencies.write_intent_stored;
 
-        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(*kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern, *txn_type.kTxnDataAccessPattern, *kDBSize);
+        ConflictProbability conflict_probs = GetConflictProbability(kWorkload.kTxnTypes[i].kTxnType, txn_type);
 
         if (lock_to_acquire == OperationToExecute::READ) {
             // WR conflict: blocker writes, we read. The blocker may have a write intent or may have committed already, both cases trigger a read refresh.
@@ -414,10 +424,7 @@ double CockroachWithCCLatencyAndAbortEstimator::GetProbOfReadRefreshFailing(
         const auto& txn_type_phase_latencies = networking_estimator.GetPhaseLatencies(kWorkload.kTxnTypes[i].kTxnType);
         double txn_type_time_to_commit_ms = txn_type_phase_latencies.no_contention_phase_1 + txn_type_phase_latencies.read_timestamp_marked + txn_type_phase_latencies.write_intent_stored + txn_type_phase_latencies.no_contention_phase_2;
 
-        const ConflictProbability& conflict_probs = ConflictProbEvaluator::Evaluate(
-            *kWorkload.kTxnTypes[i].kTxnType.kTxnDataAccessPattern,
-            *txn_type.kTxnDataAccessPattern,
-            *kDBSize);
+        ConflictProbability conflict_probs = GetConflictProbability(kWorkload.kTxnTypes[i].kTxnType, txn_type);
         double conflict_prob_per_txn = conflict_probs.prob_wr;
 
         for (const ValueAndProb<double>& clock_error_and_prob : hlc_error_patterns) {
@@ -506,11 +513,21 @@ double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLen
         bool is_mr_b = (txn_type_b.kTxnGeoCategory.kDistribution.write_value == TxnDataDistribution::MR);
         double txn_b_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[b_idx].kProportion;
 
-        ConflictProbability cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(
-            *txn_type_a.kTxnDataAccessPattern,
-            *txn_type_b.kTxnDataAccessPattern,
-            *kDBSize
-        );
+        ConflictProbability cp_two;
+        if (txn_type_a.kTxnDataAccessPattern && txn_type_b.kTxnDataAccessPattern) {
+            cp_two = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(
+                *txn_type_a.kTxnDataAccessPattern,
+                *txn_type_b.kTxnDataAccessPattern,
+                *kDBSize
+            );
+        } else {
+            ConflictProbability single_key_prob = GetConflictProbability(txn_type_idx, b_idx);
+            cp_two = ConflictProbability{
+                single_key_prob.prob_rw * single_key_prob.prob_rw,
+                single_key_prob.prob_wr * single_key_prob.prob_wr,
+                single_key_prob.prob_ww * single_key_prob.prob_ww
+            };
+        }
 
         if (is_mr_a && is_mr_b) {
             auto region_count = static_cast<double>(kDBSize->kRegionCount);
@@ -578,6 +595,19 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeFinalLatenciesAndAbortRates
             abort_latencies[i] = std::make_shared<DistributionOfLatency>();
         }
     }
+}
+
+std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::GetOverallLatencyForTransactionTypes() {
+    std::vector<std::shared_ptr<Latency>> overall_latencies;
+    overall_latencies.reserve(success_latencies.size());
+
+    for (size_t i = 0; i < success_latencies.size(); ++i) {
+        auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
+            success_latencies[i], abort_latencies[i], abort_rates[i], 25.0
+        );
+        overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
+    }
+    return overall_latencies;
 }
 
 } // namespace performance

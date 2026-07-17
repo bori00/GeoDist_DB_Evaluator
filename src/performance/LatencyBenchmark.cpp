@@ -5,8 +5,11 @@
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include "SunstormLatencyAndAbortEstimator.h"
+#include "CockroachNetworkingOnlyLatencyAndAbortEstimator.h"
+#include "CockroachWithCCLatencyAndAbortEstimator.h"
 #include <iostream>
 #include <cstdlib>
+#include <chrono>
 
 namespace performance {
 
@@ -34,6 +37,14 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
         } else if (model_name == "Sunstorm") {
             AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "CockroachNetworkingOnly") {
+            AddModel("CockroachNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+            });
+        } else if (model_name == "CockroachWithCC") {
+            AddModel("CockroachWithCC", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload);
             });
         }
     }
@@ -67,17 +78,26 @@ void LatencyBenchmark::AddDefaultModels() {
     AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
     });
+    AddModel("CockroachNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
+    AddModel("CockroachWithCC", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload);
+    });
 }
 
 std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
     std::vector<BenchmarkResult> results;
+    size_t evaluated_count = 0;
     for (const auto& b_workload : workloads_) {
         if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
+        std::vector<std::pair<std::string, long long>> model_durations;
         for (const auto& model_pair : models_) {
             const auto& model_name = model_pair.first;
             const auto& creator = model_pair.second;
             
             try {
+                auto start_time = std::chrono::high_resolution_clock::now();
                 auto estimator = creator(b_workload->db_size, *b_workload->workload);
                 auto success_lats = estimator->GetSuccessLatencyForTransactionTypes();
                 auto abort_lats = estimator->GetAbortLatencyForTransactionTypes();
@@ -92,6 +112,9 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                     overall_lats,
                     abort_rates
                 });
+                auto end_time = std::chrono::high_resolution_clock::now();
+                auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count();
+                model_durations.push_back({model_name, duration_ms});
             } catch (const std::exception& e) {
                 std::cerr << "Error running model '" << model_name << "' on workload '" << b_workload->name << "': " << e.what() << "\n";
                 std::exit(1);
@@ -99,6 +122,11 @@ std::vector<BenchmarkResult> LatencyBenchmark::Run() const {
                 std::cerr << "Unknown error running model '" << model_name << "' on workload '" << b_workload->name << "'\n";
                 std::exit(1);
             }
+        }
+        evaluated_count++;
+        std::cout << "Evaluated workload " << evaluated_count << "/" << workloads_.size() << ": " << b_workload->name << std::endl;
+        for (const auto& md : model_durations) {
+            std::cout << "  - Model '" << md.first << "' took " << md.second << " ms" << std::endl;
         }
     }
     return results;
