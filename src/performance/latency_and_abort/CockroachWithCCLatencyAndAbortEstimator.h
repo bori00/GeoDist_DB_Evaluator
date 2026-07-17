@@ -59,6 +59,10 @@ public:
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
+    /**
+     * Computes how much additional latency each txn type incurs, beyond the networking only base latencies, due to read
+     * refreshes and
+     */
     void ComputeAdditionalLatenciesAndAbortRateDueToReadRefreshFail();
 
     /**
@@ -153,22 +157,6 @@ public:
         OperationToExecute lock_to_acquire,
         const TxnType& txn_type,
         double given_timestamp) const;
-
-    /**
-     * @brief Estimates the number of concurrent transactions of type B that transaction A 
-     *        is trying to access the write locks with at the same time and a situation where they conflict on two keys k1 and k2
-     *        and acquire the locks in different order (leading to a deadlock) is possible.
-     *
-     *        For MR-MR transactions, this can easily happen if transaction B reaches the write stage up to 0.5 WRTT
-     *        earlier or up to 0.5 WRTT later than our txn A, as, the two may be homed in different regions, acquiring
-     *        some locks very quickly in their home region, but still acquiring other locks in the home region of the
-     *        other one with a delay of 0.5 WRTT.
-     *
-     *        If at least one transaction is SR, then conflicts can happen only within that one region, and it can happen
-     *        only if the lock requests for this region arrive roughly simultaneously (we allow a 5ms delay). So, knowing
-     *        when our txn A tries to acquire locks, the other txn must have reached the write stage within a 5ms time window.
-     */
-    double GetConcurrentWriteTxnsCount(size_t txn_type_a_idx, size_t txn_type_b_idx) const;
 
     /**
      * @brief Estimates the expected number of WW conflict cycles of length 2 that each 

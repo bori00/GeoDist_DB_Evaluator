@@ -889,24 +889,13 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetExpectedWWConflictCyclesOfL
 
     CockroachWithCCLatencyAndAbortEstimator cc_estimator(db_size, *workload, error_patterns);
 
-    // Verify concurrent counts across the branches
-    // 1. MR & MR: duration = 200 ms, TPS = 5 => count = 1.0
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 0), 1.0);
-
-    // 2. SR & SR: duration = 5 ms, TPS = 5 => count = 0.025
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 1), 0.025);
-
-    // 3. MR & SR (and vice versa): duration = 5 ms, TPS = 5 => count = 0.025
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(0, 1), 0.025);
-    EXPECT_DOUBLE_EQ(cc_estimator.GetConcurrentWriteTxnsCount(1, 0), 0.025);
-
     // Manually evaluate the conflict probabilities
     ConflictProbability cp_0_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_mr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
     ConflictProbability cp_0_1 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_mr.kTxnDataAccessPattern, *txn_rw_sr.kTxnDataAccessPattern, *db_size);
     ConflictProbability cp_1_0 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_mr.kTxnDataAccessPattern, *db_size);
     ConflictProbability cp_1_1 = ConflictProbEvaluator::EvaluateAtLeastTwoKeys(*txn_rw_sr.kTxnDataAccessPattern, *txn_rw_sr.kTxnDataAccessPattern, *db_size);
 
-    double expected_cycles_mr = 0.25 * cp_0_0.prob_ww + 0.0125 * cp_0_1.prob_ww;
+    double expected_cycles_mr = 0.1375 * cp_0_0.prob_ww + 0.0125 * cp_0_1.prob_ww;
     double expected_cycles_sr = 0.0125 * cp_1_0.prob_ww + 0.0125 * cp_1_1.prob_ww;
 
     EXPECT_DOUBLE_EQ(cc_estimator.GetExpectedWWConflictCyclesOfLengthTwo(0), expected_cycles_mr);
