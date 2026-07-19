@@ -606,6 +606,8 @@
     "SpannerNetworkingOnly",
     "SpannerWithStallTime",
     "CockroachNetworkingOnly",
-    "CockroachWithCC"
+    "CockroachWithCC",
+    "SingleRegionAuroraDB",
+    "Sunstorm"
   ]
 }
