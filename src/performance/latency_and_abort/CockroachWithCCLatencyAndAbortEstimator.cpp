@@ -229,8 +229,10 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         assert(std::abs(total_success_prob + total_abort_prob - 1.0) < 1e-5);
 
         if (total_success_prob <= 1e-2) {
-            // The transaction gets aborted all the time. We skip tracking the success latency.
-            additional_success_latencies[i] = std::make_shared<DistributionOfLatency>();
+            // The transaction gets aborted all the time. Set the additional success latency to infinity.
+            additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(
+                std::vector<ValueAndProb<double>>{{std::numeric_limits<double>::infinity(), 1.0}}
+            );
         } else {
             additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(success_latency_and_prob_of_scenarios));
         }
@@ -607,10 +609,17 @@ std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::G
     overall_latencies.reserve(success_latencies.size());
 
     for (size_t i = 0; i < success_latencies.size(); ++i) {
-        auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
-            success_latencies[i], abort_latencies[i], abort_rates[i], 25.0
-        );
-        overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
+        if (!additional_success_latencies[i]->GetDistribution().empty() &&
+            std::isinf(additional_success_latencies[i]->GetDistribution()[0].value)) {
+            overall_latencies.push_back(std::make_shared<DistributionOfLatency>(
+                std::vector<ValueAndProb<double>>{{std::numeric_limits<double>::infinity(), 1.0}}
+            ));
+        } else {
+            auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
+                success_latencies[i], abort_latencies[i], abort_rates[i], 25.0
+            );
+            overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
+        }
     }
     return overall_latencies;
 }
