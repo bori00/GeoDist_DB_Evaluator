@@ -94,7 +94,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
             read_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
         }
 
-        math::FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 0.99);
+        math::FilterTopCases(read_attempt_timestamp_push_and_prob_cases, 0.999);
 
         for (ValueAndProb<double>& read_attempt_timestamp_push_and_prob : read_attempt_timestamp_push_and_prob_cases) {
             double read_attempt_timestamp_push = read_attempt_timestamp_push_and_prob.value;
@@ -157,14 +157,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 write_attempt_timestamp_push_and_prob_cases = { {0.0, 1.0} };
             }
 
-            double ignorable_prob = 0.1;
-            if (read_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh > 0.5) {
-                ignorable_prob = 0.01;
-            } else if (read_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh > 0.1) {
-                ignorable_prob = 0.05;
-            }
-
-            math::FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 1.0 - ignorable_prob);
+            math::FilterTopCases(write_attempt_timestamp_push_and_prob_cases, 0.999);
 
             for (ValueAndProb<double>& write_attempt_timestamp_push_and_prob : write_attempt_timestamp_push_and_prob_cases) {
                 double write_attempt_timestamp_push = write_attempt_timestamp_push_and_prob.value;
@@ -228,7 +221,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
         // Verify that the total success prob and the total abort prob sum up to 1.0.
         assert(std::abs(total_success_prob + total_abort_prob - 1.0) < 1e-5);
 
-        if (total_success_prob <= 1e-2) {
+        if (total_success_prob <= 1e-5) {
             // The transaction gets aborted all the time. Set the additional success latency to infinity.
             additional_success_latencies[i] = std::make_shared<DistributionOfLatency>(
                 std::vector<ValueAndProb<double>>{{std::numeric_limits<double>::infinity(), 1.0}}
