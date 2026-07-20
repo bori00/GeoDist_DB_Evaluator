@@ -21,7 +21,7 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     const std::shared_ptr<Latency>& success_latency,
     const std::shared_ptr<Latency>& abort_latency,
     const std::shared_ptr<AbortRate>& abort_rate,
-    double bin_size_ms = 0.0);
+    double bin_size_ms = 10.0);
 
 /**
  * @brief Calculates the overall distribution of the maximum latency when multiple independent events
