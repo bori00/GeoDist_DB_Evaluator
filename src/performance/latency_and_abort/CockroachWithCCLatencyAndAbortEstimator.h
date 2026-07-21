@@ -18,7 +18,7 @@ namespace cockroach_config {
  *
  * Note: this corresponds to 2 * epsilon (using the Spanner notations).
  *
- * Note: in the Spanner paper they say the epsilon averages between 1ms and 4ms in practive. We set the 2*epsilon such
+ * Note: in the Spanner paper they say the epsilon averages between 1ms and 4ms in production. We set the 2*epsilon such
  * that it averages at 7.5ms. However, we don't have real data about the full distribution for now.
  * TODO(bori00): get real data?
  */
