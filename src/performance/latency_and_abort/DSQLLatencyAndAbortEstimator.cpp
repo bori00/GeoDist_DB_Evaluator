@@ -63,7 +63,7 @@ bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
 }
 
 void DSQLLatencyCategory::CalculateLatencies() const {
-    double base_read_time_ms = environment::kInRegionTxnReadTimeMs + kDSQLReadDelayWRTT * environment::kWRTTMs;
+    double base_read_time_ms = environment::kInRegionTxnReadTimeMs;
     double compute_time_ms = environment::kComputeTimeMs;
 
     double success_latency_ms = 0.0;
