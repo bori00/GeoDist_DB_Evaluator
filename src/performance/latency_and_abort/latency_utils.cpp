@@ -34,7 +34,8 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     const std::shared_ptr<Latency>& success_latency,
     const std::shared_ptr<Latency>& abort_latency,
     const std::shared_ptr<AbortRate>& abort_rate,
-    double bin_size_ms) {
+    double bin_size_ms,
+    size_t max_attempts) {
 
     if (!success_latency) {
         throw std::invalid_argument("success_latency pointer cannot be null");
@@ -58,10 +59,10 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
     double total_prob_collected = 0.0;
 
     double prob_reach_n = 1.0;
-    size_t n = 1;
+    size_t attempt_count = 1;
 
     while (prob_reach_n >= kMinProbabilityThreshold) {
-        double current_abort_rate = abort_rate->GetRate(n - 1);
+        double current_abort_rate = abort_rate->GetRate(attempt_count - 1);
         double prob_success_on_n = prob_reach_n * (1.0 - current_abort_rate);
 
         if (prob_success_on_n > 0.0) {
@@ -82,10 +83,10 @@ DistributionOfLatency CalculateExpectedTotalRuntimeWithRetries(
         }
 
         prob_reach_n *= current_abort_rate;
-        n++;
+        attempt_count++;
 
         // Safety limit to prevent infinite loops if abort rate is always 1.0
-        if (n > 100) {
+        if (attempt_count > max_attempts) {
             break;
         }
     }
