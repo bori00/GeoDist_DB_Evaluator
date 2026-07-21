@@ -123,7 +123,7 @@ void DSQLLatencyCategory::CalculateLatencies() const {
              t_reject_wrtt_count) * environment::kWRTTMs;
 
         overlap_time_ms = read_time_ms + compute_time_ms +
-            (t_adjudicator_decide_wrtt_count * environment::kWRTTMs);
+            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * environment::kWRTTMs;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
