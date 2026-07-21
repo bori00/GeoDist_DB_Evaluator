@@ -431,13 +431,61 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, Internal
     ASSERT_EQ(abort_dist.size(), 1);
     EXPECT_DOUBLE_EQ(abort_dist[0].value, 36.0);
 
-    // Success latency distribution has quantized entries (bin_size_ms = 10.0) for 3 attempts:
-    // 18ms quantized -> 20ms; 30ms -> 30ms; 42ms quantized -> 40ms
+    // Success latency distribution has unquantized entries (bin_size_ms = 0.0) for 3 attempts:
+    // m=0 -> 18ms; m=1 -> 30ms; m=2 -> 42ms
     const auto& succ_dist = success_latencies[0]->GetDistribution();
     ASSERT_EQ(succ_dist.size(), 3);
-    EXPECT_DOUBLE_EQ(succ_dist[0].value, 20.0);
+    EXPECT_DOUBLE_EQ(succ_dist[0].value, 18.0);
     EXPECT_DOUBLE_EQ(succ_dist[1].value, 30.0);
-    EXPECT_DOUBLE_EQ(succ_dist[2].value, 40.0);
+    EXPECT_DOUBLE_EQ(succ_dist[2].value, 42.0);
+}
+
+TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, InternalRetriesCalculationTwoRegions) {
+    auto read_write_pattern = std::make_shared<TxnGlobalDataAccessPattern>(5, 5);
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo, read_write_pattern, "ReadWrite");
+
+    std::vector<TxnTypeAndData> txn_types = {{txn_rw, 1.0}};
+    auto workload = std::make_shared<Workload>(100, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(2, 100); // k = 1 region
+
+    size_t max_attempts = 3;
+    SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator estimator(db_size, *workload, max_attempts);
+
+    EXPECT_EQ(estimator.GetMaxInDBRetries(), 3);
+    EXPECT_NE(&estimator.GetEstimator(), nullptr);
+
+    auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
+    auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
+    auto abort_rates = estimator.GetAbortRateForTransactionTypes();
+
+    ASSERT_EQ(success_latencies.size(), 1);
+    ASSERT_EQ(abort_latencies.size(), 1);
+    ASSERT_EQ(abort_rates.size(), 1);
+
+    double p_single = estimator.GetEstimator().GetAbortRateForTransactionTypes()[0]->GetRate(0);
+    double expected_p_total = std::pow(p_single, max_attempts);
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), expected_p_total);
+
+    // Abort latency for 3 attempts inside DB: 3 * 12.0 = 36.0 ms
+    const auto& abort_dist = abort_latencies[0]->GetDistribution();
+    ASSERT_EQ(abort_dist.size(), 2);
+    EXPECT_DOUBLE_EQ(abort_dist[0].value, 36.0);
+    EXPECT_DOUBLE_EQ(abort_dist[1].value, 236.0);
+
+    // Success latency distribution has unquantized entries (bin_size_ms = 0.0) for 3 attempts:
+    // m=0 -> 18ms; m=1 -> 30ms; m=2 -> 42ms
+    const auto& succ_dist = success_latencies[0]->GetDistribution();
+    ASSERT_EQ(succ_dist.size(), 6);
+    EXPECT_DOUBLE_EQ(succ_dist[0].value, 18.0);
+    EXPECT_DOUBLE_EQ(succ_dist[1].value, 30.0);
+    EXPECT_DOUBLE_EQ(succ_dist[2].value, 42.0);
+    EXPECT_DOUBLE_EQ(succ_dist[3].value, 218.0);
+    EXPECT_DOUBLE_EQ(succ_dist[4].value, 230.0);
+    EXPECT_DOUBLE_EQ(succ_dist[5].value, 242.0);
+    EXPECT_DOUBLE_EQ(succ_dist[0].prob, succ_dist[3].prob);
+    EXPECT_DOUBLE_EQ(succ_dist[1].prob, succ_dist[4].prob);
+    EXPECT_DOUBLE_EQ(succ_dist[2].prob, succ_dist[5].prob);
 }
 
 } // namespace performance

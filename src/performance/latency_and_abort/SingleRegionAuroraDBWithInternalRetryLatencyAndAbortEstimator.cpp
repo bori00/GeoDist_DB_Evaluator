@@ -48,16 +48,16 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
         );
 
         // Remove infinity latency if it exists and normalize
-        std::shared_ptr<DistributionOfLatency> in_db_success_latency_dist = std::make_shared<DistributionOfLatency>(raw_in_db_success_latency_dist.FilterOutValueAndNormalize(
+        DistributionOfLatency in_db_success_latency_dist = raw_in_db_success_latency_dist.FilterOutValueAndNormalize(
             std::numeric_limits<double>::infinity(),
             success_in_db
-        ));
+        );
 
-        // Calculate the total success latency distribution after 3 retries. Add WRTT for remote clients
+        // Calculate the total success latency distribution after retries. Add WRTT for remote clients
         std::vector<ValueAndProb<DistributionOfLatency>> weighted_dists_total_success;
-        weighted_dists_total_success.emplace_back(DistributionOfLatency(*in_db_success_latency_dist.get()), p_local);
+        weighted_dists_total_success.emplace_back(in_db_success_latency_dist, p_local);
         if (p_remote > 0.0) {
-            weighted_dists_total_success.emplace_back(in_db_success_latency_dist->Shift(environment::kWRTTMs), p_remote);
+            weighted_dists_total_success.emplace_back(in_db_success_latency_dist.Shift(environment::kWRTTMs), p_remote);
         }
         total_success_latencies_.push_back(std::make_shared<DistributionOfLatency>(
             utils::UnifyLatencyDistributions(weighted_dists_total_success)
@@ -74,14 +74,15 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
 
         // 3. Overall latency distribution
         std::vector<ValueAndProb<DistributionOfLatency>> weighted_dists_overall;
+        auto in_db_success_latency_ptr = std::make_shared<DistributionOfLatency>(in_db_success_latency_dist);
         const auto& overall_latency_dist_local = utils::CalculateExpectedTotalRuntimeWithRetries(
-            in_db_success_latency_dist, std::make_shared<ConstantLatency>(abort_lat_in_db), total_abort_rates_after_retries_[i]
+            in_db_success_latency_ptr, std::make_shared<ConstantLatency>(abort_lat_in_db), total_abort_rates_after_retries_[i]
         );
         weighted_dists_overall.emplace_back(overall_latency_dist_local, p_local);
         if (p_remote > 0.0) {
             const auto& overall_latency_dist_remote = utils::CalculateExpectedTotalRuntimeWithRetries(
-                std::make_shared<DistributionOfLatency>(in_db_success_latency_dist->Shift(environment::kWRTTMs)),
-                std::make_shared<DistributionOfLatency>(ConstantLatency(abort_lat_in_db).Shift(environment::kWRTTMs)),
+                std::make_shared<DistributionOfLatency>(in_db_success_latency_dist.Shift(environment::kWRTTMs)),
+                std::make_shared<DistributionOfLatency>(ConstantLatency(abort_lat_in_db + environment::kWRTTMs)),
                 total_abort_rates_after_retries_[i]
             );
             weighted_dists_overall.emplace_back(overall_latency_dist_remote, p_remote);
