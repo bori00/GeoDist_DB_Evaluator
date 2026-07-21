@@ -67,7 +67,9 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
         double abort_lat_in_db = kMaxInDbAttempts * abort_in_db;
         std::vector<ValueAndProb<double>> abort_dist_vps;
         abort_dist_vps.emplace_back(abort_lat_in_db, p_local);
-        abort_dist_vps.emplace_back(abort_lat_in_db + environment::kWRTTMs, p_remote);
+        if (p_remote > 0.0) {
+            abort_dist_vps.emplace_back(abort_lat_in_db + environment::kWRTTMs, p_remote);
+        }
         abort_latencies_.push_back(std::make_shared<DistributionOfLatency>(abort_dist_vps));
 
         // 3. Overall latency distribution
@@ -84,9 +86,9 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
             );
             weighted_dists_overall.emplace_back(overall_latency_dist_remote, p_remote);
         }
-        overall_latencies_[i] = std::make_shared<DistributionOfLatency>(
+        overall_latencies_.push_back(std::make_shared<DistributionOfLatency>(
             utils::UnifyLatencyDistributions(weighted_dists_overall)
-        );
+        ));
     }
 }
 
