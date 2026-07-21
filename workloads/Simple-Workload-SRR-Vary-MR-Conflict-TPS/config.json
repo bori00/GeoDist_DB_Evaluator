@@ -602,7 +602,6 @@
     "simple_workload_1000000tps_0.5conflict_80MR.json"
   ],
   "models": [
-    "DSQL",
     "SpannerNetworkingOnly",
     "SpannerWithStallTime",
     "CockroachNetworkingOnly",
