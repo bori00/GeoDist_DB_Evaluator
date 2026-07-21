@@ -72,7 +72,7 @@ public:
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
 private:
-    void WarnAboutSRRNotSupportedByDSQLByDefault();
+    void VerifyIfReplicationSupported();
 
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;
 };
