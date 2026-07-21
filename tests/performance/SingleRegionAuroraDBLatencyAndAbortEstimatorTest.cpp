@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
+#include "SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
 #include "ConflictProbEvaluator.h"
@@ -398,4 +399,26 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, GetOverallLatencyForTrans
     }
 }
 
+TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, BasicDelegationTest) {
+    auto read_write_pattern = std::make_shared<TxnGlobalDataAccessPattern>(5, 5);
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_rw(geo, read_write_pattern, "ReadWrite");
+
+    std::vector<TxnTypeAndData> txn_types = {{txn_rw, 1.0}};
+    auto workload = std::make_shared<Workload>(100, txn_types);
+    auto db_size = std::make_shared<GlobalDBSize>(3, 100);
+
+    SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator estimator(db_size, *workload);
+
+    EXPECT_NE(&estimator.GetEstimator(), nullptr);
+    auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
+    auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
+    auto abort_rates = estimator.GetAbortRateForTransactionTypes();
+
+    EXPECT_EQ(success_latencies.size(), 1);
+    EXPECT_EQ(abort_latencies.size(), 1);
+    EXPECT_EQ(abort_rates.size(), 1);
+}
+
 } // namespace performance
+

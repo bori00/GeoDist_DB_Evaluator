@@ -89,6 +89,8 @@ add_library(performance
         src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -116,7 +118,9 @@ target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
 
 add_executable(latency_benchmark src/performance/latency_main.cpp
         src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h)
+        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h)
 target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 # Google Test Integration
