@@ -14,16 +14,6 @@
 #include "../workload/config/Environment.h"
 
 namespace performance {
-/**
- * In order for the Crossbar to ensure that it has achieved all updates up to time T, it must wait until
- * it receives a message with timestamp T' > T from all Journal instances. As message passing from the cross-region
- * Journal to the Crossbar in the local region takes 0.5 WRTT, this is a lower bound on the delay that is necessary.
- *
- * If the Crossbar gets throughput-bound, then this delay may get significantly higher.
- *
- * TODO(bori00): can we quentify this better?
- */
-constexpr double kDSQLReadDelayWRTT = 0.5;
 
 // Represents the subset of TxnGeoCategory properties that affect latency in this model.
 struct DSQLLatencyCategory {
@@ -82,7 +72,7 @@ public:
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
 private:
-    void WarnAboutSRRNotSupportedByDSQLByDefault();
+    void VerifyIfReplicationSupported();
 
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;
 };

@@ -15,7 +15,7 @@ namespace performance {
 
 DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
     : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(std::move(db_size), workload) {
-    WarnAboutSRRNotSupportedByDSQLByDefault();
+    VerifyIfReplicationSupported();
 
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
@@ -63,7 +63,7 @@ bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
 }
 
 void DSQLLatencyCategory::CalculateLatencies() const {
-    double base_read_time_ms = environment::kInRegionTxnReadTimeMs + kDSQLReadDelayWRTT * environment::kWRTTMs;
+    double base_read_time_ms = environment::kInRegionTxnReadTimeMs;
     double compute_time_ms = environment::kComputeTimeMs;
 
     double success_latency_ms = 0.0;
@@ -123,7 +123,7 @@ void DSQLLatencyCategory::CalculateLatencies() const {
              t_reject_wrtt_count) * environment::kWRTTMs;
 
         overlap_time_ms = read_time_ms + compute_time_ms +
-            (t_adjudicator_decide_wrtt_count * environment::kWRTTMs);
+            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * environment::kWRTTMs;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
@@ -135,7 +135,7 @@ std::vector<std::shared_ptr<AbortRate>> DSQLLatencyAndAbortEstimator::GetAbortRa
     return abort_rates_;
 }
 
-void DSQLLatencyAndAbortEstimator::WarnAboutSRRNotSupportedByDSQLByDefault() {
+void DSQLLatencyAndAbortEstimator::VerifyIfReplicationSupported() {
     bool has_srr = false;
     for (const auto& txn_type_data : kWorkload.kTxnTypes) {
         if (txn_type_data.kTxnType.kTxnGeoCategory.kDataReplication == TransactionDataReplication::SRR) {
@@ -144,7 +144,12 @@ void DSQLLatencyAndAbortEstimator::WarnAboutSRRNotSupportedByDSQLByDefault() {
         }
     }
     if (has_srr) {
-        std::cout << "Warning: DSQL doesn't support SRR replication by default.\n";
+        if (kDBSize->kRegionCount == 1) {
+            std::cout << "Warning: DSQL doesn't support SRR replication by default. Accepting it only because DB is single-region.\n";
+        } else {
+            std::cerr << "Error: DSQL doesn't suport single-region replication for multi-region databases.\n";
+            exit(1);
+        }
     }
 }
 
