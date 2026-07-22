@@ -30,9 +30,9 @@ private:
     const size_t kMaxInDbAttempts;
     std::unique_ptr<SingleRegionAuroraDBLatencyAndAbortEstimator> base_estimator_;
     std::vector<std::shared_ptr<Latency>> total_success_latencies_;
-    std::vector<std::shared_ptr<Latency>> abort_latencies_;
+    std::vector<std::shared_ptr<Latency>> total_abort_latencies_;
     std::vector<std::shared_ptr<AbortRate>> total_abort_rates_after_retries_;
-    std::vector<std::shared_ptr<Latency>> overall_latencies_;
+    std::vector<std::shared_ptr<Latency>> total_overall_latencies_;
 };
 
 } // namespace performance

@@ -16,28 +16,28 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
     int k = kDBSize->kRegionCount;
 
     const auto& success_latencies_in_DB = base_estimator_->GetSuccessLatenciesInDB();
-    const auto& pre_commit_in_DB_latencies_ms = base_estimator_->GetPreCommitInDBLatenciesMs();
+    const auto& abort_latencies_in_DB = base_estimator_->GetPreCommitInDBLatenciesMs();
     const auto& single_attempt_abort_rates = base_estimator_->GetAbortRateForTransactionTypes();
 
     size_t num_txns = workload.kTxnTypes.size();
     total_success_latencies_.reserve(num_txns);
-    abort_latencies_.reserve(num_txns);
+    total_abort_latencies_.reserve(num_txns);
     total_abort_rates_after_retries_.reserve(num_txns);
-    overall_latencies_.reserve(num_txns);
+    total_overall_latencies_.reserve(num_txns);
 
     double p_local = 1.0 / k;
     double p_remote = 1.0 - p_local;
 
     for (size_t i = 0; i < num_txns; ++i) {
         double success_in_db = success_latencies_in_DB[i]->GetAverage();
-        double abort_in_db = pre_commit_in_DB_latencies_ms[i];
+        double abort_in_db = abort_latencies_in_DB[i];
         double p_single_abort = single_attempt_abort_rates[i]->GetRate(0);
 
-        // Overall abort rate after kMaxInDbAttempts internal attempts
+        // 1. Overall abort rate after kMaxInDbAttempts internal attempts
         double p_total_abort = std::pow(p_single_abort, kMaxInDbAttempts);
         total_abort_rates_after_retries_.push_back(std::make_shared<AbortRate>(p_total_abort));
 
-        // 1. Calculate in-DB success latency distribution using CalculateExpectedTotalRuntimeWithRetries
+        // 2. Calculate in-DB success latency distribution using CalculateExpectedTotalRuntimeWithRetries
         auto in_db_abort_latency = std::make_shared<ConstantLatency>(abort_in_db);
         DistributionOfLatency raw_in_db_success_latency_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
             success_latencies_in_DB[i],
@@ -46,14 +46,13 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
             0.0,
             kMaxInDbAttempts
         );
-
         // Remove infinity latency if it exists and normalize
         DistributionOfLatency in_db_success_latency_dist = raw_in_db_success_latency_dist.FilterOutValueAndNormalize(
             std::numeric_limits<double>::infinity(),
             success_in_db
         );
 
-        // Calculate the total success latency distribution after retries. Add WRTT for remote clients
+        // 2. Calculate the total success latency distribution after retries. Add WRTT for remote clients
         std::vector<ValueAndProb<DistributionOfLatency>> weighted_dists_total_success;
         weighted_dists_total_success.emplace_back(in_db_success_latency_dist, p_local);
         if (p_remote > 0.0) {
@@ -63,16 +62,16 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
             utils::UnifyLatencyDistributions(weighted_dists_total_success)
         ));
 
-        // 2. Abort latency distribution (when txn fails after kMaxInDbAttempts attempts)
+        // 3. Abort latency distribution (when txn fails after kMaxInDbAttempts attempts)
         double abort_lat_in_db = kMaxInDbAttempts * abort_in_db;
         std::vector<ValueAndProb<double>> abort_dist_vps;
         abort_dist_vps.emplace_back(abort_lat_in_db, p_local);
         if (p_remote > 0.0) {
             abort_dist_vps.emplace_back(abort_lat_in_db + environment::kWRTTMs, p_remote);
         }
-        abort_latencies_.push_back(std::make_shared<DistributionOfLatency>(abort_dist_vps));
+        total_abort_latencies_.push_back(std::make_shared<DistributionOfLatency>(abort_dist_vps));
 
-        // 3. Overall latency distribution
+        // 4. Overall latency distribution
         std::vector<ValueAndProb<DistributionOfLatency>> weighted_dists_overall;
         auto in_db_success_latency_ptr = std::make_shared<DistributionOfLatency>(in_db_success_latency_dist);
         const auto& overall_latency_dist_local = utils::CalculateExpectedTotalRuntimeWithRetries(
@@ -87,7 +86,7 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
             );
             weighted_dists_overall.emplace_back(overall_latency_dist_remote, p_remote);
         }
-        overall_latencies_.push_back(std::make_shared<DistributionOfLatency>(
+        total_overall_latencies_.push_back(std::make_shared<DistributionOfLatency>(
             utils::UnifyLatencyDistributions(weighted_dists_overall)
         ));
     }
@@ -98,7 +97,7 @@ std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBWithInternalRetryLaten
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::GetAbortLatencyForTransactionTypes() const {
-    return abort_latencies_;
+    return total_abort_latencies_;
 }
 
 std::vector<std::shared_ptr<AbortRate>> SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
@@ -106,7 +105,7 @@ std::vector<std::shared_ptr<AbortRate>> SingleRegionAuroraDBWithInternalRetryLat
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::GetOverallLatencyForTransactionTypes() {
-    return overall_latencies_;
+    return total_overall_latencies_;
 }
 
 } // namespace performance
