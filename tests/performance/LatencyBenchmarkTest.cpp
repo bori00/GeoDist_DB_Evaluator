@@ -18,7 +18,7 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
         {txn_type, 1.0}
     };
     auto workload = std::make_shared<Workload>(10, txn_types);
-    auto db_size = std::make_shared<GlobalDBSize>(3, 100);
+    auto db_size = std::make_shared<GlobalDBSize>(1, 100);
 
     // 2. Setup benchmark
     LatencyBenchmark benchmark;
@@ -28,8 +28,8 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     // 3. Run benchmark
     auto results = benchmark.Run();
     
-    // We added 7 default models, so we should get 7 results
-    ASSERT_EQ(results.size(), 7);
+    // We added 8 default models, so we should get 8 results
+    ASSERT_EQ(results.size(), 8);
     EXPECT_EQ(results[0].workload->name, "test_workload");
     EXPECT_EQ(results[0].success_latencies.size(), 1);
     EXPECT_EQ(results[0].abort_latencies.size(), 1);
@@ -180,7 +180,7 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
       "proportion": 1.0,
       "distribution": "SR",
       "locality": "Home",
-      "replication": "SRR",
+      "replication": "MRR",
       "GlobalPattern": {
         "read_key_count": 1,
         "write_key_count": 1
@@ -201,7 +201,8 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
     "DSQL",
     "SpannerNetworkingOnly",
     "CockroachNetworkingOnly",
-    "CockroachWithCC"
+    "CockroachWithCC",
+    "SingleRegionAuroraDBWithInternalRetry"
   ]
 })";
     cfg_file.close();
@@ -212,12 +213,13 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
 
     // 4. Run and assert
     auto results = benchmark.Run();
-    ASSERT_EQ(results.size(), 4);
+    ASSERT_EQ(results.size(), 5);
     EXPECT_EQ(results[0].workload->name, "wl_constructor_test");
     EXPECT_EQ(results[0].model_name, "DSQL");
     EXPECT_EQ(results[1].model_name, "SpannerNetworkingOnly");
     EXPECT_EQ(results[2].model_name, "CockroachNetworkingOnly");
     EXPECT_EQ(results[3].model_name, "CockroachWithCC");
+    EXPECT_EQ(results[4].model_name, "SingleRegionAuroraDBWithInternalRetry");
 
     // Clean up
     std::remove(workload_filename.c_str());
