@@ -36,5 +36,33 @@ const int kComputeTimeMs = 6;
  */
 const int kWRTTMs = 200;
 
+class Environment {
+public:
+    Environment(int in_region_txn_read_time_ms = performance::environment::kInRegionTxnReadTimeMs,
+                int in_region_txn_write_time_ms = performance::environment::kInRegionTxnWriteTimeMs,
+                int compute_time_ms = performance::environment::kComputeTimeMs,
+                int wrtt_ms = performance::environment::kWRTTMs)
+        : kInRegionTxnReadTimeMs(in_region_txn_read_time_ms),
+          kInRegionTxnWriteTimeMs(in_region_txn_write_time_ms),
+          kComputeTimeMs(compute_time_ms),
+          kWRTTMs(wrtt_ms) {}
+
+    const int kInRegionTxnReadTimeMs;
+    const int kInRegionTxnWriteTimeMs;
+    const int kComputeTimeMs;
+    const int kWRTTMs;
+};
+
+inline const Environment kDefaultEnvironment{
+    kInRegionTxnReadTimeMs,
+    kInRegionTxnWriteTimeMs,
+    kComputeTimeMs,
+    kWRTTMs
+};
+
 }
+
+using Environment = environment::Environment;
+inline const Environment& kDefaultEnvironment = environment::kDefaultEnvironment;
+
 }
