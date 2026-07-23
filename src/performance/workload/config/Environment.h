@@ -4,6 +4,10 @@
 
 #pragma once
 
+#include <json/json.h>
+#include <stdexcept>
+#include <string>
+
 namespace performance {
 namespace environment {
 
@@ -47,10 +51,37 @@ public:
           kComputeTimeMs(compute_time_ms),
           kWRTTMs(wrtt_ms) {}
 
-    const int kInRegionTxnReadTimeMs;
-    const int kInRegionTxnWriteTimeMs;
-    const int kComputeTimeMs;
-    const int kWRTTMs;
+    int kInRegionTxnReadTimeMs;
+    int kInRegionTxnWriteTimeMs;
+    int kComputeTimeMs;
+    int kWRTTMs;
+
+    static Environment FromJson(const Json::Value& val) {
+        if (!val.isObject()) {
+            throw std::invalid_argument("Environment must be a JSON object");
+        }
+        int read_time = performance::environment::kInRegionTxnReadTimeMs;
+        int write_time = performance::environment::kInRegionTxnWriteTimeMs;
+        int compute_time = performance::environment::kComputeTimeMs;
+        int wrtt = performance::environment::kWRTTMs;
+
+        auto get_int = [](const Json::Value& obj, const std::string& key1, const std::string& key2, int default_val) -> int {
+            if (obj.isMember(key1) && obj[key1].isNumeric()) {
+                return obj[key1].asInt();
+            }
+            if (obj.isMember(key2) && obj[key2].isNumeric()) {
+                return obj[key2].asInt();
+            }
+            return default_val;
+        };
+
+        read_time = get_int(val, "in_region_txn_read_time_ms", "kInRegionTxnReadTimeMs", read_time);
+        write_time = get_int(val, "in_region_txn_write_time_ms", "kInRegionTxnWriteTimeMs", write_time);
+        compute_time = get_int(val, "compute_time_ms", "kComputeTimeMs", compute_time);
+        wrtt = get_int(val, "wrtt_ms", "kWRTTMs", wrtt);
+
+        return Environment(read_time, write_time, compute_time, wrtt);
+    }
 };
 
 inline const Environment kDefaultEnvironment{

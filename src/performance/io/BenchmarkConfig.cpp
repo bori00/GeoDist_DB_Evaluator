@@ -35,6 +35,11 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
 
     BenchmarkConfig config;
 
+    // Parse environment config if present
+    if (root.isMember("environment")) {
+        config.environment_ = Environment::FromJson(root["environment"]);
+    }
+
     // Parse workload filepaths
     if (root.isMember("workload_filepaths")) {
         if (!root["workload_filepaths"].isArray()) {

@@ -14,42 +14,44 @@
 
 namespace performance {
 
-LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config) {
+LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config)
+    : environment_(config.GetEnvironment()) {
     for (const auto& wl : config.GetWorkloads()) {
         AddWorkload(wl);
     }
     for (const auto& model_name : config.GetModels()) {
+        const auto env = environment_;
         if (model_name == "DSQL") {
-            AddModel("DSQL", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<DSQLLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("DSQL", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<DSQLLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "SpannerNetworkingOnly") {
-            AddModel("SpannerNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("SpannerNetworkingOnly", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "SpannerWithStallTime") {
-            AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("SpannerWithStallTime", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "SingleRegionAuroraDB") {
-            AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("SingleRegionAuroraDB", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "SingleRegionAuroraDBWithInternalRetry") {
-            AddModel("SingleRegionAuroraDBWithInternalRetry", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("SingleRegionAuroraDBWithInternalRetry", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator>(std::move(db_size), workload, 3, env);
             });
         } else if (model_name == "Sunstorm") {
-            AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("Sunstorm", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "CockroachNetworkingOnly") {
-            AddModel("CockroachNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("CockroachNetworkingOnly", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "CockroachWithCC") {
-            AddModel("CockroachWithCC", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload);
+            AddModel("CockroachWithCC", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, cockroach_config::kHLCRelativeErrorPatterns, cockroach_config::kUncertaintyWindowMs, env);
             });
         }
     }
@@ -68,29 +70,30 @@ void LatencyBenchmark::AddModel(const std::string& name, EstimatorCreator creato
 }
 
 void LatencyBenchmark::AddDefaultModels() {
-    AddModel("DSQL", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<DSQLLatencyAndAbortEstimator>(std::move(db_size), workload);
+    const auto env = environment_;
+    AddModel("DSQL", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<DSQLLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("SpannerNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("SpannerNetworkingOnly", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("SpannerWithStallTime", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("SpannerWithStallTime", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("SingleRegionAuroraDB", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("SingleRegionAuroraDB", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("SingleRegionAuroraDBWithInternalRetry", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("SingleRegionAuroraDBWithInternalRetry", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator>(std::move(db_size), workload, 3, env);
     });
-    AddModel("Sunstorm", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("Sunstorm", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("CockroachNetworkingOnly", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("CockroachNetworkingOnly", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("CockroachWithCC", [](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload);
+    AddModel("CockroachWithCC", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, cockroach_config::kHLCRelativeErrorPatterns, cockroach_config::kUncertaintyWindowMs, env);
     });
 }
 
