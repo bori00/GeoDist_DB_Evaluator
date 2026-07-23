@@ -607,6 +607,7 @@
     "CockroachNetworkingOnly",
     "CockroachWithCC",
     "SingleRegionAuroraDB",
+    "SingleRegionAuroraDBWithInternalRetry",
     "Sunstorm"
   ]
 }
