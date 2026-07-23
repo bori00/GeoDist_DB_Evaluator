@@ -40,6 +40,27 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
         config.environment_ = Environment::FromJson(root["environment"]);
     }
 
+    // Parse output filepaths if present
+    if (root.isMember("latency_output_filepath")) {
+        config.latency_output_filepath_ = root["latency_output_filepath"].asString();
+    } else if (root.isMember("output_latency_csv")) {
+        config.latency_output_filepath_ = root["output_latency_csv"].asString();
+    }
+
+    if (root.isMember("conflict_output_filepath")) {
+        config.conflict_output_filepath_ = root["conflict_output_filepath"].asString();
+    } else if (root.isMember("output_conflict_csv")) {
+        config.conflict_output_filepath_ = root["output_conflict_csv"].asString();
+    }
+
+    if (root.isMember("abort_output_filepath")) {
+        config.abort_output_filepath_ = root["abort_output_filepath"].asString();
+    } else if (root.isMember("output_abort_csv")) {
+        config.abort_output_filepath_ = root["output_abort_csv"].asString();
+    } else if (root.isMember("output_abort_probability_csv")) {
+        config.abort_output_filepath_ = root["output_abort_probability_csv"].asString();
+    }
+
     // Parse workload filepaths
     if (root.isMember("workload_filepaths")) {
         if (!root["workload_filepaths"].isArray()) {
