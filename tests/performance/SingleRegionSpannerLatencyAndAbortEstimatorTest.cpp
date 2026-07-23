@@ -36,7 +36,7 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpann
     Environment test_env(10, 12, 14, 150);
 
     SingleRegionSpannerLatencyAndAbortEstimator single_region_spanner(db_size, workload, test_env);
-    SpannerWithStallTimeLatencyAndAbortEstimator spanner_direct(db_size, workload, test_env);
+    SpannerWithStallTimeLatencyAndAbortEstimator spanner_direct(db_size, CallCreateSingleRegionWorkload(workload), test_env);
 
     auto sr_success = single_region_spanner.GetSuccessLatencyForTransactionTypes();
     auto dir_success = spanner_direct.GetSuccessLatencyForTransactionTypes();

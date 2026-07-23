@@ -38,7 +38,7 @@ SingleRegionSpannerLatencyAndAbortEstimator::SingleRegionSpannerLatencyAndAbortE
     const Workload& workload,
     const Environment& environment)
     : LatencyAndAbortEstimator(db_size, workload, environment),
-      spanner_estimator_(std::make_unique<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, workload, environment)) {
+      spanner_estimator_(std::make_unique<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, CreateSingleRegionWorkload(workload), environment)) {
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionSpannerLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
