@@ -29,6 +29,10 @@ public:
     std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes() override;
 
 private:
+    friend class SingleRegionSpannerLatencyAndAbortEstimatorTest;
+
+    static Workload CreateSingleRegionWorkload(const Workload& workload);
+
     std::unique_ptr<SpannerWithStallTimeLatencyAndAbortEstimator> spanner_estimator_;
 };
 

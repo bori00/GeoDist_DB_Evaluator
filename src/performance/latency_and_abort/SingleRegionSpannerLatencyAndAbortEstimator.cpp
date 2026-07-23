@@ -6,6 +6,33 @@
 
 namespace performance {
 
+Workload SingleRegionSpannerLatencyAndAbortEstimator::CreateSingleRegionWorkload(const Workload& workload) {
+    std::vector<TxnTypeAndData> new_txn_types;
+    new_txn_types.reserve(workload.kTxnTypes.size());
+
+    for (const auto& txn_type_data : workload.kTxnTypes) {
+        const auto& orig_txn = txn_type_data.kTxnType;
+        TxnGeoCategory new_geo(
+            TxnDataDistribution(TxnDataDistribution::SR),
+            TransactionLocality(TransactionLocality::Home),
+            orig_txn.kTxnGeoCategory.kDataReplication
+        );
+
+        if (orig_txn.kInjectedAccessType.has_value()) {
+            TxnType new_txn(new_geo, *orig_txn.kInjectedAccessType, orig_txn.kName);
+            new_txn_types.push_back({new_txn, txn_type_data.kProportion});
+        } else {
+            TxnType new_txn(new_geo, orig_txn.kTxnDataAccessPattern, orig_txn.kName);
+            new_txn_types.push_back({new_txn, txn_type_data.kProportion});
+        }
+    }
+
+    if (workload.kInjectedConflictMatrix.has_value()) {
+        return Workload(workload.kTxnPerSecond, new_txn_types, *workload.kInjectedConflictMatrix);
+    }
+    return Workload(workload.kTxnPerSecond, new_txn_types);
+}
+
 SingleRegionSpannerLatencyAndAbortEstimator::SingleRegionSpannerLatencyAndAbortEstimator(
     std::shared_ptr<const DBSize> db_size,
     const Workload& workload,

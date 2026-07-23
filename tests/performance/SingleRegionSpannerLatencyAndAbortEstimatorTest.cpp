@@ -8,7 +8,14 @@
 
 namespace performance {
 
-TEST(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpannerWithStallTime) {
+class SingleRegionSpannerLatencyAndAbortEstimatorTest : public ::testing::Test {
+protected:
+    static Workload CallCreateSingleRegionWorkload(const Workload& workload) {
+        return SingleRegionSpannerLatencyAndAbortEstimator::CreateSingleRegionWorkload(workload);
+    }
+};
+
+TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpannerWithStallTime) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
 
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
@@ -58,6 +65,39 @@ TEST(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpanner
     for (size_t i = 0; i < sr_overall.size(); ++i) {
         EXPECT_DOUBLE_EQ(sr_overall[i]->GetAverage(), dir_overall[i]->GetAverage());
     }
+}
+
+TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, CreateSingleRegionWorkload) {
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory orig_geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType orig_txn_type(orig_geo, access_pattern_sr, "orig_sr_txn");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {orig_txn_type, 1.0}
+    };
+    Workload orig_workload(50, txn_types);
+
+    Workload sr_workload = CallCreateSingleRegionWorkload(orig_workload);
+
+    EXPECT_EQ(sr_workload.kTxnPerSecond, 50);
+    ASSERT_EQ(sr_workload.kTxnTypes.size(), 1);
+
+    const auto& new_txn = sr_workload.kTxnTypes[0].kTxnType;
+    EXPECT_EQ(new_txn.kName, "orig_sr_txn");
+    EXPECT_EQ(new_txn.kTxnGeoCategory.kDistribution.read_value, TxnDataDistribution::SR);
+    EXPECT_EQ(new_txn.kTxnGeoCategory.kDistribution.write_value, TxnDataDistribution::SR);
+    EXPECT_EQ(new_txn.kTxnGeoCategory.kLocality, TransactionLocality::Home);
+    EXPECT_EQ(new_txn.kTxnGeoCategory.kDataReplication, TransactionDataReplication::MRR);
+    EXPECT_EQ(new_txn.kTxnDataAccessPattern, access_pattern_sr);
+
+    std::vector<std::vector<ConflictProbability>> matrix = {{{0.1, 0.1, 0.3}}};
+    Workload orig_workload_matrix(50, txn_types, matrix);
+    Workload sr_workload_matrix = CallCreateSingleRegionWorkload(orig_workload_matrix);
+    ASSERT_TRUE(sr_workload_matrix.kInjectedConflictMatrix.has_value());
+    EXPECT_DOUBLE_EQ((*sr_workload_matrix.kInjectedConflictMatrix)[0][0].prob_rw, 0.1);
+    EXPECT_DOUBLE_EQ((*sr_workload_matrix.kInjectedConflictMatrix)[0][0].prob_wr, 0.1);
+    EXPECT_DOUBLE_EQ((*sr_workload_matrix.kInjectedConflictMatrix)[0][0].prob_ww, 0.3);
 }
 
 } // namespace performance
