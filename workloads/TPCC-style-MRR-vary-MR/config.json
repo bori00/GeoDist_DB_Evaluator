@@ -5,6 +5,9 @@
     "compute_time_ms": 6,
     "wrtt_ms": 200
   },
+  "latency_output_filepath": "benchmark_results.csv",
+  "conflict_output_filepath": "conflict_results.csv",
+  "abort_output_filepath": "abort_probability_results.csv",
   "workload_filepaths": [
     "tpcc_workload_10tps_100W_0.01MR.json",
     "tpcc_workload_10tps_100W_0.05MR.json",

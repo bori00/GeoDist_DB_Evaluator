@@ -63,7 +63,7 @@ private:
     std::vector<std::shared_ptr<const BenchmarkWorkload>> workloads_;
     std::vector<std::string> models_;
     Environment environment_ = kDefaultEnvironment;
-    std::string latency_output_filepath_ = "benchmark_results.csv";
+    std::string latency_output_filepath_ = "latency_results.csv";
     std::string conflict_output_filepath_ = "conflict_results.csv";
     std::string abort_output_filepath_ = "abort_probability_results.csv";
 };

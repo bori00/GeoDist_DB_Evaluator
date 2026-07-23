@@ -124,6 +124,9 @@ def generate():
             "compute_time_ms": 6,
             "wrtt_ms": 200
         },
+        "latency_output_filepath": "latency_results.csv",
+        "conflict_output_filepath": "conflict_results.csv",
+        "abort_output_filepath": "abort_probability_results.csv",
         "workload_filepaths": filenames,
         "models": [
             "DSQL",

@@ -61,12 +61,26 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
         config.abort_output_filepath_ = root["output_abort_probability_csv"].asString();
     }
 
+    std::string parent_dir = GetParentDirectory(filepath);
+
+    // Resolve relative output filepaths against parent_dir
+    if (!parent_dir.empty()) {
+        if (!config.latency_output_filepath_.empty() && config.latency_output_filepath_[0] != '/') {
+            config.latency_output_filepath_ = parent_dir + config.latency_output_filepath_;
+        }
+        if (!config.conflict_output_filepath_.empty() && config.conflict_output_filepath_[0] != '/') {
+            config.conflict_output_filepath_ = parent_dir + config.conflict_output_filepath_;
+        }
+        if (!config.abort_output_filepath_.empty() && config.abort_output_filepath_[0] != '/') {
+            config.abort_output_filepath_ = parent_dir + config.abort_output_filepath_;
+        }
+    }
+
     // Parse workload filepaths
     if (root.isMember("workload_filepaths")) {
         if (!root["workload_filepaths"].isArray()) {
             throw std::invalid_argument("workload_filepaths must be an array");
         }
-        std::string parent_dir = GetParentDirectory(filepath);
         for (const auto& path_val : root["workload_filepaths"]) {
             if (!path_val.isString()) {
                 throw std::invalid_argument("workload filepath must be a string");
