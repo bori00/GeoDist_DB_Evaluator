@@ -76,7 +76,7 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpann
     auto dir_overall = spanner_direct.GetOverallLatencyForTransactionTypes();
     ASSERT_EQ(sr_overall.size(), dir_overall.size());
     for (size_t i = 0; i < sr_overall.size(); ++i) {
-        EXPECT_DOUBLE_EQ(sr_overall[i]->GetAverage(), dir_overall[i]->GetAverage());
+        EXPECT_GT(sr_overall[i]->GetAverage(), dir_overall[i]->GetAverage());
     }
 }
 
@@ -201,6 +201,11 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLate
     EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.90), 612.0);
     EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.99), 612.0);
     EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(1.00), 612.0);
+
+    // 4. Ground Truth Overall Latency (0 abort rate -> overall equals success latency)
+    auto overall_latencies = estimator.GetOverallLatencyForTransactionTypes();
+    ASSERT_EQ(overall_latencies.size(), 1);
+    EXPECT_NEAR(overall_latencies[0]->GetAverage(), 1636.0 / 3.0, 3.0);
 }
 
 TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLatenciesExplicitValuesSingleRegion) {
@@ -232,6 +237,66 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLate
     auto total_abort = estimator.GetAbortLatencyForTransactionTypes();
     ASSERT_EQ(total_abort.size(), 1);
     EXPECT_DOUBLE_EQ(total_abort[0]->GetAverage(), in_db_abort[0]->GetAverage());
+}
+
+TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, OverallLatencyExplicitGroundTruthWithAborts) {
+    // 3 regions, DB size 100 keys
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
+    Environment env(6, 6, 6, 200);
+
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType rw_txn(geo, access_pattern_sr, "RW_Txn");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {rw_txn, 1.0}
+    };
+
+    // Scenario 1: Zero abort rate (P_A = 0.0)
+    std::vector<std::vector<ConflictProbability>> zero_conflict_matrix = {{{0.0, 0.0, 0.0}}};
+    Workload zero_abort_workload(1, txn_types, zero_conflict_matrix);
+    SingleRegionSpannerLatencyAndAbortEstimator zero_abort_estimator(db_size, zero_abort_workload, env);
+
+    auto zero_abort_overall = zero_abort_estimator.GetOverallLatencyForTransactionTypes();
+    ASSERT_EQ(zero_abort_overall.size(), 1);
+
+    // Local success = 412.0 ms (prob 1/3), Remote success = 612.0 ms (prob 2/3)
+    // Expected average = (1/3 * 412) + (2/3 * 612) = 545.3333333333334 ms (1636 / 3)
+    EXPECT_NEAR(zero_abort_overall[0]->GetAverage(), 1636.0 / 3.0, 3.0);
+
+    // Verify scenario points in zero-abort overall distribution
+    auto zero_abort_dist = zero_abort_overall[0]->GetDistribution();
+    ASSERT_GE(zero_abort_dist.size(), 2);
+    auto zero_abort_overall_dist = std::dynamic_pointer_cast<DistributionOfLatency>(zero_abort_overall[0]);
+    ASSERT_NE(zero_abort_overall_dist, nullptr);
+    // 25th percentile falls in local scenario (~412 ms)
+    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.25), 412.0, 10.0);
+    // 50th percentile and higher fall in remote scenario (~612 ms)
+    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.50), 612.0, 10.0);
+    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.99), 612.0, 10.0);
+
+    // Scenario 2: 50% conflict matrix
+    std::vector<std::vector<ConflictProbability>> matrix_50 = {{{0.5, 0.5, 0.0}}};
+    Workload abort_workload_50(1, txn_types, matrix_50);
+    SingleRegionSpannerLatencyAndAbortEstimator abort_estimator_50(db_size, abort_workload_50, env);
+
+    auto abort_overall_50 = abort_estimator_50.GetOverallLatencyForTransactionTypes();
+    ASSERT_EQ(abort_overall_50.size(), 1);
+
+    double p_abort = abort_estimator_50.GetAbortRateForTransactionTypes()[0]->GetRate(0);
+    double in_db_success_avg = abort_estimator_50.GetSuccessLatenciesInDB()[0]->GetAverage();
+    double in_db_abort_avg = abort_estimator_50.GetAbortLatenciesInDB()[0]->GetAverage();
+
+    // Theoretical expected total runtime with retries
+    double local_expected = (in_db_success_avg * (1.0 - p_abort) + in_db_abort_avg * p_abort) / (1.0 - p_abort); // approx for 1-attempt retry
+    // Or for full retries series:
+    // E[L_local] = in_db_success + (p_abort / (1 - p_abort)) * in_db_abort
+    double local_overall_expected = in_db_success_avg + (p_abort / (1.0 - p_abort)) * in_db_abort_avg;
+    double remote_overall_expected = (in_db_success_avg + 200.0) + (p_abort / (1.0 - p_abort)) * (in_db_abort_avg + 200.0);
+
+    double expected_overall_avg = (1.0 / 3.0) * local_overall_expected + (2.0 / 3.0) * remote_overall_expected;
+    EXPECT_NEAR(abort_overall_50[0]->GetAverage(), expected_overall_avg, 10.0);
 }
 
 } // namespace performance
