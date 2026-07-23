@@ -5,6 +5,7 @@
 #include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h"
+#include "SingleRegionSpannerLatencyAndAbortEstimator.h"
 #include "SunstormLatencyAndAbortEstimator.h"
 #include "CockroachNetworkingOnlyLatencyAndAbortEstimator.h"
 #include "CockroachWithCCLatencyAndAbortEstimator.h"
@@ -40,6 +41,10 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config)
         } else if (model_name == "SingleRegionAuroraDBWithInternalRetry") {
             AddModel("SingleRegionAuroraDBWithInternalRetry", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator>(std::move(db_size), workload, 3, env);
+            });
+        } else if (model_name == "SingleRegionSpanner") {
+            AddModel("SingleRegionSpanner", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SingleRegionSpannerLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "Sunstorm") {
             AddModel("Sunstorm", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
@@ -85,6 +90,9 @@ void LatencyBenchmark::AddDefaultModels() {
     });
     AddModel("SingleRegionAuroraDBWithInternalRetry", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator>(std::move(db_size), workload, 3, env);
+    });
+    AddModel("SingleRegionSpanner", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SingleRegionSpannerLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
     AddModel("Sunstorm", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SunstormLatencyAndAbortEstimator>(std::move(db_size), workload, env);
