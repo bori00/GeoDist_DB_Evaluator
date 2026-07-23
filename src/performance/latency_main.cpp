@@ -26,13 +26,14 @@ int main(int argc, char* argv[]) {
     }
 
     std::string config_path = argv[1];
-    std::string output_path = (argc >= 3) ? argv[2] : "benchmark_results.csv";
-    std::string conflict_path = (argc >= 4) ? argv[3] : "conflict_results.csv";
-    std::string abort_path = (argc >= 5) ? argv[4] : "abort_probability_results.csv";
 
     try {
         std::cout << "Loading benchmark configuration from: " << config_path << "\n";
         performance::BenchmarkConfig config = performance::BenchmarkConfig::ReadConfig(config_path);
+
+        std::string output_path = (argc >= 3) ? argv[2] : config.GetLatencyOutputFilepath();
+        std::string conflict_path = (argc >= 4) ? argv[3] : config.GetConflictOutputFilepath();
+        std::string abort_path = (argc >= 5) ? argv[4] : config.GetAbortOutputFilepath();
 
         std::cout << "Running benchmark on " << config.GetWorkloads().size() << " workload(s) and " 
                   << config.GetModels().size() << " model(s)...\n";

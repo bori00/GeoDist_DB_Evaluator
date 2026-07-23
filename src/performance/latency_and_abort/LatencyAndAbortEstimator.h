@@ -15,6 +15,7 @@
 #include "DBSize.h"
 #include "AbortRate.h"
 #include "ConflictProbEvaluator.h"
+#include "../workload/config/Environment.h"
 
 namespace performance {
 
@@ -237,7 +238,7 @@ private:
 
 class LatencyAndAbortEstimator {
 public:
-    LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     virtual ~LatencyAndAbortEstimator() = default;
 
@@ -256,6 +257,7 @@ public:
 protected:
     const std::shared_ptr<const DBSize> kDBSize;
     const Workload kWorkload;
+    const Environment kEnvironment;
     
     // blocker_blocked_conflict_matrix_[i][j] represents:
     //   - first index [i]: blocker transaction type index
@@ -269,13 +271,13 @@ private:
 template <typename CategoryT>
 class CachingCategoricalLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
-    CachingCategoricalLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
-        : LatencyAndAbortEstimator(std::move(db_size), workload) {
+    CachingCategoricalLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment)
+        : LatencyAndAbortEstimator(std::move(db_size), workload, environment) {
     }
 
     void PopulateCache() {
         for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-            CategoryT category(txn_type_data.kTxnType);
+            CategoryT category(txn_type_data.kTxnType, kEnvironment);
             category.CalculateLatencies();
             categories_cache.insert(category);
         }
@@ -285,7 +287,7 @@ public:
         std::vector<std::shared_ptr<Latency>> results;
         results.reserve(kWorkload.kTxnTypes.size());
         for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-            CategoryT relevant_geo(txn_type_data.kTxnType);
+            CategoryT relevant_geo(txn_type_data.kTxnType, kEnvironment);
             auto it = categories_cache.find(relevant_geo);
             if (it != categories_cache.end()) {
                 results.push_back(it->success_latency_ptr);
@@ -300,7 +302,7 @@ public:
         std::vector<std::shared_ptr<Latency>> results;
         results.reserve(kWorkload.kTxnTypes.size());
         for (const auto& txn_type_data : kWorkload.kTxnTypes) {
-            CategoryT relevant_geo(txn_type_data.kTxnType);
+            CategoryT relevant_geo(txn_type_data.kTxnType, kEnvironment);
             auto it = categories_cache.find(relevant_geo);
             if (it != categories_cache.end()) {
                 results.push_back(it->abort_latency_ptr);

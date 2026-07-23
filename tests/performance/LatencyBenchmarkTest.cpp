@@ -163,6 +163,71 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfigUnsupportedModel) {
     std::remove(config_filename.c_str());
 }
 
+TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithEnvironment) {
+    const std::string config_filename = "test_env_config.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "environment": {
+    "in_region_txn_read_time_ms": 10,
+    "in_region_txn_write_time_ms": 12,
+    "compute_time_ms": 14,
+    "wrtt_ms": 150
+  },
+  "workload_filepaths": [],
+  "models": ["DSQL"]
+})";
+    cfg_file.close();
+
+    BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+    const auto& env = config.GetEnvironment();
+    EXPECT_EQ(env.kInRegionTxnReadTimeMs, 10);
+    EXPECT_EQ(env.kInRegionTxnWriteTimeMs, 12);
+    EXPECT_EQ(env.kComputeTimeMs, 14);
+    EXPECT_EQ(env.kWRTTMs, 150);
+
+    std::remove(config_filename.c_str());
+}
+
+TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithPartialEnvironment) {
+    const std::string config_filename = "test_partial_env_config.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "environment": {
+    "wrtt_ms": 300
+  },
+  "workload_filepaths": [],
+  "models": ["DSQL"]
+})";
+    cfg_file.close();
+
+    BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+    const auto& env = config.GetEnvironment();
+    EXPECT_EQ(env.kInRegionTxnReadTimeMs, kDefaultEnvironment.kInRegionTxnReadTimeMs);
+    EXPECT_EQ(env.kInRegionTxnWriteTimeMs, kDefaultEnvironment.kInRegionTxnWriteTimeMs);
+    EXPECT_EQ(env.kComputeTimeMs, kDefaultEnvironment.kComputeTimeMs);
+    std::remove(config_filename.c_str());
+}
+
+TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithOutputFilepaths) {
+    const std::string config_filename = "test_output_paths_config.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "latency_output_filepath": "custom_latency.csv",
+  "conflict_output_filepath": "custom_conflict.csv",
+  "abort_output_filepath": "custom_abort.csv",
+  "workload_filepaths": [],
+  "models": ["DSQL"]
+})";
+    cfg_file.close();
+
+    BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+    EXPECT_EQ(config.GetLatencyOutputFilepath(), "custom_latency.csv");
+    EXPECT_EQ(config.GetConflictOutputFilepath(), "custom_conflict.csv");
+    EXPECT_EQ(config.GetAbortOutputFilepath(), "custom_abort.csv");
+
+    std::remove(config_filename.c_str());
+}
+
 TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
     // 1. Write mock workload JSON
     const std::string workload_filename = "test_benchmark_wl_constructor.json";

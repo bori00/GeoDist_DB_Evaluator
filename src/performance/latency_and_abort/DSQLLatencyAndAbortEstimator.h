@@ -31,7 +31,9 @@ struct DSQLLatencyCategory {
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
 
-    explicit DSQLLatencyCategory(const TxnType& txn_type);
+    Environment env;
+
+    explicit DSQLLatencyCategory(const TxnType& txn_type, const Environment& env = kDefaultEnvironment);
 
     bool operator==(const DSQLLatencyCategory& other) const {
         if (access_type != other.access_type) {
@@ -67,7 +69,7 @@ struct DSQLLatencyCategory {
 
 class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory> {
 public:
-    DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 

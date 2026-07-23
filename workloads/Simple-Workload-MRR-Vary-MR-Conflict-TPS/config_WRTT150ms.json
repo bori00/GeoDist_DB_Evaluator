@@ -1,4 +1,13 @@
 {
+  "environment": {
+    "in_region_txn_read_time_ms": 6,
+    "in_region_txn_write_time_ms": 6,
+    "compute_time_ms": 6,
+    "wrtt_ms": 150
+  },
+  "latency_output_filepath": "latency_results_WRTT150ms.csv",
+  "conflict_output_filepath": "conflict_results_WRTT150ms.csv",
+  "abort_output_filepath": "abort_probability_results_WRTT150ms.csv",
   "workload_filepaths": [
     "simple_workload_10tps_0.0conflict_0MR.json",
     "simple_workload_10tps_0.0conflict_1MR.json",

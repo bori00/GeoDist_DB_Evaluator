@@ -105,7 +105,9 @@ struct SpannerNetworkingOnlyLatencyCategory {
     mutable double read_write_locks_ms = 0.0;
     mutable double no_locks_phase_2_ms = 0.0;
 
-    explicit SpannerNetworkingOnlyLatencyCategory(const TxnType& txn_type);
+    Environment env;
+
+    explicit SpannerNetworkingOnlyLatencyCategory(const TxnType& txn_type, const Environment& env = kDefaultEnvironment);
 
     bool operator==(const SpannerNetworkingOnlyLatencyCategory& other) const {
         return access_type == other.access_type &&
@@ -133,7 +135,7 @@ struct SpannerNetworkingOnlyLatencyCategory {
 
 class SpannerNetworkingOnlyLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<SpannerNetworkingOnlyLatencyCategory> {
 public:
-    SpannerNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    SpannerNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
 

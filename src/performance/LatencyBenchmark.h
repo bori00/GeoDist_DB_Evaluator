@@ -37,6 +37,7 @@ public:
     using EstimatorCreator = std::function<std::shared_ptr<LatencyAndAbortEstimator>(std::shared_ptr<const DBSize>, const Workload&)>;
 
     LatencyBenchmark() = default;
+    explicit LatencyBenchmark(Environment environment) : environment_(environment) {}
     explicit LatencyBenchmark(const BenchmarkConfig& config);
 
     void AddWorkload(std::shared_ptr<const BenchmarkWorkload> workload);
@@ -44,12 +45,16 @@ public:
     void AddModel(const std::string& name, EstimatorCreator creator);
     void AddDefaultModels();
 
+    const Environment& GetEnvironment() const { return environment_; }
+    void SetEnvironment(const Environment& environment) { environment_ = environment; }
+
     std::vector<BenchmarkResult> Run() const;
     std::vector<ConflictBenchmarkResult> RunConflictEvaluation() const;
 
 private:
     std::vector<std::shared_ptr<const BenchmarkWorkload>> workloads_;
     std::vector<std::pair<std::string, EstimatorCreator>> models_;
+    Environment environment_ = kDefaultEnvironment;
 };
 
 } // namespace performance

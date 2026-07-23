@@ -22,9 +22,10 @@ CockroachWithCCLatencyAndAbortEstimator::CockroachWithCCLatencyAndAbortEstimator
     std::shared_ptr<const DBSize> db_size,
     const Workload& workload,
     std::vector<ValueAndProb<double>> hlc_error_patterns,
-    double uncertainty_window_ms)
-    : LatencyAndAbortEstimator(db_size, workload),
-      networking_estimator(std::move(db_size), workload),
+    double uncertainty_window_ms,
+    const Environment& environment)
+    : LatencyAndAbortEstimator(db_size, workload, environment),
+      networking_estimator(db_size, workload, environment),
       hlc_error_patterns(std::move(hlc_error_patterns)),
       uncertainty_window_ms(uncertainty_window_ms) {
     
@@ -112,7 +113,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                 double timestamp_at_read_refresh = timestamp_at_read_attempt;
                 if (!IsReadLocal(txn_type)) {
-                    timestamp_at_read_refresh += environment::kWRTTMs;
+                    timestamp_at_read_refresh += kEnvironment.kWRTTMs;
                 }
 
                 // Part 1.2: What's the probability that the read refresh will fail?
@@ -126,7 +127,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                 double abort_latency_fail_read_read_refresh = timestamp_at_read_refresh;
                 if (!IsReadLocal(txn_type)) {
                     // The read refresh failure response must be transferred back to the coordinator's region
-                    abort_latency_fail_read_read_refresh += 0.5 * environment::kWRTTMs;
+                    abort_latency_fail_read_read_refresh += 0.5 * kEnvironment.kWRTTMs;
                 }
 
                 double prob_scenario_and_read_read_refresh_abort = read_read_refresh_scenario_prob * (1.0 - prob_no_abort_up_to_read_read_refresh);
@@ -174,7 +175,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     // timestamp_at_read_refresh is the time when the consistency of the data is verified.
                     double timestamp_at_read_refresh = timestamp_at_write_attempt;
                     if (!IsReadLocal(txn_type)) {
-                        timestamp_at_read_refresh += environment::kWRTTMs;
+                        timestamp_at_read_refresh += kEnvironment.kWRTTMs;
                     }
 
                     // Part 1.2: What's the probability that the read refresh will fail?
@@ -191,7 +192,7 @@ void CockroachWithCCLatencyAndAbortEstimator::ComputeAdditionalLatenciesAndAbort
                     double abort_latency_fail_write_read_refresh = timestamp_at_read_refresh;
                     if (!IsReadLocal(txn_type)) {
                         // The read refreshh failure response must be transferred back to the coordinator's region
-                        abort_latency_fail_write_read_refresh += 0.5 * environment::kWRTTMs;
+                        abort_latency_fail_write_read_refresh += 0.5 * kEnvironment.kWRTTMs;
                     }
 
                     double prob_scenario_and_write_read_refresh_abort = read_read_refresh_scenario_prob * write_read_refresh_scenario_prob * prob_no_abort_up_to_read_read_refresh * (1 - prob_no_abort_at_write_read_refresh);
@@ -476,9 +477,9 @@ bool CockroachWithCCLatencyAndAbortEstimator::IsWriteLocal(const TxnType& txn_ty
 
 double CockroachWithCCLatencyAndAbortEstimator::GetReadRefreshTime(const TxnType& txn_type) const {
     if (IsReadLocal(txn_type)) {
-        return environment::kInRegionTxnReadTimeMs;
+        return kEnvironment.kInRegionTxnReadTimeMs;
     } else {
-        return environment::kWRTTMs;
+        return kEnvironment.kWRTTMs;
     }
 }
 
@@ -531,7 +532,7 @@ double CockroachWithCCLatencyAndAbortEstimator::GetExpectedWWConflictCyclesOfLen
 
         if (is_mr_a && is_mr_b) {
             auto region_count = static_cast<double>(kDBSize->kRegionCount);
-            double concurrent_count_wrtt = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_b_tps, environment::kWRTTMs);
+            double concurrent_count_wrtt = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_b_tps, kEnvironment.kWRTTMs);
             // factor_wrtt is a rough estimate for proportion of the transactions which have different homes but access each others homes.
             // if this happens, even if the transactions are started up to 1 WRTT away from each other in real time, a WW cycle can happen
             double factor_wrtt = (region_count - 1.0) / std::pow(region_count, 3);

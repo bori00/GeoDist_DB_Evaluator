@@ -3,8 +3,8 @@
 
 namespace performance {
 
-LatencyAndAbortEstimator::LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : kDBSize(std::move(db_size)), kWorkload(workload) {
+LatencyAndAbortEstimator::LatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+    : kDBSize(std::move(db_size)), kWorkload(workload), kEnvironment(environment) {
     if (kWorkload.kInjectedConflictMatrix.has_value()) {
         blocker_blocked_conflict_matrix_ = *kWorkload.kInjectedConflictMatrix;
     } else {

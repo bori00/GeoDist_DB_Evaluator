@@ -87,7 +87,9 @@ struct CockroachNetworkingOnlyLatencyCategory {
     mutable double write_intent_stored_ms = 0.0;
     mutable double no_contention_phase_2_ms = 0.0;
 
-    explicit CockroachNetworkingOnlyLatencyCategory(const TxnType& txn_type);
+    Environment env;
+
+    explicit CockroachNetworkingOnlyLatencyCategory(const TxnType& txn_type, const Environment& env = kDefaultEnvironment);
 
     bool operator==(const CockroachNetworkingOnlyLatencyCategory& other) const {
         return access_type == other.access_type &&
@@ -115,7 +117,7 @@ struct CockroachNetworkingOnlyLatencyCategory {
 
 class CockroachNetworkingOnlyLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<CockroachNetworkingOnlyLatencyCategory> {
 public:
-    CockroachNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    CockroachNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     CockroachPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
 

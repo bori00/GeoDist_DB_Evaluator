@@ -53,7 +53,8 @@ public:
         std::shared_ptr<const DBSize> db_size,
         const Workload& workload,
         std::vector<ValueAndProb<double>> hlc_error_patterns = cockroach_config::kHLCRelativeErrorPatterns,
-        double uncertainty_window_ms = cockroach_config::kUncertaintyWindowMs);
+        double uncertainty_window_ms = cockroach_config::kUncertaintyWindowMs,
+        const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
     std::vector<std::shared_ptr<Latency>> GetAbortLatencyForTransactionTypes() const override;

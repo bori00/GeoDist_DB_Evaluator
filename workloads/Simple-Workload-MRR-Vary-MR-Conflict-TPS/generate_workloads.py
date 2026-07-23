@@ -118,6 +118,15 @@ def generate():
 
     # Generate config.json listing all files
     config_data = {
+        "environment": {
+            "in_region_txn_read_time_ms": 6,
+            "in_region_txn_write_time_ms": 6,
+            "compute_time_ms": 6,
+            "wrtt_ms": 200
+        },
+        "latency_output_filepath": "latency_results_WRTT200ms.csv",
+        "conflict_output_filepath": "conflict_results_WRTT200ms.csv",
+        "abort_output_filepath": "abort_probability_results_WRTT200ms.csv",
         "workload_filepaths": filenames,
         "models": [
             "DSQL",
@@ -125,7 +134,7 @@ def generate():
             "SpannerWithStallTime"
         ]
     }
-    config_filepath = os.path.join(output_dir, "config.json")
+    config_filepath = os.path.join(output_dir, "config_WRTT200ms.json")
     with open(config_filepath, "w") as f:
         json.dump(config_data, f, indent=2)
 

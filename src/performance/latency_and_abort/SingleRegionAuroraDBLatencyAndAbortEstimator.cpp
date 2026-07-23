@@ -9,8 +9,8 @@
 namespace performance {
 
 SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbortEstimator(
-    std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : LatencyAndAbortEstimator(std::move(db_size), workload) {
+    std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+    : LatencyAndAbortEstimator(std::move(db_size), workload, environment) {
     
     int k = kDBSize ? kDBSize->kRegionCount : 1;
     if (k < 1) k = 1;
@@ -29,16 +29,16 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
         double abort_latency_in_DB_ms = 0.0;
         TxnAccessType access_type = txn_type.GetAccessType();
         if (access_type == TxnAccessType::RO || access_type == TxnAccessType::RW) {
-            abort_latency_in_DB_ms += environment::kInRegionTxnReadTimeMs;
+            abort_latency_in_DB_ms += kEnvironment.kInRegionTxnReadTimeMs;
         }
-        abort_latency_in_DB_ms += environment::kComputeTimeMs;
+        abort_latency_in_DB_ms += kEnvironment.kComputeTimeMs;
 
         pre_commit_in_DB_latencies_ms_.push_back(abort_latency_in_DB_ms);
 
         // Success latency in DB includes write time if it exists
         double success_latency_in_DB_ms = abort_latency_in_DB_ms;
         if (access_type == TxnAccessType::WO || access_type == TxnAccessType::RW) {
-            success_latency_in_DB_ms += environment::kInRegionTxnWriteTimeMs;
+            success_latency_in_DB_ms += kEnvironment.kInRegionTxnWriteTimeMs;
         }
         
         success_latencies_in_DB_.push_back(std::make_shared<ConstantLatency>(success_latency_in_DB_ms));
@@ -51,7 +51,7 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
             double p_local = 1.0 / k;
             double p_remote = 1.0 - p_local;
             success_dist.emplace_back(success_latency_in_DB_ms, p_local);
-            success_dist.emplace_back(success_latency_in_DB_ms + environment::kWRTTMs, p_remote);
+            success_dist.emplace_back(success_latency_in_DB_ms + kEnvironment.kWRTTMs, p_remote);
         }
         auto total_success_latency = std::make_shared<DistributionOfLatency>(success_dist);
         total_success_latencies_.push_back(total_success_latency);
@@ -64,7 +64,7 @@ SingleRegionAuroraDBLatencyAndAbortEstimator::SingleRegionAuroraDBLatencyAndAbor
             double p_local = 1.0 / k;
             double p_remote = 1.0 - p_local;
             abort_dist.emplace_back(abort_latency_in_DB_ms, p_local);
-            abort_dist.emplace_back(abort_latency_in_DB_ms + environment::kWRTTMs, p_remote);
+            abort_dist.emplace_back(abort_latency_in_DB_ms + kEnvironment.kWRTTMs, p_remote);
         }
         auto total_abort_latency = std::make_shared<DistributionOfLatency>(abort_dist);
         abort_latencies_.push_back(total_abort_latency);
@@ -170,8 +170,8 @@ std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimat
             ).GetDistribution();
 
             // Remote transactions
-            auto remote_success = std::make_shared<ConstantLatency>(success_in_db + environment::kWRTTMs);
-            auto remote_abort = std::make_shared<ConstantLatency>(abort_in_db + environment::kWRTTMs);
+            auto remote_success = std::make_shared<ConstantLatency>(success_in_db + kEnvironment.kWRTTMs);
+            auto remote_abort = std::make_shared<ConstantLatency>(abort_in_db + kEnvironment.kWRTTMs);
             auto remote_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
                 remote_success, remote_abort, abort_rates_[i]
             ).GetDistribution();
