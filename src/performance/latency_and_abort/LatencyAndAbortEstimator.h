@@ -80,6 +80,10 @@ public:
         return kLatencyMs;
     }
 
+    ConstantLatency Shift(double shift_ms) const {
+        return ConstantLatency(shift_ms + kLatencyMs);
+    }
+
 private:
     const std::vector<ValueAndProb<double>> kDistribution;
 };
@@ -87,6 +91,8 @@ private:
 class DistributionOfLatency : public Latency {
 public:
     DistributionOfLatency() : DistributionOfLatency({ValueAndProb<double>(0.0, 1.0)}) {}
+
+    DistributionOfLatency(ConstantLatency constant_latency) : DistributionOfLatency({ValueAndProb<double>(constant_latency.kLatencyMs, 1.0)}) {}
 
     explicit DistributionOfLatency(const std::vector<ValueAndProb<double>>& values_and_probs) :
         kIncSortedValuesAndProbs(GetSortedValuesAndProbs(values_and_probs)),
@@ -136,11 +142,21 @@ public:
         return DistributionOfLatency(shifted_values);
     }
 
-    DistributionOfLatency FilterOutZeroAndNormalize(double fallback_value) const {
+    DistributionOfLatency FilterOutValueAndNormalize(
+        double target_value,
+        double fallback_value,
+        double buffer = 1e-9) const {
         std::vector<ValueAndProb<double>> filtered;
         double total_prob = 0.0;
         for (const auto& vp : kIncSortedValuesAndProbs) {
-            if (vp.value > 1e-9) {
+            bool matches_target = false;
+            if (std::isinf(target_value)) {
+                matches_target = std::isinf(vp.value) && (std::signbit(target_value) == std::signbit(vp.value));
+            } else {
+                matches_target = (std::abs(vp.value - target_value) <= buffer);
+            }
+
+            if (!matches_target) {
                 filtered.push_back(vp);
                 total_prob += vp.prob;
             }
@@ -154,6 +170,10 @@ public:
             filtered.push_back({fallback_value, 1.0});
         }
         return DistributionOfLatency(filtered);
+    }
+
+    DistributionOfLatency FilterOutZeroAndNormalize(double fallback_value, double buffer = 1e-9) const {
+        return FilterOutValueAndNormalize(0.0, fallback_value, buffer);
     }
 
     DistributionOfLatency Normalize() const {

@@ -69,7 +69,7 @@ private:
     std::vector<std::shared_ptr<Latency>> total_success_latencies_;
     std::vector<std::shared_ptr<Latency>> abort_latencies_;
     std::vector<std::shared_ptr<AbortRate>> abort_rates_;
-    std::vector<double> pre_commit_in_DB_latencies_ms_;
+    std::vector<double> pre_commit_in_DB_latencies_ms_; // = abort_latencies_in_DB_;
 };
 
 }

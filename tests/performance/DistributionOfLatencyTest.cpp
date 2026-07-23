@@ -119,4 +119,21 @@ TEST(DistributionOfLatencyTest, GetAverageInfTest) {
     EXPECT_TRUE(std::isinf(dist.GetAverage()));
 }
 
+TEST(DistributionOfLatencyTest, FiltersOutInfinityAndNormalizes) {
+    std::vector<ValueAndProb<double>> vps = {
+        {10.0, 0.4},
+        {20.0, 0.4},
+        {std::numeric_limits<double>::infinity(), 0.2}
+    };
+    DistributionOfLatency dist(vps);
+    auto filtered = dist.FilterOutValueAndNormalize(std::numeric_limits<double>::infinity(), 50.0);
+    auto dist_vals = filtered.GetDistribution();
+    ASSERT_EQ(dist_vals.size(), 2);
+    EXPECT_DOUBLE_EQ(dist_vals[0].value, 10.0);
+    EXPECT_NEAR(dist_vals[0].prob, 0.5, 1e-9);
+    EXPECT_DOUBLE_EQ(dist_vals[1].value, 20.0);
+    EXPECT_NEAR(dist_vals[1].prob, 0.5, 1e-9);
 }
+
+}
+

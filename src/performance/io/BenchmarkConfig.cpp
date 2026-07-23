@@ -63,6 +63,7 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
             "SpannerNetworkingOnly",
             "SpannerWithStallTime",
             "SingleRegionAuroraDB",
+            "SingleRegionAuroraDBWithInternalRetry",
             "Sunstorm",
             "CockroachNetworkingOnly",
             "CockroachWithCC"

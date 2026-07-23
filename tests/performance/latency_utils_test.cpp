@@ -156,6 +156,30 @@ TEST(LatencyUtilsTest, AlwaysAbortsReturnsInfTest) {
     EXPECT_DOUBLE_EQ(distribution[0].prob, 1.0);
 }
 
+TEST(LatencyUtilsTest, CustomMaxRetriesTest) {
+    auto success_latency = std::make_shared<ConstantLatency>(100.0);
+    auto abort_latency = std::make_shared<ConstantLatency>(50.0);
+    auto abort_rate = std::make_shared<AbortRate>(0.5);
+
+    // With max_retries = 2, it limits iterations to 2 attempts:
+    // Attempt 1: prob = 0.5, latency = 100.0
+    // Attempt 2: prob = 0.25, latency = 150.0
+    // Remaining prob (0.25) -> infinity
+    DistributionOfLatency dist = CalculateExpectedTotalRuntimeWithRetries(
+        success_latency, abort_latency, abort_rate, 10.0, 2);
+    const auto& distribution = dist.GetDistribution();
+    ASSERT_EQ(distribution.size(), 3);
+
+    EXPECT_DOUBLE_EQ(distribution[0].value, 100.0);
+    EXPECT_DOUBLE_EQ(distribution[0].prob, 0.5);
+
+    EXPECT_DOUBLE_EQ(distribution[1].value, 150.0);
+    EXPECT_DOUBLE_EQ(distribution[1].prob, 0.25);
+
+    EXPECT_TRUE(std::isinf(distribution[2].value));
+    EXPECT_DOUBLE_EQ(distribution[2].prob, 0.25);
+}
+
 TEST(LatencyUtilsTest, NullInputsThrowTest) {
     auto success_latency = std::make_shared<ConstantLatency>(100.0);
     auto abort_latency = std::make_shared<ConstantLatency>(50.0);
