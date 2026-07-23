@@ -3,6 +3,7 @@
 //
 
 #include "SingleRegionSpannerLatencyAndAbortEstimator.h"
+#include "latency_utils.h"
 
 namespace performance {
 
@@ -39,14 +40,57 @@ SingleRegionSpannerLatencyAndAbortEstimator::SingleRegionSpannerLatencyAndAbortE
     const Environment& environment)
     : LatencyAndAbortEstimator(db_size, workload, environment),
       spanner_estimator_(std::make_unique<SpannerWithStallTimeLatencyAndAbortEstimator>(db_size, CreateSingleRegionWorkload(workload), environment)) {
+    
+    success_latencies_in_DB_ = spanner_estimator_->GetSuccessLatencyForTransactionTypes();
+    abort_latencies_in_DB_ = spanner_estimator_->GetAbortLatencyForTransactionTypes();
+
+    total_success_latencies_.reserve(success_latencies_in_DB_.size());
+    for (const auto& base_lat : success_latencies_in_DB_) {
+        total_success_latencies_.push_back(ApplyClientNetworkDelay(base_lat));
+    }
+
+    total_abort_latencies_.reserve(abort_latencies_in_DB_.size());
+    for (const auto& base_lat : abort_latencies_in_DB_) {
+        total_abort_latencies_.push_back(ApplyClientNetworkDelay(base_lat));
+    }
+}
+
+std::shared_ptr<Latency> SingleRegionSpannerLatencyAndAbortEstimator::ApplyClientNetworkDelay(const std::shared_ptr<Latency>& base_latency) const {
+    if (!base_latency) return nullptr;
+
+    int k = kDBSize->kRegionCount;
+    if (k <= 1) {
+        return base_latency;
+    }
+
+    double p_local = 1.0 / static_cast<double>(k);
+    double p_remote = 1.0 - p_local;
+
+    DistributionOfLatency local_dist(base_latency->GetDistribution());
+    DistributionOfLatency remote_dist = local_dist.Shift(kEnvironment.kWRTTMs);
+
+    std::vector<ValueAndProb<DistributionOfLatency>> weighted_dists = {
+        {local_dist, p_local},
+        {remote_dist, p_remote}
+    };
+
+    return std::make_shared<DistributionOfLatency>(utils::UnifyLatencyDistributions(weighted_dists));
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionSpannerLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {
-    return spanner_estimator_->GetSuccessLatencyForTransactionTypes();
+    return total_success_latencies_;
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionSpannerLatencyAndAbortEstimator::GetAbortLatencyForTransactionTypes() const {
-    return spanner_estimator_->GetAbortLatencyForTransactionTypes();
+    return total_abort_latencies_;
+}
+
+const std::vector<std::shared_ptr<Latency>>& SingleRegionSpannerLatencyAndAbortEstimator::GetSuccessLatenciesInDB() const {
+    return success_latencies_in_DB_;
+}
+
+const std::vector<std::shared_ptr<Latency>>& SingleRegionSpannerLatencyAndAbortEstimator::GetAbortLatenciesInDB() const {
+    return abort_latencies_in_DB_;
 }
 
 std::vector<std::shared_ptr<AbortRate>> SingleRegionSpannerLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {

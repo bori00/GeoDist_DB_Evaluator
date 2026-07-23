@@ -33,7 +33,7 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpann
         {txn_type_b, 0.5}
     };
     Workload workload(100, txn_types);
-    Environment test_env(10, 12, 14, 150);
+    Environment test_env(10, 12, 14, 200);
 
     SingleRegionSpannerLatencyAndAbortEstimator single_region_spanner(db_size, workload, test_env);
     SpannerWithStallTimeLatencyAndAbortEstimator spanner_direct(db_size, CallCreateSingleRegionWorkload(workload), test_env);
@@ -41,15 +41,16 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpann
     auto sr_success = single_region_spanner.GetSuccessLatencyForTransactionTypes();
     auto dir_success = spanner_direct.GetSuccessLatencyForTransactionTypes();
     ASSERT_EQ(sr_success.size(), dir_success.size());
+    double expected_net_delay = (2.0 / 3.0) * test_env.kWRTTMs;
     for (size_t i = 0; i < sr_success.size(); ++i) {
-        EXPECT_DOUBLE_EQ(sr_success[i]->GetAverage(), dir_success[i]->GetAverage());
+        EXPECT_DOUBLE_EQ(sr_success[i]->GetAverage(), dir_success[i]->GetAverage() + expected_net_delay);
     }
 
     auto sr_abort = single_region_spanner.GetAbortLatencyForTransactionTypes();
     auto dir_abort = spanner_direct.GetAbortLatencyForTransactionTypes();
     ASSERT_EQ(sr_abort.size(), dir_abort.size());
     for (size_t i = 0; i < sr_abort.size(); ++i) {
-        EXPECT_DOUBLE_EQ(sr_abort[i]->GetAverage(), dir_abort[i]->GetAverage());
+        EXPECT_DOUBLE_EQ(sr_abort[i]->GetAverage(), dir_abort[i]->GetAverage() + expected_net_delay);
     }
 
     auto sr_rates = single_region_spanner.GetAbortRateForTransactionTypes();
@@ -57,6 +58,18 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpann
     ASSERT_EQ(sr_rates.size(), dir_rates.size());
     for (size_t i = 0; i < sr_rates.size(); ++i) {
         EXPECT_DOUBLE_EQ(sr_rates[i]->GetRate(0), dir_rates[i]->GetRate(0));
+    }
+
+    auto sr_in_db_success = single_region_spanner.GetSuccessLatenciesInDB();
+    ASSERT_EQ(sr_in_db_success.size(), dir_success.size());
+    for (size_t i = 0; i < sr_in_db_success.size(); ++i) {
+        EXPECT_DOUBLE_EQ(sr_in_db_success[i]->GetAverage(), dir_success[i]->GetAverage());
+    }
+
+    auto sr_in_db_abort = single_region_spanner.GetAbortLatenciesInDB();
+    ASSERT_EQ(sr_in_db_abort.size(), dir_abort.size());
+    for (size_t i = 0; i < sr_in_db_abort.size(); ++i) {
+        EXPECT_DOUBLE_EQ(sr_in_db_abort[i]->GetAverage(), dir_abort[i]->GetAverage());
     }
 
     auto sr_overall = single_region_spanner.GetOverallLatencyForTransactionTypes();
@@ -98,6 +111,127 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, CreateSingleRegionWorklo
     EXPECT_DOUBLE_EQ((*sr_workload_matrix.kInjectedConflictMatrix)[0][0].prob_rw, 0.1);
     EXPECT_DOUBLE_EQ((*sr_workload_matrix.kInjectedConflictMatrix)[0][0].prob_wr, 0.1);
     EXPECT_DOUBLE_EQ((*sr_workload_matrix.kInjectedConflictMatrix)[0][0].prob_ww, 0.3);
+}
+
+TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLatenciesExplicitValuesThreeRegions) {
+    // 3 regions, DB size 100 keys
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
+
+    // Environment: read=6ms, write=6ms, compute=6ms, WRTT=200ms
+    Environment env(6, 6, 6, 200);
+
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType rw_txn(geo, access_pattern_sr, "RW_Txn");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {rw_txn, 1.0}
+    };
+    // Inject zero conflict matrix (prob_rw=0, prob_wr=0, prob_ww=0) for 0 contention stalls
+    std::vector<std::vector<ConflictProbability>> no_conflict_matrix = {{{0.0, 0.0, 0.0}}};
+    Workload workload(1, txn_types, no_conflict_matrix);
+
+    SingleRegionSpannerLatencyAndAbortEstimator estimator(db_size, workload, env);
+
+    // 1. Ground Truth In-DB Latencies
+    // Spanner MRR, SR, Home: 2PC Consensus = 2.0 * WRTT (400ms) + Read (6ms) + Compute (6ms) = 412.0 ms
+    const auto& in_db_success = estimator.GetSuccessLatenciesInDB();
+    const auto& in_db_abort = estimator.GetAbortLatenciesInDB();
+    ASSERT_EQ(in_db_success.size(), 1);
+    ASSERT_EQ(in_db_abort.size(), 1);
+    EXPECT_DOUBLE_EQ(in_db_success[0]->GetAverage(), 412.0);
+    EXPECT_DOUBLE_EQ(in_db_abort[0]->GetAverage(), 412.0);
+
+    const auto& in_db_success_dist = in_db_success[0]->GetDistribution();
+    ASSERT_EQ(in_db_success_dist.size(), 1);
+    EXPECT_DOUBLE_EQ(in_db_success_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(in_db_success_dist[0].prob, 1.0);
+
+    const auto& in_db_abort_dist = in_db_abort[0]->GetDistribution();
+    ASSERT_EQ(in_db_abort_dist.size(), 1);
+    EXPECT_DOUBLE_EQ(in_db_abort_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(in_db_abort_dist[0].prob, 1.0);
+
+    // 2. Ground Truth Client-Perceived Total Success Latency Distribution
+    // k = 3 regions -> p_local = 1/3, p_remote = 2/3
+    // Local success latency = 412.0 ms (prob 1/3)
+    // Remote success latency = 412.0 + 200.0 = 612.0 ms (prob 2/3)
+    // Ground Truth Average = (1/3 * 412.0) + (2/3 * 612.0) = 137.33333333333334 + 408.0 = 545.3333333333334 ms (1636.0 / 3.0)
+    auto total_success = estimator.GetSuccessLatencyForTransactionTypes();
+    ASSERT_EQ(total_success.size(), 1);
+    EXPECT_DOUBLE_EQ(total_success[0]->GetAverage(), 1636.0 / 3.0);
+
+    const auto& success_dist = total_success[0]->GetDistribution();
+    ASSERT_EQ(success_dist.size(), 2);
+    EXPECT_DOUBLE_EQ(success_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(success_dist[0].prob, 1.0 / 3.0);
+    EXPECT_DOUBLE_EQ(success_dist[1].value, 612.0);
+    EXPECT_DOUBLE_EQ(success_dist[1].prob, 2.0 / 3.0);
+
+    auto success_dist_obj = std::dynamic_pointer_cast<DistributionOfLatency>(total_success[0]);
+    ASSERT_NE(success_dist_obj, nullptr);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.25), 412.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.50), 612.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.75), 612.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.90), 612.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.99), 612.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(1.00), 612.0);
+
+    // 3. Ground Truth Client-Perceived Total Abort Latency Distribution
+    // Local abort latency = 412.0 ms (prob 1/3)
+    // Remote abort latency = 412.0 + 200.0 = 612.0 ms (prob 2/3)
+    // Ground Truth Average = (1/3 * 412.0) + (2/3 * 612.0) = 545.3333333333334 ms (1636.0 / 3.0)
+    auto total_abort = estimator.GetAbortLatencyForTransactionTypes();
+    ASSERT_EQ(total_abort.size(), 1);
+    EXPECT_DOUBLE_EQ(total_abort[0]->GetAverage(), 1636.0 / 3.0);
+
+    const auto& abort_dist = total_abort[0]->GetDistribution();
+    ASSERT_EQ(abort_dist.size(), 2);
+    EXPECT_DOUBLE_EQ(abort_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(abort_dist[0].prob, 1.0 / 3.0);
+    EXPECT_DOUBLE_EQ(abort_dist[1].value, 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist[1].prob, 2.0 / 3.0);
+
+    auto abort_dist_obj = std::dynamic_pointer_cast<DistributionOfLatency>(total_abort[0]);
+    ASSERT_NE(abort_dist_obj, nullptr);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.25), 412.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.50), 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.75), 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.90), 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.99), 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(1.00), 612.0);
+}
+
+TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLatenciesExplicitValuesSingleRegion) {
+    // 1 region -> k = 1 (no client-side network roundtrip added)
+    auto db_size = std::make_shared<const GlobalDBSize>(1, 100);
+    Environment env(6, 6, 6, 200);
+
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType rw_txn(geo, access_pattern_sr, "RW_Txn");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {rw_txn, 1.0}
+    };
+    Workload workload(1, txn_types);
+
+    SingleRegionSpannerLatencyAndAbortEstimator estimator(db_size, workload, env);
+
+    const auto& in_db_success = estimator.GetSuccessLatenciesInDB();
+    const auto& in_db_abort = estimator.GetAbortLatenciesInDB();
+    ASSERT_EQ(in_db_success.size(), 1);
+    ASSERT_EQ(in_db_abort.size(), 1);
+
+    auto total_success = estimator.GetSuccessLatencyForTransactionTypes();
+    ASSERT_EQ(total_success.size(), 1);
+    EXPECT_DOUBLE_EQ(total_success[0]->GetAverage(), in_db_success[0]->GetAverage());
+
+    auto total_abort = estimator.GetAbortLatencyForTransactionTypes();
+    ASSERT_EQ(total_abort.size(), 1);
+    EXPECT_DOUBLE_EQ(total_abort[0]->GetAverage(), in_db_abort[0]->GetAverage());
 }
 
 } // namespace performance
