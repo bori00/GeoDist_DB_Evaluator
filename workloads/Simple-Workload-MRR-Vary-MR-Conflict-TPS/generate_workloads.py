@@ -118,6 +118,12 @@ def generate():
 
     # Generate config.json listing all files
     config_data = {
+        "environment": {
+            "in_region_txn_read_time_ms": 6,
+            "in_region_txn_write_time_ms": 6,
+            "compute_time_ms": 6,
+            "wrtt_ms": 200
+        },
         "workload_filepaths": filenames,
         "models": [
             "DSQL",
