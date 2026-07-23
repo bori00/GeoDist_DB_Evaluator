@@ -28,7 +28,9 @@ struct SunstormLatencyCategory {
     mutable std::shared_ptr<Latency> success_latency_ptr;
     mutable std::shared_ptr<Latency> abort_latency_ptr;
 
-    explicit SunstormLatencyCategory(const TxnType& txn_type);
+    Environment env;
+
+    explicit SunstormLatencyCategory(const TxnType& txn_type, const Environment& env = kDefaultEnvironment);
 
     bool operator==(const SunstormLatencyCategory& other) const {
         return access_type == other.access_type &&
@@ -56,7 +58,7 @@ struct SunstormLatencyCategory {
 
 class SunstormLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<SunstormLatencyCategory> {
 public:
-    SunstormLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    SunstormLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 

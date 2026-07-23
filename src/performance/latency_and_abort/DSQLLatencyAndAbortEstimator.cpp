@@ -13,8 +13,8 @@
 
 namespace performance {
 
-DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(std::move(db_size), workload) {
+DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+    : CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory>(std::move(db_size), workload, environment) {
     VerifyIfReplicationSupported();
 
     PopulateCache();
@@ -23,7 +23,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
         const auto& txn_A_data = workload.kTxnTypes[i];
         const auto& txn_A = txn_A_data.kTxnType;
 
-        DSQLLatencyCategory category_A(txn_A);
+        DSQLLatencyCategory category_A(txn_A, kEnvironment);
         auto it = categories_cache.find(category_A);
         if (it == categories_cache.end()) {
             throw std::runtime_error("DSQL category not found in cache");
@@ -50,21 +50,22 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
     }
 }
 
-DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type)
+DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type, const Environment& env)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
       replication(txn_type.kTxnGeoCategory.kDataReplication),
-      access_type(txn_type.GetAccessType()) {
+      access_type(txn_type.GetAccessType()),
+      env(env) {
 }
 
 bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
-    DSQLLatencyCategory temp(txn_type);
+    DSQLLatencyCategory temp(txn_type, env);
     return *this == temp;
 }
 
 void DSQLLatencyCategory::CalculateLatencies() const {
-    double base_read_time_ms = environment::kInRegionTxnReadTimeMs;
-    double compute_time_ms = environment::kComputeTimeMs;
+    double base_read_time_ms = env.kInRegionTxnReadTimeMs;
+    double compute_time_ms = env.kComputeTimeMs;
 
     double success_latency_ms = 0.0;
     double abort_latency_ms = 0.0;
@@ -112,18 +113,18 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 
         success_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
-             t_durable_wrtt_count + t_ack_wrtt_count) * environment::kWRTTMs;
+             t_durable_wrtt_count + t_ack_wrtt_count) * env.kWRTTMs;
 
         if (replication == TransactionDataReplication::SRR) {
-            success_latency_ms += environment::kInRegionTxnWriteTimeMs;
+            success_latency_ms += env.kInRegionTxnWriteTimeMs;
         }
 
         abort_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
-             t_reject_wrtt_count) * environment::kWRTTMs;
+             t_reject_wrtt_count) * env.kWRTTMs;
 
         overlap_time_ms = read_time_ms + compute_time_ms +
-            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * environment::kWRTTMs;
+            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * env.kWRTTMs;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);

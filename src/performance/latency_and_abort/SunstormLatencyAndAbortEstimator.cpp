@@ -11,25 +11,26 @@
 
 namespace performance {
 
-SunstormLatencyCategory::SunstormLatencyCategory(const TxnType& txn_type)
+SunstormLatencyCategory::SunstormLatencyCategory(const TxnType& txn_type, const Environment& env)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
       replication(txn_type.kTxnGeoCategory.kDataReplication),
-      access_type(txn_type.GetAccessType()) {
+      access_type(txn_type.GetAccessType()),
+      env(env) {
     if (replication == TransactionDataReplication::MRR) {
         throw std::invalid_argument("MRR is not supported by Sunstorm");
     }
 }
 
 bool SunstormLatencyCategory::Matches(const TxnType& txn_type) const {
-    SunstormLatencyCategory temp(txn_type);
+    SunstormLatencyCategory temp(txn_type, env);
     return *this == temp;
 }
 
 void SunstormLatencyCategory::CalculateLatencies() const {
-    double read_time = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
-    double compute_time = environment::kComputeTimeMs;
-    double write_time = (access_type == TxnAccessType::RO) ? 0.0 : environment::kInRegionTxnWriteTimeMs;
+    double read_time = (access_type == TxnAccessType::WO) ? 0.0 : env.kInRegionTxnReadTimeMs;
+    double compute_time = env.kComputeTimeMs;
+    double write_time = (access_type == TxnAccessType::RO) ? 0.0 : env.kInRegionTxnWriteTimeMs;
 
     double success_latency_ms = 0.0;
     double abort_latency_ms = 0.0;
@@ -38,8 +39,8 @@ void SunstormLatencyCategory::CalculateLatencies() const {
         success_latency_ms = read_time + compute_time + write_time;
         abort_latency_ms = read_time + compute_time;
     } else {
-        success_latency_ms = read_time + compute_time + write_time + environment::kWRTTMs;
-        abort_latency_ms = read_time + compute_time + environment::kWRTTMs;
+        success_latency_ms = read_time + compute_time + write_time + env.kWRTTMs;
+        abort_latency_ms = read_time + compute_time + env.kWRTTMs;
     }
 
     overlap_time_ms = read_time + compute_time;
@@ -49,8 +50,8 @@ void SunstormLatencyCategory::CalculateLatencies() const {
 }
 
 SunstormLatencyAndAbortEstimator::SunstormLatencyAndAbortEstimator(
-    std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : CachingCategoricalLatencyAndAbortEstimator<SunstormLatencyCategory>(std::move(db_size), workload) {
+    std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+    : CachingCategoricalLatencyAndAbortEstimator<SunstormLatencyCategory>(std::move(db_size), workload, environment) {
     PopulateCache();
 }
 
@@ -85,8 +86,8 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToInvalidRe
         }
 
         TxnAccessType access_type = txn_A.GetAccessType();
-        double read_time = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
-        double snapshot_age_at_verification_time = read_time + environment::kComputeTimeMs + environment::kWRTTMs;
+        double read_time = (access_type == TxnAccessType::WO) ? 0.0 : kEnvironment.kInRegionTxnReadTimeMs;
+        double snapshot_age_at_verification_time = read_time + kEnvironment.kComputeTimeMs + kEnvironment.kWRTTMs;
 
         double prob_no_conflict_overall = 1.0;
 
@@ -120,9 +121,9 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRu
                            geo_A.kLocality == TransactionLocality::Home);
 
         TxnAccessType access_type = txn_A.GetAccessType();
-        double A_read_time_ms = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
-        double A_cross_region_communication_time_ms = (A_is_mr) ? environment::kWRTTMs * 0.5 : 0.0;
-        double A_txn_age_at_verification_time_ms = A_read_time_ms + environment::kComputeTimeMs + A_cross_region_communication_time_ms;
+        double A_read_time_ms = (access_type == TxnAccessType::WO) ? 0.0 : kEnvironment.kInRegionTxnReadTimeMs;
+        double A_cross_region_communication_time_ms = (A_is_mr) ? kEnvironment.kWRTTMs * 0.5 : 0.0;
+        double A_txn_age_at_verification_time_ms = A_read_time_ms + kEnvironment.kComputeTimeMs + A_cross_region_communication_time_ms;
 
         double prob_no_conflict_overall = 1.0;
 
@@ -149,10 +150,10 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRu
                 // 0.5 WRTT in the other regions
                 // We average these into 0.75 WRTT
                 // TODO(bori00): make this more granular
-                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kWRTTMs * 0.75);
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * 0.75);
             } else {
                 // SR-home transactions are prepared for as long as the writes have not succeeded
-                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kInRegionTxnWriteTimeMs);
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kInRegionTxnWriteTimeMs);
             }
 
             double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);
@@ -183,9 +184,9 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToPorstgreS
                            geo_A.kLocality == TransactionLocality::Home);
 
         TxnAccessType access_type = txn_A.GetAccessType();
-        double A_read_time_ms = (access_type == TxnAccessType::WO) ? 0.0 : environment::kInRegionTxnReadTimeMs;
-        double A_cross_region_communication_time_ms = (A_is_mr) ? environment::kWRTTMs * 0.5 : 0.0;
-        double A_txn_age_at_verification_time_ms = A_read_time_ms + environment::kComputeTimeMs + A_cross_region_communication_time_ms;
+        double A_read_time_ms = (access_type == TxnAccessType::WO) ? 0.0 : kEnvironment.kInRegionTxnReadTimeMs;
+        double A_cross_region_communication_time_ms = (A_is_mr) ? kEnvironment.kWRTTMs * 0.5 : 0.0;
+        double A_txn_age_at_verification_time_ms = A_read_time_ms + kEnvironment.kComputeTimeMs + A_cross_region_communication_time_ms;
 
         double prob_no_conflict_overall = 1.0;
 
@@ -212,10 +213,10 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToPorstgreS
                 // 0.5 WRTT in the other regions
                 // We average these into 0.75 WRTT
                 // TODO(bori00): make this more granular
-                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kWRTTMs * 0.75);
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * 0.75);
             } else {
                 // SR-home transactions are prepared for as long as the writes have not succeeded
-                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, environment::kInRegionTxnWriteTimeMs);
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kInRegionTxnWriteTimeMs);
             }
 
             double nr_concurrent_committed_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, A_txn_age_at_verification_time_ms);

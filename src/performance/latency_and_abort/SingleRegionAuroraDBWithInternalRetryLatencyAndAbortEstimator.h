@@ -13,7 +13,8 @@ public:
     SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator(
         std::shared_ptr<const DBSize> db_size,
         const Workload& workload,
-        size_t kMaxInDbAttempts = 3);
+        size_t kMaxInDbAttempts = 3,
+        const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
 

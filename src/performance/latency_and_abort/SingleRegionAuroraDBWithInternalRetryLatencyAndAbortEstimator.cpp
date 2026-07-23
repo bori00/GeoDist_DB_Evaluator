@@ -8,10 +8,10 @@
 namespace performance {
 
 SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator(
-    std::shared_ptr<const DBSize> db_size, const Workload& workload, size_t kMaxInDbAttempts)
-    : LatencyAndAbortEstimator(db_size, workload),
+    std::shared_ptr<const DBSize> db_size, const Workload& workload, size_t kMaxInDbAttempts, const Environment& environment)
+    : LatencyAndAbortEstimator(db_size, workload, environment),
       kMaxInDbAttempts(kMaxInDbAttempts),
-      base_estimator_(std::make_unique<SingleRegionAuroraDBLatencyAndAbortEstimator>(db_size, workload)) {
+      base_estimator_(std::make_unique<SingleRegionAuroraDBLatencyAndAbortEstimator>(db_size, workload, environment)) {
 
     int k = kDBSize->kRegionCount;
 
@@ -56,7 +56,7 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
         std::vector<ValueAndProb<DistributionOfLatency>> weighted_dists_total_success;
         weighted_dists_total_success.emplace_back(in_db_success_latency_dist, p_local);
         if (p_remote > 0.0) {
-            weighted_dists_total_success.emplace_back(in_db_success_latency_dist.Shift(environment::kWRTTMs), p_remote);
+            weighted_dists_total_success.emplace_back(in_db_success_latency_dist.Shift(kEnvironment.kWRTTMs), p_remote);
         }
         total_success_latencies_.push_back(std::make_shared<DistributionOfLatency>(
             utils::UnifyLatencyDistributions(weighted_dists_total_success)
@@ -67,7 +67,7 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
         std::vector<ValueAndProb<double>> abort_dist_vps;
         abort_dist_vps.emplace_back(abort_lat_in_db, p_local);
         if (p_remote > 0.0) {
-            abort_dist_vps.emplace_back(abort_lat_in_db + environment::kWRTTMs, p_remote);
+            abort_dist_vps.emplace_back(abort_lat_in_db + kEnvironment.kWRTTMs, p_remote);
         }
         total_abort_latencies_.push_back(std::make_shared<DistributionOfLatency>(abort_dist_vps));
 
@@ -80,8 +80,8 @@ SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator::SingleRegionAuror
         weighted_dists_overall.emplace_back(overall_latency_dist_local, p_local);
         if (p_remote > 0.0) {
             const auto& overall_latency_dist_remote = utils::CalculateExpectedTotalRuntimeWithRetries(
-                std::make_shared<DistributionOfLatency>(in_db_success_latency_dist.Shift(environment::kWRTTMs)),
-                std::make_shared<DistributionOfLatency>(ConstantLatency(abort_lat_in_db + environment::kWRTTMs)),
+                std::make_shared<DistributionOfLatency>(in_db_success_latency_dist.Shift(kEnvironment.kWRTTMs)),
+                std::make_shared<DistributionOfLatency>(ConstantLatency(abort_lat_in_db + kEnvironment.kWRTTMs)),
                 total_abort_rates_after_retries_[i]
             );
             weighted_dists_overall.emplace_back(overall_latency_dist_remote, p_remote);

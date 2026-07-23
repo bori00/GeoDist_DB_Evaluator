@@ -76,8 +76,8 @@ std::vector<PhaseConcurrentCounts> SpannerWithStallTimeLatencyAndAbortEstimator:
     return discounted;
 }
 
-SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : LatencyAndAbortEstimator(db_size, workload), networking_estimator(std::move(db_size), workload) {
+SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+    : LatencyAndAbortEstimator(db_size, workload, environment), networking_estimator(db_size, workload, environment) {
 
     double transaction_count_per_second = workload.kTxnPerSecond;
 

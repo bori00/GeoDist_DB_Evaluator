@@ -7,8 +7,8 @@
 
 namespace performance {
 
-CockroachNetworkingOnlyLatencyCategory::CockroachNetworkingOnlyLatencyCategory(const TxnType& txn_type)
-    : access_type(txn_type.GetAccessType()) {
+CockroachNetworkingOnlyLatencyCategory::CockroachNetworkingOnlyLatencyCategory(const TxnType& txn_type, const Environment& env)
+    : access_type(txn_type.GetAccessType()), env(env) {
     bool read_is_local = (txn_type.kTxnGeoCategory.kDistribution.read_value == TxnDataDistribution::SR &&
                           txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Home);
     read_locality = read_is_local ? CockroachLocality::Local : CockroachLocality::Remote;
@@ -21,7 +21,7 @@ CockroachNetworkingOnlyLatencyCategory::CockroachNetworkingOnlyLatencyCategory(c
 }
 
 bool CockroachNetworkingOnlyLatencyCategory::Matches(const TxnType& txn_type) const {
-    CockroachNetworkingOnlyLatencyCategory temp(txn_type);
+    CockroachNetworkingOnlyLatencyCategory temp(txn_type, env);
     return *this == temp;
 }
 
@@ -39,10 +39,10 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
             wrtt_count = 1.0;
             pre_write_mark_wrtt_count = 0.5;
         }
-        success_latency_ms = environment::kInRegionTxnReadTimeMs + environment::kComputeTimeMs + wrtt_count * environment::kWRTTMs;
+        success_latency_ms = env.kInRegionTxnReadTimeMs + env.kComputeTimeMs + wrtt_count * env.kWRTTMs;
         abort_latency_ms = 0.0;
 
-        no_contention_phase_1_ms = environment::kInRegionTxnReadTimeMs + pre_write_mark_wrtt_count * environment::kWRTTMs;
+        no_contention_phase_1_ms = env.kInRegionTxnReadTimeMs + pre_write_mark_wrtt_count * env.kWRTTMs;
         read_timestamp_marked_ms = success_latency_ms - no_contention_phase_1_ms;
         write_intent_stored_ms = 0.0;
         no_contention_phase_2_ms = 0.0;
@@ -54,13 +54,13 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         }
 
         double no_contention_phase_1 = (it->second.no_contention_phase_1 == 0.0) ?
-            environment::kInRegionTxnReadTimeMs
-            : it->second.no_contention_phase_1 * environment::kWRTTMs;
-        double read_timestamp_marked = it->second.read_timestamp_marked * environment::kWRTTMs + environment::kComputeTimeMs;
+            env.kInRegionTxnReadTimeMs
+            : it->second.no_contention_phase_1 * env.kWRTTMs;
+        double read_timestamp_marked = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs;
         double write_intent_stored = (it->second.write_intent_stored == 0.0) ?
-            environment::kInRegionTxnWriteTimeMs
-            : it->second.write_intent_stored * environment::kWRTTMs;
-        double no_contention_phase_2 = it->second.no_contention_phase_2 * environment::kWRTTMs;
+            env.kInRegionTxnWriteTimeMs
+            : it->second.write_intent_stored * env.kWRTTMs;
+        double no_contention_phase_2 = it->second.no_contention_phase_2 * env.kWRTTMs;
 
         double total_latency = no_contention_phase_1 + read_timestamp_marked + write_intent_stored + no_contention_phase_2;
 
@@ -77,8 +77,8 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
     abort_latency_ptr = std::make_shared<ConstantLatency>(abort_latency_ms);
 }
 
-CockroachNetworkingOnlyLatencyAndAbortEstimator::CockroachNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload)
-    : CachingCategoricalLatencyAndAbortEstimator<CockroachNetworkingOnlyLatencyCategory>(std::move(db_size), workload) {
+CockroachNetworkingOnlyLatencyAndAbortEstimator::CockroachNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+    : CachingCategoricalLatencyAndAbortEstimator<CockroachNetworkingOnlyLatencyCategory>(std::move(db_size), workload, environment) {
     PopulateCache();
     abort_rates_.reserve(workload.kTxnTypes.size());
     for (size_t i = 0; i < workload.kTxnTypes.size(); ++i) {
@@ -87,7 +87,7 @@ CockroachNetworkingOnlyLatencyAndAbortEstimator::CockroachNetworkingOnlyLatencyA
 }
 
 CockroachPhaseLatencies CockroachNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLatencies(const TxnType& txn_type) const {
-    CockroachNetworkingOnlyLatencyCategory cat(txn_type);
+    CockroachNetworkingOnlyLatencyCategory cat(txn_type, kEnvironment);
     auto it = categories_cache.find(cat);
     if (it != categories_cache.end()) {
         return {

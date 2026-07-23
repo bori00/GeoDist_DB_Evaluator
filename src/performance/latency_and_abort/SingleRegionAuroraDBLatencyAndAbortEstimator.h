@@ -48,7 +48,7 @@ namespace performance {
  */
 class SingleRegionAuroraDBLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
-    SingleRegionAuroraDBLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload);
+    SingleRegionAuroraDBLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override;
 
