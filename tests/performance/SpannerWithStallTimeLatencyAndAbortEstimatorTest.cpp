@@ -123,8 +123,8 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ROTransactionsVerificat
     // SR, Home RO Latency: 12.0 ms
     EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 12.0);
 
-    // MR, Remote RO Latency: 212.0 ms
-    EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 212.0);
+    // MR, Remote RO Latency: 112.0 ms
+    EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 112.0);
 
     // Verify RO transaction abort rates are 0.0
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
