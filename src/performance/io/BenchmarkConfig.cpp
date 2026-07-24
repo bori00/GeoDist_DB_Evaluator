@@ -22,6 +22,10 @@ static std::string GetParentDirectory(const std::string& path) {
 BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
     std::ifstream file(filepath, std::ifstream::binary);
     if (!file.is_open()) {
+        file.clear();
+        file.open("../" + filepath, std::ifstream::binary);
+    }
+    if (!file.is_open()) {
         throw std::runtime_error("Could not open benchmark config file: " + filepath);
     }
 
