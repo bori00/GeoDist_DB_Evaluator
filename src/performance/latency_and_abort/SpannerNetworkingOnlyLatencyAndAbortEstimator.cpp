@@ -63,29 +63,26 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         no_locks_phase_2_ms = 0.0;
     } else {
         SpannerGeoKey key{replication, distribution.read_value, distribution.write_value, locality};
-        auto it = kSpannerPhaseLatenciesMap.find(key);
-        if (it == kSpannerPhaseLatenciesMap.end()) {
+        auto it = (access_type == TxnAccessType::WO)
+            ? kSpannerWOPhaseLatenciesMap.find(key)
+            : kSpannerRWPhaseLatenciesMap.find(key);
+
+        if (it == (access_type == TxnAccessType::WO
+                     ? kSpannerWOPhaseLatenciesMap.end()
+                     : kSpannerRWPhaseLatenciesMap.end())) {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
-        double no_locks_phase_1 = (it->second.no_locks_phase_1 == 0.0) ?
-            env.kInRegionTxnReadTimeMs
-            : it->second.no_locks_phase_1 * env.kWRTTMs;
-        double only_read_locks = it->second.only_read_locks * env.kWRTTMs + env.kComputeTimeMs;
-        double read_write_locks = (it->second.read_write_locks == 0.0) ?
-            env.kInRegionTxnWriteTimeMs
-            : it->second.read_write_locks * env.kWRTTMs;
-        double no_locks_phase_2 = it->second.no_locks_phase_2 * env.kWRTTMs;
+        no_locks_phase_1_ms = it->second.no_locks_phase_1 * env.kWRTTMs;
+        if (access_type == TxnAccessType::RW) no_locks_phase_1_ms += env.kInRegionTxnReadTimeMs;
+        only_read_locks_ms = env.kComputeTimeMs + it->second.only_read_locks * env.kWRTTMs;
+        read_write_locks_ms = env.kInRegionTxnWriteTimeMs + it->second.read_write_locks * env.kWRTTMs;
+        no_locks_phase_2_ms = it->second.no_locks_phase_2 * env.kWRTTMs;
 
-        double total_latency_wrtts = no_locks_phase_1 + only_read_locks + read_write_locks + no_locks_phase_2;
+        double total_latency_wrtts = no_locks_phase_1_ms + only_read_locks_ms + read_write_locks_ms + no_locks_phase_2_ms;
 
         success_latency_ms = total_latency_wrtts;
         abort_latency_ms = total_latency_wrtts;
-
-        no_locks_phase_1_ms = no_locks_phase_1;
-        only_read_locks_ms = only_read_locks;
-        read_write_locks_ms = read_write_locks;
-        no_locks_phase_2_ms = no_locks_phase_2;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
