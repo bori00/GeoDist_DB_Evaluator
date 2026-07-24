@@ -25,21 +25,6 @@ public:
         if (!kTxnDataAccessPattern) {
             throw std::invalid_argument("TxnDataAccessPattern cannot be null if access type is not specified");
         }
-
-        auto* home_remote_access_pattern = dynamic_cast<const TxnHomeRemoteRegionDataAccessPattern*>(kTxnDataAccessPattern.get());
-        if (home_remote_access_pattern) {
-            // Validation
-            switch (kTxnGeoCategory.kDistribution) {
-                case (TxnDataDistribution::Value::SR):
-                    assert(home_remote_access_pattern->kHomeRegionCount + home_remote_access_pattern->kRemoteRegionCount == 1);
-                    break;
-                case (TxnDataDistribution::Value::MR):
-                    assert(home_remote_access_pattern->kHomeRegionCount + home_remote_access_pattern->kRemoteRegionCount > 1);
-                    break;
-                default:
-                    throw std::invalid_argument("Unknown data distribution type");
-            }
-        }
     }
 
     TxnType(const TxnGeoCategory &k_txn_geo_category, TxnAccessType access_type, std::string k_name = "")

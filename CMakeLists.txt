@@ -91,6 +91,8 @@ add_library(performance
         src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SingleRegionSpannerLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SingleRegionSpannerLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -158,7 +160,8 @@ add_executable(reliability_tests
         tests/performance/LatencyBenchmarkTest.cpp
         tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
-        tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
