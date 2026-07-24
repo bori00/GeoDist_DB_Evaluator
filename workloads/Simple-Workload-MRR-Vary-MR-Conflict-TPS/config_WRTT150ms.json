@@ -614,6 +614,7 @@
     "DSQL",
     "SpannerNetworkingOnly",
     "SpannerWithStallTime",
+    "SingleRegionSpanner",
     "CockroachNetworkingOnly",
     "CockroachWithCC"
   ]
