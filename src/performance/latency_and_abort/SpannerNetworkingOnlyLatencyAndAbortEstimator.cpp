@@ -29,12 +29,30 @@ void SpannerNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 
     if (access_type == TxnAccessType::RO) {
         double wrtt_count = 0.0;
-        if (locality == TransactionLocality(TransactionLocality::Home)) {
-            wrtt_count = 0.0;
-        } else if (locality == TransactionLocality(TransactionLocality::Remote)) {
-            wrtt_count = 1.0;
+        // TODO(bori00): a more granular modelling of replication?
+        // Spanner can read from the Paxos followers if the read timestamp has advanced enough
+        // But in our current modelling we have no way of knowing whether such a replica is available in the transaction's
+        // home region or not.
+        // As a simplification, we'll assume the following:
+        // A. If the data is multi-region replicated, then
+        // -> such a replica is available in every region (this is a strong assumption, it doesn't generally hold)
+        // -> the time needed for the replica to advance its safe time to what is needed by us is 0.5 WRTT if it's not colocated with the Paxos leader, and 0.0 WRTT else
+        // ==> for SR-Home txns, the read can proceed immediately, else, the read requires a 0.5 WRTT wait time for t_safe
+        // B. If the data is single-region replicated, then
+        // -> the data always needs to be read from the Paxos leader's region
+        // => for SR-Home txns, the read can proceed immediately, else, the read requires 1 WRTT to get the data from the Paxos leaders
+        if (replication == TransactionDataReplication::MRR) {
+            if (locality == TransactionLocality::Home && distribution == TxnDataDistribution::SR) {
+                wrtt_count = 0.0;
+            } else {
+                wrtt_count = 0.5;
+            }
         } else {
-            throw std::invalid_argument("Unknown TransactionLocality");
+            if (locality == TransactionLocality::Home && distribution == TxnDataDistribution::SR) {
+                wrtt_count = 0.0;
+            } else if (locality == TransactionLocality::Remote) {
+                wrtt_count = 1.0;
+            }
         }
         success_latency_ms = env.kInRegionTxnReadTimeMs + env.kComputeTimeMs + wrtt_count * env.kWRTTMs;
         abort_latency_ms = 0.0;

@@ -34,7 +34,6 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
 
         for (size_t j = 0; j < workload.kTxnTypes.size(); ++j) {
             const auto& txn_B_data = workload.kTxnTypes[j];
-            const auto& txn_B = txn_B_data.kTxnType;
 
             double txn_B_tps = workload.kTxnPerSecond * txn_B_data.kProportion;
             double nr_concurrent_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, overlap_time_ms);
