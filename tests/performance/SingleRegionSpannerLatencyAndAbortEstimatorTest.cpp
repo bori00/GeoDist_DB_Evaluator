@@ -135,77 +135,77 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLate
     SingleRegionSpannerLatencyAndAbortEstimator estimator(db_size, workload, env);
 
     // 1. Ground Truth In-DB Latencies
-    // Spanner MRR, SR, Home: 2PC Consensus = 2.0 * WRTT (400ms) + Read (6ms) + Compute (6ms) = 412.0 ms
+    // Spanner MRR, SR, Home: 2PC Consensus = 2.0 * WRTT (400ms) + Read (6ms) + Compute (6ms) + Write (6ms) = 418.0 ms
     const auto& in_db_success = estimator.GetSuccessLatenciesInDB();
     const auto& in_db_abort = estimator.GetAbortLatenciesInDB();
     ASSERT_EQ(in_db_success.size(), 1);
     ASSERT_EQ(in_db_abort.size(), 1);
-    EXPECT_DOUBLE_EQ(in_db_success[0]->GetAverage(), 412.0);
-    EXPECT_DOUBLE_EQ(in_db_abort[0]->GetAverage(), 412.0);
+    EXPECT_DOUBLE_EQ(in_db_success[0]->GetAverage(), 418.0);
+    EXPECT_DOUBLE_EQ(in_db_abort[0]->GetAverage(), 418.0);
 
     const auto& in_db_success_dist = in_db_success[0]->GetDistribution();
     ASSERT_EQ(in_db_success_dist.size(), 1);
-    EXPECT_DOUBLE_EQ(in_db_success_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(in_db_success_dist[0].value, 418.0);
     EXPECT_DOUBLE_EQ(in_db_success_dist[0].prob, 1.0);
 
     const auto& in_db_abort_dist = in_db_abort[0]->GetDistribution();
     ASSERT_EQ(in_db_abort_dist.size(), 1);
-    EXPECT_DOUBLE_EQ(in_db_abort_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(in_db_abort_dist[0].value, 418.0);
     EXPECT_DOUBLE_EQ(in_db_abort_dist[0].prob, 1.0);
 
     // 2. Ground Truth Client-Perceived Total Success Latency Distribution
     // k = 3 regions -> p_local = 1/3, p_remote = 2/3
-    // Local success latency = 412.0 ms (prob 1/3)
-    // Remote success latency = 412.0 + 200.0 = 612.0 ms (prob 2/3)
-    // Ground Truth Average = (1/3 * 412.0) + (2/3 * 612.0) = 137.33333333333334 + 408.0 = 545.3333333333334 ms (1636.0 / 3.0)
+    // Local success latency = 418.0 ms (prob 1/3)
+    // Remote success latency = 418.0 + 200.0 = 618.0 ms (prob 2/3)
+    // Ground Truth Average = (1/3 * 418.0) + (2/3 * 618.0) = 139.33333333333334 + 412.0 = 551.3333333333334 ms (1654.0 / 3.0)
     auto total_success = estimator.GetSuccessLatencyForTransactionTypes();
     ASSERT_EQ(total_success.size(), 1);
-    EXPECT_DOUBLE_EQ(total_success[0]->GetAverage(), 1636.0 / 3.0);
+    EXPECT_DOUBLE_EQ(total_success[0]->GetAverage(), 1654.0 / 3.0);
 
     const auto& success_dist = total_success[0]->GetDistribution();
     ASSERT_EQ(success_dist.size(), 2);
-    EXPECT_DOUBLE_EQ(success_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(success_dist[0].value, 418.0);
     EXPECT_DOUBLE_EQ(success_dist[0].prob, 1.0 / 3.0);
-    EXPECT_DOUBLE_EQ(success_dist[1].value, 612.0);
+    EXPECT_DOUBLE_EQ(success_dist[1].value, 618.0);
     EXPECT_DOUBLE_EQ(success_dist[1].prob, 2.0 / 3.0);
 
     auto success_dist_obj = std::dynamic_pointer_cast<DistributionOfLatency>(total_success[0]);
     ASSERT_NE(success_dist_obj, nullptr);
-    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.25), 412.0);
-    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.50), 612.0);
-    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.75), 612.0);
-    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.90), 612.0);
-    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.99), 612.0);
-    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(1.00), 612.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.25), 418.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.50), 618.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.75), 618.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.90), 618.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(0.99), 618.0);
+    EXPECT_DOUBLE_EQ(success_dist_obj->GetPercentile(1.00), 618.0);
 
     // 3. Ground Truth Client-Perceived Total Abort Latency Distribution
-    // Local abort latency = 412.0 ms (prob 1/3)
-    // Remote abort latency = 412.0 + 200.0 = 612.0 ms (prob 2/3)
-    // Ground Truth Average = (1/3 * 412.0) + (2/3 * 612.0) = 545.3333333333334 ms (1636.0 / 3.0)
+    // Local abort latency = 418.0 ms (prob 1/3)
+    // Remote abort latency = 418.0 + 200.0 = 618.0 ms (prob 2/3)
+    // Ground Truth Average = (1/3 * 418.0) + (2/3 * 618.0) = 551.3333333333334 ms (1654.0 / 3.0)
     auto total_abort = estimator.GetAbortLatencyForTransactionTypes();
     ASSERT_EQ(total_abort.size(), 1);
-    EXPECT_DOUBLE_EQ(total_abort[0]->GetAverage(), 1636.0 / 3.0);
+    EXPECT_DOUBLE_EQ(total_abort[0]->GetAverage(), 1654.0 / 3.0);
 
     const auto& abort_dist = total_abort[0]->GetDistribution();
     ASSERT_EQ(abort_dist.size(), 2);
-    EXPECT_DOUBLE_EQ(abort_dist[0].value, 412.0);
+    EXPECT_DOUBLE_EQ(abort_dist[0].value, 418.0);
     EXPECT_DOUBLE_EQ(abort_dist[0].prob, 1.0 / 3.0);
-    EXPECT_DOUBLE_EQ(abort_dist[1].value, 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist[1].value, 618.0);
     EXPECT_DOUBLE_EQ(abort_dist[1].prob, 2.0 / 3.0);
 
     auto abort_dist_obj = std::dynamic_pointer_cast<DistributionOfLatency>(total_abort[0]);
     ASSERT_NE(abort_dist_obj, nullptr);
-    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.25), 412.0);
-    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.50), 612.0);
-    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.75), 612.0);
-    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.90), 612.0);
-    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.99), 612.0);
-    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(1.00), 612.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.25), 418.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.50), 618.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.75), 618.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.90), 618.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(0.99), 618.0);
+    EXPECT_DOUBLE_EQ(abort_dist_obj->GetPercentile(1.00), 618.0);
 
     // 4. Ground Truth Overall Latency (0 abort rate -> overall equals success latency)
     auto overall_latencies = estimator.GetOverallLatencyForTransactionTypes();
     ASSERT_EQ(overall_latencies.size(), 1);
-    EXPECT_NEAR(overall_latencies[0]->GetAverage(), 1636.0 / 3.0, 3.0);
+    EXPECT_NEAR(overall_latencies[0]->GetAverage(), 1654.0 / 3.0, 3.0);
 }
 
 TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, TotalSuccessAndAbortLatenciesExplicitValuesSingleRegion) {
@@ -261,20 +261,20 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, OverallLatencyExplicitGr
     auto zero_abort_overall = zero_abort_estimator.GetOverallLatencyForTransactionTypes();
     ASSERT_EQ(zero_abort_overall.size(), 1);
 
-    // Local success = 412.0 ms (prob 1/3), Remote success = 612.0 ms (prob 2/3)
-    // Expected average = (1/3 * 412) + (2/3 * 612) = 545.3333333333334 ms (1636 / 3)
-    EXPECT_NEAR(zero_abort_overall[0]->GetAverage(), 1636.0 / 3.0, 3.0);
+    // Local success = 418.0 ms (prob 1/3), Remote success = 618.0 ms (prob 2/3)
+    // Expected average = (1/3 * 418) + (2/3 * 618) = 551.3333333333334 ms (1654 / 3)
+    EXPECT_NEAR(zero_abort_overall[0]->GetAverage(), 1654.0 / 3.0, 3.0);
 
     // Verify scenario points in zero-abort overall distribution
     auto zero_abort_dist = zero_abort_overall[0]->GetDistribution();
     ASSERT_GE(zero_abort_dist.size(), 2);
     auto zero_abort_overall_dist = std::dynamic_pointer_cast<DistributionOfLatency>(zero_abort_overall[0]);
     ASSERT_NE(zero_abort_overall_dist, nullptr);
-    // 25th percentile falls in local scenario (~412 ms)
-    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.25), 412.0, 10.0);
-    // 50th percentile and higher fall in remote scenario (~612 ms)
-    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.50), 612.0, 10.0);
-    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.99), 612.0, 10.0);
+    // 25th percentile falls in local scenario (~418 ms)
+    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.25), 418.0, 10.0);
+    // 50th percentile and higher fall in remote scenario (~618 ms)
+    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.50), 618.0, 10.0);
+    EXPECT_NEAR(zero_abort_overall_dist->GetPercentile(0.99), 618.0, 10.0);
 
     // Scenario 2: 50% conflict matrix
     std::vector<std::vector<ConflictProbability>> matrix_50 = {{{0.5, 0.5, 0.0}}};
