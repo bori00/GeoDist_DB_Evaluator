@@ -497,8 +497,8 @@ TEST(LatencyAndAbortEstimatorTest, ConflictProbabilityCaching) {
     auto access_pattern_a = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
     auto access_pattern_b = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, rw_pattern, rw_pattern);
 
-    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
 
     TxnType txn_a(geo_a, access_pattern_a);
     TxnType txn_b(geo_b, access_pattern_b);
@@ -541,8 +541,8 @@ TEST(LatencyAndAbortEstimatorTest, ConflictProbabilityCaching) {
 
 TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
     // Construct transaction types with null (empty) access patterns
-    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
-    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
 
     // Verify standard constructor throws for null patterns
     EXPECT_THROW({
@@ -570,7 +570,8 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
     EXPECT_DOUBLE_EQ((*workload.kInjectedConflictMatrix)[0][1].prob_rw, 0.4);
 
     // Construct estimator with this workload
-    DSQLLatencyAndAbortEstimator estimator(nullptr, workload);
+    auto db_size = std::make_shared<GlobalDBSize>(3, 100);
+    DSQLLatencyAndAbortEstimator estimator(db_size, workload);
 
     // Test matrix is copied and retrieved correctly
     const auto& matrix = estimator.GetConflictMatrix();
