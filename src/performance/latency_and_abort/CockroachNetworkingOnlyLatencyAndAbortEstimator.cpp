@@ -48,13 +48,21 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
         no_contention_phase_2_ms = 0.0;
     } else {
         CockroachGeoKey key{read_locality, write_locality, replication};
-        auto it = kCockroachPhaseLatenciesMap.find(key);
-        if (it == kCockroachPhaseLatenciesMap.end()) {
+        auto it = (access_type == TxnAccessType::WO)
+            ? kCockroachWOPhaseLatenciesMap.find(key)
+            : kCockroachRWPhaseLatenciesMap.find(key);
+
+        if (it == (access_type == TxnAccessType::WO
+                     ? kCockroachWOPhaseLatenciesMap.end()
+                     : kCockroachRWPhaseLatenciesMap.end())) {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
         no_contention_phase_1_ms = it->second.no_contention_phase_1 * env.kWRTTMs;
-        read_timestamp_marked_ms = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs + env.kInRegionTxnReadTimeMs;
+        read_timestamp_marked_ms = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs;
+        if (access_type == TxnAccessType::RW) {
+            read_timestamp_marked_ms += env.kInRegionTxnReadTimeMs;
+        }
         write_intent_stored_ms = it->second.write_intent_stored * env.kWRTTMs + env.kInRegionTxnWriteTimeMs;
         no_contention_phase_2_ms = it->second.no_contention_phase_2 * env.kWRTTMs;
 
