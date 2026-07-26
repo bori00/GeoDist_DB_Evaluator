@@ -53,20 +53,15 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
-        double no_contention_phase_1 = it->second.no_contention_phase_1 * env.kWRTTMs;
-        double read_timestamp_marked = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs + env.kInRegionTxnReadTimeMs;
-        double write_intent_stored = it->second.write_intent_stored * env.kWRTTMs + env.kInRegionTxnWriteTimeMs;
-        double no_contention_phase_2 = it->second.no_contention_phase_2 * env.kWRTTMs;
+        no_contention_phase_1_ms = it->second.no_contention_phase_1 * env.kWRTTMs;
+        read_timestamp_marked_ms = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs + env.kInRegionTxnReadTimeMs;
+        write_intent_stored_ms = it->second.write_intent_stored * env.kWRTTMs + env.kInRegionTxnWriteTimeMs;
+        no_contention_phase_2_ms = it->second.no_contention_phase_2 * env.kWRTTMs;
 
-        double total_latency = no_contention_phase_1 + read_timestamp_marked + write_intent_stored + no_contention_phase_2;
+        double total_latency = no_contention_phase_1_ms + read_timestamp_marked_ms + write_intent_stored_ms + no_contention_phase_2_ms;
 
         success_latency_ms = total_latency;
         abort_latency_ms = total_latency;
-
-        no_contention_phase_1_ms = no_contention_phase_1;
-        read_timestamp_marked_ms = read_timestamp_marked;
-        write_intent_stored_ms = write_intent_stored;
-        no_contention_phase_2_ms = no_contention_phase_2;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
