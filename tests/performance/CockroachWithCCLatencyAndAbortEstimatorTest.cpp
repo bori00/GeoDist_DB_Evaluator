@@ -82,7 +82,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContention) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -109,7 +109,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContentionExactValue) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -158,7 +158,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContentionExactValuePartiallyTriggered) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -211,7 +211,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_NoContention) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -228,7 +228,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_WithContentionExactValue) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -248,34 +248,49 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
 
     // With since_txn_start_ms = 8.0:
-    // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms.
-    // - For txn_rw, read_key_count = 0, write_key_count = 1.
-    //   So prob_rw = 0.0 (RW conflict probability is 0), and prob_ww = 1.0 (WW conflict probability is 1.0).
-    //   This means only WW events trigger a refresh.
-    // - For clock_error = -10.0, 0.0:
-    //   max_start_time_ww = 8 - 12 - 6 = -10.0.
-    //   Since min_start_time = -clock_error >= -10.0, max_start_time_ww <= min_start_time, so these are skipped.
-    // - For clock_error = 20.0:
-    //   min_start_time = -20, max_start_time = -10
-    //   duration = 10.0 ms
-    //   average_push = (-20.0 + -10.0) / 2.0 + 20.0 = 5.0 ms
-    //   refresh_prob = 1.0
-    // Events convolved via CalculateLatencyDistributionFromSetOfExclusiveEvents:
-    // - Event 1 (5.0 ms, prob = 1.0)
-    // Resulting maximum push latency distribution is:
-    // - 5.0 ms: prob = 1.0
-    // - All other values: prob = 0.0
-    EXPECT_NEAR(dist.GetAverage(), 5.0, 1e-9);
+    // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms, no_contention_phase_1 = 0.0 ms.
+    // - For txn_rw, read_key_count = 1, write_key_count = 1 (prob_rw = 1.0, prob_ww = 1.0).
+    // - Event generation across HLC clock_error scenarios:
+    //   1. clock_error = -10.0 ms (prob = 0.25): min_start_time = 10.0 ms.
+    //      Max start times (8.0 ms for RW, -10.0 ms for WW) are <= min_start_time -> 0 events added.
+    //   2. clock_error = 0.0 ms (prob = 0.5): min_start_time = 0.0 ms.
+    //      RW conflict: max_start_time_rw = 8.0 ms, txns_count = 1000 * 0.5 * 0.008 = 4.0.
+    //      average_push = (0.0 + 8.0)/2 + 0.0 = 4.0 ms (refresh_prob = 1.0). -> Event (4.0 ms, 1.0)
+    //      WW conflict: max_start_time_ww = -10.0 ms <= 0.0 -> skipped.
+    //   3. clock_error = 20.0 ms (prob = 0.25): min_start_time = -20.0 ms.
+    //      RW conflict: max_start_time_rw = 8.0 ms, txns_count = 1000 * 0.25 * 0.028 = 7.0.
+    //      average_push = (-20.0 + 8.0)/2 + 20.0 = 14.0 ms (refresh_prob = 1.0). -> Event (14.0 ms, 1.0)
+    //      WW conflict: max_start_time_ww = -10.0 ms, txns_count = 1000 * 0.25 * 0.010 = 2.5.
+    //      average_push = (-20.0 + -10.0)/2 + 20.0 = 5.0 ms (refresh_prob = 1.0). -> Event (5.0 ms, 1.0)
+    //
+    // Convolution via CalculateLatencyDistributionFromSetOfExclusiveEvents:
+    // - Events grouped in descending order of latency: 14.0 ms, 5.0 ms, 4.0 ms.
+    // - Highest latency (14.0 ms) has refresh_prob = 1.0.
+    //   P(max_latency == 14.0 ms) = cumulative_no_higher (1.0) * prob_at_least_one (1.0) = 1.0.
+    //   Cumulative probability of no higher conflict becomes (1.0 * (1.0 - 1.0)) = 0.0.
+    // - Lower latencies (5.0 ms, 4.0 ms, 0.0 ms) multiply by remaining cumulative prob (0.0) -> prob = 0.0.
+    //
+    // DistributionOfLatency sorts buckets by value in ascending order:
+    // Bucket 0: 0.0 ms (prob = 0.0)
+    // Bucket 1: 4.0 ms (prob = 0.0)
+    // Bucket 2: 5.0 ms (prob = 0.0)
+    // Bucket 3: 14.0 ms (prob = 1.0)
+    EXPECT_NEAR(dist.GetAverage(), 14.0, 1e-9);
     
-    ASSERT_EQ(dist.GetDistribution().size(), 2);
+    ASSERT_EQ(dist.GetDistribution().size(), 4);
+
     EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
     EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].value, 5.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].value, 4.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].value, 5.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[3].value, 14.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[3].prob, 1.0, 1e-9);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_DifferentSinceStartTimeMs) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -296,10 +311,10 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     // than the change of a larger read refresh being requested is also higher.
 
     auto dist1 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
-    EXPECT_NEAR(dist1.GetAverage(), 0.1240, 1e-4);
+    EXPECT_NEAR(dist1.GetAverage(), 1.2100, 1e-4);
 
     auto dist2 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(100.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
-    EXPECT_NEAR(dist2.GetAverage(), 25.2995, 1e-4);
+    EXPECT_NEAR(dist2.GetAverage(), 43.5222, 1e-4);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_ReadLockAcquireExactValue) {
