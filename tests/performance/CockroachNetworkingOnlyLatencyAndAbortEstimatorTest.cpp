@@ -61,8 +61,8 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLat
 
     // Case 1: RO transaction, Local (0 WRTT)
     // success = read (6.0) + compute (6.0) + 0 * WRTT = 12.0 ms
-    // no_contention_phase_1 = read (6.0) + 0.0 * WRTT = 6.0 ms
-    // read_timestamp_marked = success - no_contention_phase_1 = 6.0 ms
+    // no_contention_phase_1 = 0.0 * WRTT = 0.0 ms
+    // read_timestamp_marked = success - no_contention_phase_1 = 12.0 ms
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_ro_local(geo_local_srr, access_pattern_ro_local, "RO-Local");
     CockroachNetworkingOnlyLatencyCategory cat_ro_local(txn_ro_local);
@@ -70,15 +70,15 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLat
 
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_ro_local.success_latency_ptr)->kLatencyMs, 12.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_ro_local.abort_latency_ptr)->kLatencyMs, 0.0);
-    EXPECT_DOUBLE_EQ(cat_ro_local.no_contention_phase_1_ms, 6.0);
-    EXPECT_DOUBLE_EQ(cat_ro_local.read_timestamp_marked_ms, 6.0);
+    EXPECT_DOUBLE_EQ(cat_ro_local.no_contention_phase_1_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_ro_local.read_timestamp_marked_ms, 12.0);
     EXPECT_DOUBLE_EQ(cat_ro_local.write_intent_stored_ms, 0.0);
     EXPECT_DOUBLE_EQ(cat_ro_local.no_contention_phase_2_ms, 0.0);
 
     // Case 2: RO transaction, Remote (1 WRTT)
     // success = read (6.0) + compute (6.0) + 1 * WRTT (200.0) = 212.0 ms
-    // no_contention_phase_1 = read (6.0) + 0.5 * WRTT (100.0) = 106.0 ms
-    // read_timestamp_marked = success - no_contention_phase_1 = 106.0 ms
+    // no_contention_phase_1 = 0.5 * WRTT (100.0) = 100.0 ms
+    // read_timestamp_marked = success - no_contention_phase_1 = 112.0 ms
     TxnGeoCategory geo_remote_srr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR);
     TxnType txn_ro_remote(geo_remote_srr, access_pattern_ro_remote, "RO-Remote");
     CockroachNetworkingOnlyLatencyCategory cat_ro_remote(txn_ro_remote);
@@ -86,8 +86,8 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLat
 
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_ro_remote.success_latency_ptr)->kLatencyMs, 212.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_ro_remote.abort_latency_ptr)->kLatencyMs, 0.0);
-    EXPECT_DOUBLE_EQ(cat_ro_remote.no_contention_phase_1_ms, 106.0);
-    EXPECT_DOUBLE_EQ(cat_ro_remote.read_timestamp_marked_ms, 106.0);
+    EXPECT_DOUBLE_EQ(cat_ro_remote.no_contention_phase_1_ms, 100.0);
+    EXPECT_DOUBLE_EQ(cat_ro_remote.read_timestamp_marked_ms, 112.0);
     EXPECT_DOUBLE_EQ(cat_ro_remote.write_intent_stored_ms, 0.0);
     EXPECT_DOUBLE_EQ(cat_ro_remote.no_contention_phase_2_ms, 0.0);
 
@@ -206,8 +206,8 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, EstimatorGetPhaseLaten
 
     // GetPhaseLatencies for RO
     auto phases_ro = estimator.GetPhaseLatencies(txn_ro);
-    EXPECT_DOUBLE_EQ(phases_ro.no_contention_phase_1, 6.0);
-    EXPECT_DOUBLE_EQ(phases_ro.read_timestamp_marked, 6.0);
+    EXPECT_DOUBLE_EQ(phases_ro.no_contention_phase_1, 0.0);
+    EXPECT_DOUBLE_EQ(phases_ro.read_timestamp_marked, 12.0);
     EXPECT_DOUBLE_EQ(phases_ro.write_intent_stored, 0.0);
     EXPECT_DOUBLE_EQ(phases_ro.no_contention_phase_2, 0.0);
 
