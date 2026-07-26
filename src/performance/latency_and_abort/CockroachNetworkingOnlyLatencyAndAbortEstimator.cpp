@@ -31,18 +31,18 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 
     if (access_type == TxnAccessType::RO) {
         double wrtt_count = 0.0;
-        double pre_write_mark_wrtt_count = 0.0;
+        double pre_read_mark_wrtt_count = 0.0;
         if (read_locality == CockroachLocality::Local) {
             wrtt_count = 0.0;
-            pre_write_mark_wrtt_count = 0.0;
+            pre_read_mark_wrtt_count = 0.0;
         } else {
             wrtt_count = 1.0;
-            pre_write_mark_wrtt_count = 0.5;
+            pre_read_mark_wrtt_count = 0.5;
         }
         success_latency_ms = env.kInRegionTxnReadTimeMs + env.kComputeTimeMs + wrtt_count * env.kWRTTMs;
         abort_latency_ms = 0.0;
 
-        no_contention_phase_1_ms = env.kInRegionTxnReadTimeMs + pre_write_mark_wrtt_count * env.kWRTTMs;
+        no_contention_phase_1_ms = pre_read_mark_wrtt_count * env.kWRTTMs;
         read_timestamp_marked_ms = success_latency_ms - no_contention_phase_1_ms;
         write_intent_stored_ms = 0.0;
         no_contention_phase_2_ms = 0.0;
