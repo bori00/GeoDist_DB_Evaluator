@@ -123,8 +123,8 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ROTransactionsVerificat
     // SR, Home RO Latency: 12.0 ms
     EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 12.0);
 
-    // MR, Remote RO Latency: 212.0 ms
-    EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 212.0);
+    // MR, Remote RO Latency: 112.0 ms
+    EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 112.0);
 
     // Verify RO transaction abort rates are 0.0
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
@@ -151,15 +151,15 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetPhaseConcurrentCount
     SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
 
     // 1. For txn_mr at arrival rate = 10.0 tps:
-    // - no_locks_1: 10 tps * 0.100s = 1.0 concurrent txns
+    // - no_locks_1: 10 tps * 0.106s = 1.06 concurrent txns
     // - read_locks: 10 tps * 0.206s = 2.06 concurrent txns
-    // - read_write_locks: 10 tps * 0.600s = 6.0 concurrent txns
+    // - read_write_locks: 10 tps * 0.606s = 6.06 concurrent txns
     // - no_locks_2: 10 tps * 0.0s = 0.0 concurrent txns
     PhaseConcurrentCounts cc_mr = CallGetPhaseConcurrentCounts(estimator, txn_mr, 10.0);
 
-    EXPECT_DOUBLE_EQ(cc_mr.no_locks_1_concurrent_txn_count, 1.0);
+    EXPECT_DOUBLE_EQ(cc_mr.no_locks_1_concurrent_txn_count, 1.06);
     EXPECT_DOUBLE_EQ(cc_mr.read_locks_concurrent_txn_count, 2.06);
-    EXPECT_DOUBLE_EQ(cc_mr.read_write_locks_concurrent_txn_count, 6.0);
+    EXPECT_DOUBLE_EQ(cc_mr.read_write_locks_concurrent_txn_count, 6.06);
     EXPECT_DOUBLE_EQ(cc_mr.no_locks_2_concurrent_txn_count, 0.0);
 
     // 2. For txn_sr_home at arrival rate = 100.0 tps:
@@ -196,15 +196,15 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetAdditionalLatencyCau
 
     // 1. Spanner key MRR, MR, Remote has phase durations:
     // - only_read_locks (d_read) = 1.0 * WRTT + compute_time = 1.0 * 200 ms + 6.0 ms = 206 ms
-    // - read_write_locks (d_write) = 3.0 * WRTT = 600 ms
+    // - read_write_locks (d_write) = 3.0 * WRTT + write_time = 3.0 * 200 ms + 6.0 ms = 606 ms
     //
     // Additional blocking latency caused:
-    // - by read lock (RW conflict): expected delay is (d_read + d_write) / 2.0 = (206 + 600) / 2 = 403.0 ms
-    // - by write lock (WR/WW conflicts): expected delay is d_write / 2.0 = 600 / 2 = 300.0 ms
+    // - by read lock (RW conflict): expected delay is (d_read + d_write) / 2.0 = (206 + 606) / 2 = 406.0 ms
+    // - by write lock (WR/WW conflicts): expected delay is d_write / 2.0 = 606 / 2 = 303.0 ms
     BlockerLatencies bl_mr = CallGetAdditionalLatencyCausedByBlockerTxn(estimator, txn_mr);
 
-    EXPECT_DOUBLE_EQ(bl_mr.additional_latency_by_read_lock_ms, 403.0);
-    EXPECT_DOUBLE_EQ(bl_mr.additional_latency_by_write_lock_ms, 300.0);
+    EXPECT_DOUBLE_EQ(bl_mr.additional_latency_by_read_lock_ms, 406.0);
+    EXPECT_DOUBLE_EQ(bl_mr.additional_latency_by_write_lock_ms, 303.0);
 
     // 2. Spanner key SRR, SR, Home has phase durations:
     // - only_read_locks (d_read) = 0.0 * WRTT + compute_time = 0.0 * 200 ms + 6.0 ms = 6.0 ms
@@ -360,7 +360,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortRateTest)
     // Expected abort rate = 1.0 - 0.071980 = 0.928020
     double abort_rate = CallCalculateAbortRateAndDistribution(estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix).abort_rate;
 
-    EXPECT_NEAR(abort_rate, 0.928020, 1e-5);
+    EXPECT_NEAR(abort_rate, 0.928238, 1e-5);
 }
 
 // 10. Test CalculateReadAndWriteStallDistributions function
@@ -396,9 +396,9 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteSt
     txn_concurrent_counts[1] = {0.0, 1.0, 2.0, 0.0};
 
     // Intuitively:
-    // Blocker B (index 1) MRR, MR, Remote has lock durations: d_read = 206 ms, d_write = 600 ms
-    // Blocker RW delay: (206 + 600) / 2 = 403.0 ms
-    // Blocker WR/WW delay: 600 / 2 = 300.0 ms
+    // Blocker B (index 1) MRR, MR, Remote has lock durations: d_read = 206 ms, d_write = 606 ms
+    // Blocker RW delay: (206 + 606) / 2 = 406.0 ms
+    // Blocker WR/WW delay: 606 / 2 = 303.0 ms
     //
     // Conflict probabilities blocker B, blocked A:
     // - prob_rw_conflict = 1.0 - (1 - 0.4)^(1.0 + 2.0) = 1.0 - 0.216 = 0.784
@@ -406,30 +406,30 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteSt
     // - prob_ww_conflict = 1.0 - (1 - 0.6)^2.0 = 0.84
     //
     // Read lock stall distribution (WR conflict):
-    // - 300.0 ms delay occurs with probability = prob_wr_conflict = 0.75
+    // - 303.0 ms delay occurs with probability = prob_wr_conflict = 0.75
     // - 0.0 ms delay occurs with remaining probability = 0.25
     //
     // Write lock stall distribution:
-    // - RW conflict: delay = 403.0 ms, prob = 0.784
-    // - WW conflict: delay = 300.0 ms, prob = 0.84
-    // Max of these events (since 403.0 > 300.0):
-    // - max = 403.0 if RW occurs -> prob = 0.784
-    // - max = 300.0 if RW does not occur, but WW does -> prob = (1 - 0.784) * 0.84 = 0.18144
+    // - RW conflict: delay = 406.0 ms, prob = 0.784
+    // - WW conflict: delay = 303.0 ms, prob = 0.84
+    // Max of these events (since 406.0 > 303.0):
+    // - max = 406.0 if RW occurs -> prob = 0.784
+    // - max = 303.0 if RW does not occur, but WW does -> prob = (1 - 0.784) * 0.84 = 0.18144
     // - max = 0.0 if neither occurs -> prob = (1 - 0.784) * (1 - 0.84) = 0.03456
     auto [r_stall, w_stall] = CallCalculateReadAndWriteStallDistributions(
         estimator, 0, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
     ASSERT_EQ(r_stall.size(), 2);
-    EXPECT_DOUBLE_EQ(r_stall[0].value, 300.0);
+    EXPECT_DOUBLE_EQ(r_stall[0].value, 303.0);
     EXPECT_DOUBLE_EQ(r_stall[0].prob, 0.75);
     EXPECT_DOUBLE_EQ(r_stall[1].value, 0.0);
     EXPECT_DOUBLE_EQ(r_stall[1].prob, 0.25);
 
     ASSERT_EQ(w_stall.size(), 3);
-    EXPECT_DOUBLE_EQ(w_stall[0].value, 403.0);
+    EXPECT_DOUBLE_EQ(w_stall[0].value, 406.0);
     EXPECT_DOUBLE_EQ(w_stall[0].prob, 0.784);
-    EXPECT_DOUBLE_EQ(w_stall[1].value, 300.0);
+    EXPECT_DOUBLE_EQ(w_stall[1].value, 303.0);
     EXPECT_NEAR(w_stall[1].prob, 0.18144, 1e-6);
     EXPECT_DOUBLE_EQ(w_stall[2].value, 0.0);
     EXPECT_NEAR(w_stall[2].prob, 0.03456, 1e-6);
@@ -471,28 +471,28 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateSuccessLatency
 
     // Intuitively:
     // Base success latency = 18.0 ms
-    // Read stall distribution = { (0.0, 0.25), (300.0, 0.75) } (in ms)
-    // Write stall distribution = { (0.0, 0.03456), (300.0, 0.18144), (403.0, 0.784) } (in ms)
+    // Read stall distribution = { (0.0, 0.25), (303.0, 0.75) } (in ms)
+    // Write stall distribution = { (0.0, 0.03456), (303.0, 0.18144), (406.0, 0.784) } (in ms)
     //
     // Joint convolved distribution (shifted by 18.0 ms):
     // - 0.0 + 0.0 = 0.0 ms -> shifted = 18.0 ms (prob = 0.25 * 0.03456 = 0.00864)
-    // - 0.0 + 300.0 = 300.0 ms -> shifted = 318.0 ms (prob = 0.25 * 0.18144 + 0.75 * 0.03456 = 0.07128)
-    // - 0.0 + 403.0 = 403.0 ms -> shifted = 421.0 ms (prob = 0.25 * 0.784 = 0.196)
-    // - 300.0 + 0.0 = 300.0 ms -> shifted = 318.0 ms (prob = 0.07128 overall)
-    // - 300.0 + 300.0 = 600.0 ms -> shifted = 618.0 ms (prob = 0.75 * 0.18144 = 0.13608)
-    // - 300.0 + 403.0 = 703.0 ms -> shifted = 721.0 ms (prob = 0.75 * 0.784 = 0.588)
+    // - 0.0 + 303.0 = 303.0 ms -> shifted = 321.0 ms (prob = 0.25 * 0.18144 + 0.75 * 0.03456 = 0.07128)
+    // - 0.0 + 406.0 = 406.0 ms -> shifted = 424.0 ms (prob = 0.25 * 0.784 = 0.196)
+    // - 303.0 + 0.0 = 303.0 ms -> shifted = 321.0 ms (prob = 0.07128 overall)
+    // - 303.0 + 303.0 = 606.0 ms -> shifted = 624.0 ms (prob = 0.75 * 0.18144 = 0.13608)
+    // - 303.0 + 406.0 = 709.0 ms -> shifted = 727.0 ms (prob = 0.75 * 0.784 = 0.588)
     //
     // Unique outcomes:
     // - 18.0 ms: prob = 0.00864 (cumulative: 0.00864)
-    // - 318.0 ms: prob = 0.07128 (cumulative: 0.07992)
-    // - 421.0 ms: prob = 0.196 (cumulative: 0.27592)
-    // - 618.0 ms: prob = 0.13608 (cumulative: 0.412)
-    // - 721.0 ms: prob = 0.588 (cumulative: 1.00)
+    // - 321.0 ms: prob = 0.07128 (cumulative: 0.07992)
+    // - 424.0 ms: prob = 0.196 (cumulative: 0.27592)
+    // - 624.0 ms: prob = 0.13608 (cumulative: 0.412)
+    // - 727.0 ms: prob = 0.588 (cumulative: 1.00)
     //
     // Percentiles (valid boundaries: 0.25, 0.50, 0.75, 0.90, 0.99, 1.0):
-    // - 25% percentile (boundary 0.25) <= 0.27592 (since 0.25 > 0.07992) -> 421.0 ms
-    // - 50% percentile (boundary 0.50) <= 1.00 (since 0.50 > 0.412) -> 721.0 ms
-    // - 90% percentile (boundary 0.90) <= 1.00 -> 721.0 ms
+    // - 25% percentile (boundary 0.25) <= 0.27592 (since 0.25 > 0.07992) -> 424.0 ms
+    // - 50% percentile (boundary 0.50) <= 1.00 (since 0.50 > 0.412) -> 727.0 ms
+    // - 90% percentile (boundary 0.90) <= 1.00 -> 727.0 ms
     DistributionOfLatency dist = CallCalculateSuccessLatencyDistribution(
         estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
@@ -501,18 +501,18 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateSuccessLatency
     ASSERT_EQ(actual_dist.size(), 5);
     EXPECT_DOUBLE_EQ(actual_dist[0].value, 18.0);
     EXPECT_NEAR(actual_dist[0].prob, 0.00864, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[1].value, 318.0);
+    EXPECT_DOUBLE_EQ(actual_dist[1].value, 321.0);
     EXPECT_NEAR(actual_dist[1].prob, 0.07128, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[2].value, 421.0);
+    EXPECT_DOUBLE_EQ(actual_dist[2].value, 424.0);
     EXPECT_NEAR(actual_dist[2].prob, 0.196, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[3].value, 618.0);
+    EXPECT_DOUBLE_EQ(actual_dist[3].value, 624.0);
     EXPECT_NEAR(actual_dist[3].prob, 0.13608, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[4].value, 721.0);
+    EXPECT_DOUBLE_EQ(actual_dist[4].value, 727.0);
     EXPECT_NEAR(actual_dist[4].prob, 0.588, 1e-6);
 
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 421.0);
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 721.0);
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 721.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 424.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 727.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 727.0);
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDistributionTest) {
@@ -533,13 +533,6 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
     std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix(1, std::vector<ConflictProbability>(1));
     blocker_blocked_conflict_matrix[0][0] = { 0.1, 0.2, 0.3 };
 
-    // Calculations & Derivations:
-    //
-    // For MR/Home/MRR, phase durations:
-    // - aborter_d_p1 = 0.5 * 200 = 100.0 ms
-    // - aborter_d_read = 1.0 * 200 + 6 (kComputeTimeMs) = 206.0 ms
-    // - aborter_d_write = 2.5 * 200 = 500.0 ms
-    //
     // Our times:
     // - time_to_our_read_locks = 100.0 ms
     // - time_to_our_write_locks = 100.0 + 206.0 = 306.0 ms
@@ -577,10 +570,10 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
     ).abort_latency_distribution.GetDistribution();
 
     ASSERT_EQ(abort_dist.size(), 2);
-    EXPECT_DOUBLE_EQ(abort_dist[0].value, 150.0);
-    EXPECT_NEAR(abort_dist[0].prob, 0.5182511, 1e-5);
-    EXPECT_DOUBLE_EQ(abort_dist[1].value, 153.0);
-    EXPECT_NEAR(abort_dist[1].prob, 0.4817489, 1e-5);
+    EXPECT_DOUBLE_EQ(abort_dist[0].value, 156.0);
+    EXPECT_NEAR(abort_dist[0].prob, 0.3774963, 1e-5);
+    EXPECT_DOUBLE_EQ(abort_dist[1].value, 159.0);
+    EXPECT_NEAR(abort_dist[1].prob, 0.6225037, 1e-5);
 }
 
 TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest) {

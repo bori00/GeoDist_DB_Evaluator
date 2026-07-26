@@ -209,6 +209,10 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
         double p_wr = p.prob_wr;
         double p_ww = p.prob_ww;
 
+        if (aborted_txn_type.GetAccessType() == TxnAccessType::WO) {
+            assert(p_rw == 0.0);
+        }
+
         SpannerPhaseLatencies aborter_phases = networking_estimator.GetPhaseLatencies(aborter_txn_type);
         double aborter_d_p1 = aborter_phases.no_locks_phase_1;
         double aborter_d_read = aborter_phases.only_read_locks;
@@ -274,6 +278,10 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
     double prob_survival_overall = prob_no_abort_held_read_locks * prob_no_abort_held_write_locks;
     double abort_rate = 1.0 - prob_survival_overall;
 
+    if (aborted_txn_type.GetAccessType() == TxnAccessType::WO) {
+        assert(abort_rate == 0.0);
+    }
+
     if (!calculate_latency) {
         return {abort_rate, DistributionOfLatency(std::vector<ValueAndProb<double>>{})};
     }
@@ -333,6 +341,10 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
         }
         if (prob_ww_conflict > 0.0) {
             write_lock_events.emplace_back(bl.additional_latency_by_write_lock_ms, prob_ww_conflict);
+        }
+
+        if (txn_B_type.GetAccessType() == TxnAccessType::WO) {
+            assert(prob_wr_conflict == 0.0);
         }
     }
 

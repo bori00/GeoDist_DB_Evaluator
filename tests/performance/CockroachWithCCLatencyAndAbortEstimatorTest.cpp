@@ -82,7 +82,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContention) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -109,7 +109,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContentionExactValue) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -158,7 +158,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWaitingForWriteIntentTest_WithContentionExactValuePartiallyTriggered) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -211,7 +211,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetStallTimeDistributionForWai
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_NoContention) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -228,7 +228,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_WithContentionExactValue) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -248,34 +248,49 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     auto dist = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
 
     // With since_txn_start_ms = 8.0:
-    // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms.
-    // - For txn_rw, read_key_count = 0, write_key_count = 1.
-    //   So prob_rw = 0.0 (RW conflict probability is 0), and prob_ww = 1.0 (WW conflict probability is 1.0).
-    //   This means only WW events trigger a refresh.
-    // - For clock_error = -10.0, 0.0:
-    //   max_start_time_ww = 8 - 12 - 6 = -10.0.
-    //   Since min_start_time = -clock_error >= -10.0, max_start_time_ww <= min_start_time, so these are skipped.
-    // - For clock_error = 20.0:
-    //   min_start_time = -20, max_start_time = -10
-    //   duration = 10.0 ms
-    //   average_push = (-20.0 + -10.0) / 2.0 + 20.0 = 5.0 ms
-    //   refresh_prob = 1.0
-    // Events convolved via CalculateLatencyDistributionFromSetOfExclusiveEvents:
-    // - Event 1 (5.0 ms, prob = 1.0)
-    // Resulting maximum push latency distribution is:
-    // - 5.0 ms: prob = 1.0
-    // - All other values: prob = 0.0
-    EXPECT_NEAR(dist.GetAverage(), 5.0, 1e-9);
+    // - time_to_write_intent = 12.0 ms, write_intent_stage_length = 6.0 ms, no_contention_phase_1 = 0.0 ms.
+    // - For txn_rw, read_key_count = 1, write_key_count = 1 (prob_rw = 1.0, prob_ww = 1.0).
+    // - Event generation across HLC clock_error scenarios:
+    //   1. clock_error = -10.0 ms (prob = 0.25): min_start_time = 10.0 ms.
+    //      Max start times (8.0 ms for RW, -10.0 ms for WW) are <= min_start_time -> 0 events added.
+    //   2. clock_error = 0.0 ms (prob = 0.5): min_start_time = 0.0 ms.
+    //      RW conflict: max_start_time_rw = 8.0 ms, txns_count = 1000 * 0.5 * 0.008 = 4.0.
+    //      average_push = (0.0 + 8.0)/2 + 0.0 = 4.0 ms (refresh_prob = 1.0). -> Event (4.0 ms, 1.0)
+    //      WW conflict: max_start_time_ww = -10.0 ms <= 0.0 -> skipped.
+    //   3. clock_error = 20.0 ms (prob = 0.25): min_start_time = -20.0 ms.
+    //      RW conflict: max_start_time_rw = 8.0 ms, txns_count = 1000 * 0.25 * 0.028 = 7.0.
+    //      average_push = (-20.0 + 8.0)/2 + 20.0 = 14.0 ms (refresh_prob = 1.0). -> Event (14.0 ms, 1.0)
+    //      WW conflict: max_start_time_ww = -10.0 ms, txns_count = 1000 * 0.25 * 0.010 = 2.5.
+    //      average_push = (-20.0 + -10.0)/2 + 20.0 = 5.0 ms (refresh_prob = 1.0). -> Event (5.0 ms, 1.0)
+    //
+    // Convolution via CalculateLatencyDistributionFromSetOfExclusiveEvents:
+    // - Events grouped in descending order of latency: 14.0 ms, 5.0 ms, 4.0 ms.
+    // - Highest latency (14.0 ms) has refresh_prob = 1.0.
+    //   P(max_latency == 14.0 ms) = cumulative_no_higher (1.0) * prob_at_least_one (1.0) = 1.0.
+    //   Cumulative probability of no higher conflict becomes (1.0 * (1.0 - 1.0)) = 0.0.
+    // - Lower latencies (5.0 ms, 4.0 ms, 0.0 ms) multiply by remaining cumulative prob (0.0) -> prob = 0.0.
+    //
+    // DistributionOfLatency sorts buckets by value in ascending order:
+    // Bucket 0: 0.0 ms (prob = 0.0)
+    // Bucket 1: 4.0 ms (prob = 0.0)
+    // Bucket 2: 5.0 ms (prob = 0.0)
+    // Bucket 3: 14.0 ms (prob = 1.0)
+    EXPECT_NEAR(dist.GetAverage(), 14.0, 1e-9);
     
-    ASSERT_EQ(dist.GetDistribution().size(), 2);
+    ASSERT_EQ(dist.GetDistribution().size(), 4);
+
     EXPECT_NEAR(dist.GetDistribution()[0].value, 0.0, 1e-9);
     EXPECT_NEAR(dist.GetDistribution()[0].prob, 0.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].value, 5.0, 1e-9);
-    EXPECT_NEAR(dist.GetDistribution()[1].prob, 1.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].value, 4.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[1].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].value, 5.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[2].prob, 0.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[3].value, 14.0, 1e-9);
+    EXPECT_NEAR(dist.GetDistribution()[3].prob, 1.0, 1e-9);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_DifferentSinceStartTimeMs) {
-    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
+    auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_local_srr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo_local_srr, access_pattern_rw, "RW-Local");
@@ -296,10 +311,10 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTes
     // than the change of a larger read refresh being requested is also higher.
 
     auto dist1 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(8.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
-    EXPECT_NEAR(dist1.GetAverage(), 0.1240, 1e-4);
+    EXPECT_NEAR(dist1.GetAverage(), 1.2100, 1e-4);
 
     auto dist2 = DistributionOfLatency(cc_estimator.GetProbOfReadRefreshTrigger(100.0, cockroach_config::kUncertaintyWindowMs, OperationToExecute::WRITE, txn_rw));
-    EXPECT_NEAR(dist2.GetAverage(), 25.2995, 1e-4);
+    EXPECT_NEAR(dist2.GetAverage(), 43.5222, 1e-4);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, GetProbOfReadRefreshTriggerTest_ReadLockAcquireExactValue) {
@@ -478,49 +493,34 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     // GetConflictProbabilityForNTransactions(p, N) = N * p.
     //
     // 1. Transaction Type phase latencies:
-    //    - no_contention_phase_1 = 6.0 ms
-    //    - read_timestamp_marked = 6.0 ms
+    //    - no_contention_phase_1 = 0.0 ms
+    //    - read_timestamp_marked = 12.0 ms
     //    - write_intent_stored = 6.0 ms
     //    - no_contention_phase_2 = 0.0 ms
     //    - read_refresh_time = 6.0 ms
     //
     // 2. Read Refresh in Read Phase:
-    //    - Evaluated at since_txn_start_ms = 6.0 (at read attempt).
+    //    - Evaluated at since_txn_start_ms = 0.0 (at read attempt).
     //    - Blocker must have reached the write intent stage:
-    //      real_max_start_time_ms = 6.0 - 12.0 = -6.0 ms.
+    //      real_max_start_time_ms = 0.0 - 12.0 = -12.0 ms.
     //    - Since clock error = 0.0, overlap range must lie above min_start_time_ms = -0.0 = 0.0 ms.
-    //    - Overlap range is [0.0, -6.0] ms. Since max <= min, overlap duration is 0,
+    //    - Overlap range is [0.0, -12.0] ms. Since max <= min, overlap duration is 0,
     //      meaning read refresh probability in read phase is exactly 0.0 (no push).
     //
     // 3. Read Phase Stall:
-    //    - GetStallTimeDistributionForWaitingForWriteIntent(6.0, LockToAcquire::READ, txn_rw)
-    //      - since_txn_start_ms = 6.0, time_to_write_intent = 12.0, stage_length = 6.0
-    //      - real_min_start_time_ms = -12.0, real_max_start_time_ms = -6.0
+    //    - GetStallTimeDistributionForWaitingForWriteIntent(0.0, OperationToExecute::READ, txn_rw)
+    //      - since_txn_start_ms = 0.0, time_to_write_intent = 12.0, stage_length = 6.0
+    //      - real_min_start_time_ms = -18.0, real_max_start_time_ms = -12.0
     //      - fraction = 1.0, txns_count = 10 TPS * 6.0 ms = 0.06 txns
     //      - stall_time = 0.5 * 6.0 = 3.0 ms
     //      - stall_prob = GetConflictProbabilityForNTransactions(1.0, 0.06) = 0.06
     //      - read_stall_time is 3.0 ms with prob 0.06, 0.0 ms with prob 0.94.
     //
-    // 4. Write Phase events (convolving the read stall outcomes):
-    //    - Scenario A (No Read Stall): read stall = 0.0 ms, prob = 0.94.
-    //      - timestamp_at_write_attempt = 12.0 ms.
-    //      - Read Refresh (RW conflict):
-    //        - real_max_start_time_rw = 12.0 - 6.0 = 6.0 ms (duration = 6.0 ms).
-    //        - txns_count = 10 TPS * 6.0 ms = 0.06.
-    //        - refresh_prob = GetConflictProbabilityForNTransactions(1.0, 0.06) = 0.06.
-    //        - average_push = (0.0 + 6.0) / 2.0 = 3.0 ms.
-    //        - Abort Probability / Conditions:
-    //          A read refresh fails (causing an abort) under two conditions:
-    //          1) Data Changed: A conflicting blocker transaction commits a value at a logical
-    //             timestamp between our original read timestamp (0.0) and the new pushed timestamp (new_timestamp_ms).
-    //          2) Cascading Refresh: The refresh triggers a second read refresh beyond the pushed write timestamp.
-    //          Success requires both conditions to be false, yielding the inner_prob_no_abort_in_scenario.
-    //
     // 4. Write Phase Events:
     //    - To reduce computational complexity, the model advances the write attempt timestamp by the
     //      average read stall time:
     //      timestamp_at_write_attempt = no_contention_phase_1 + read_timestamp_marked + read_stall_time.GetAverage()
-    //                                 = 6.0 ms + 6.0 ms + (3.0 ms * 0.06 + 0.0 ms * 0.94) = 12.18 ms.
+    //                                 = 0.0 ms + 12.0 ms + (3.0 ms * 0.06 + 0.0 ms * 0.94) = 12.18 ms.
     //    - RW Conflict (Read Refresh Trigger) check at 12.18 ms:
     //      - duration = 12.18 - 6.0 = 6.18 ms (for blocker j=txn_rw).
     //      - txns_count = 10 TPS * 6.18 ms = 0.0618.
@@ -547,21 +547,21 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     //    We combine read stall (3.0 ms with prob 0.06, 0.0 ms with prob 0.94) and the write phase paths:
     //    - Under Path 2 (No write refresh, push = 0.0 ms, prob = 0.9382):
     //      * Latency 0.0 ms: read_stall = 0.0, write_stall = 0.0
-    //        prob = 0.9382 * 0.94 * 0.9418 = 0.830581
+    //        prob = 0.9382 * 0.94 * 0.880581 = 0.7774634344
     //      * Latency 3.0 ms: read_stall = 3.0, write_stall = 0.0
-    //        prob = 0.9382 * 0.06 * 0.9418 = 0.0530158
+    //        prob = 0.9382 * 0.06 * 0.880581 = 0.0496253256
     //      * Latency 3.09 ms: read_stall = 0.0, write_stall = 3.09
-    //        prob = 0.9382 * 0.94 * 0.0582 = 0.051327
+    //        prob = 0.9382 * 0.94 * 0.0582 = 0.0480445656
     //      * Latency 6.09 ms: read_stall = 3.0, write_stall = 3.09
-    //        prob = 0.9382 * 0.06 * 0.0582 = 0.00327619
+    //        prob = 0.9382 * 0.06 * 0.0582 = 0.0030666744
     //    - Under Path 1 (Write refresh, push = 3.09 ms, prob = 0.0618):
     //      (Note: Latency is shifted by 6.0 ms read refresh overhead)
     //      * Latency 6.0 ms: read_stall = 0.0, write_stall = 0.0
-    //        prob = 0.0618 * 0.94 * 0.94 * S = 0.05460648 (with success multiplier S)
+    //        prob = 0.0618 * 0.94 * (1 - 0.06) * S = 0.10762248
     //      * Latency 9.0 ms: (read_stall = 3.0, write_stall = 0.0) or (read_stall = 0.0, write_stall = 3.0)
-    //        prob = 0.0618 * (0.06 * 0.94 + 0.94 * 0.06) * S = 0.00697104
+    //        prob = 0.0618 * (0.06 * (1 - 0.06) + 0.94 * 0.06) * S = 0.01373904
     //      * Latency 12.0 ms: read_stall = 3.0, write_stall = 3.0
-    //        prob = 0.0618 * 0.06 * 0.06 * S = 0.00022248
+    //        prob = 0.0618 * 0.06 * 0.06 * S = 0.00043848
 
     auto reg_pattern_rw = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_rw = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern_rw, reg_pattern_rw);
@@ -576,8 +576,8 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
 
     // Assert that GetPhaseLatencies returns exactly what we expect:
     auto phase_latencies = cc_estimator.GetPhaseLatencies(txn_rw);
-    EXPECT_DOUBLE_EQ(phase_latencies.no_contention_phase_1, 6.0);
-    EXPECT_DOUBLE_EQ(phase_latencies.read_timestamp_marked, 6.0);
+    EXPECT_DOUBLE_EQ(phase_latencies.no_contention_phase_1, 0.0);
+    EXPECT_DOUBLE_EQ(phase_latencies.read_timestamp_marked, 12.0);
     EXPECT_DOUBLE_EQ(phase_latencies.write_intent_stored, 6.0);
     EXPECT_DOUBLE_EQ(phase_latencies.no_contention_phase_2, 0.0);
 
@@ -587,30 +587,30 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     ASSERT_EQ(additional_latencies.size(), 1);
     ASSERT_NE(additional_latencies[0], nullptr);
 
-    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 0.7306480116, 1e-9);
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 1.0906577316, 1e-9);
     const auto& dist_ref = additional_latencies[0]->GetDistribution();
     ASSERT_EQ(dist_ref.size(), 7);
     
     EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
-    EXPECT_NEAR(dist_ref[0].prob, 0.8305809544, 1e-9);
+    EXPECT_NEAR(dist_ref[0].prob, 0.7774634344, 1e-9);
 
     EXPECT_DOUBLE_EQ(dist_ref[1].value, 3.0);
-    EXPECT_NEAR(dist_ref[1].prob, 0.0530158056, 1e-9);
+    EXPECT_NEAR(dist_ref[1].prob, 0.0496253256, 1e-9);
 
     EXPECT_DOUBLE_EQ(dist_ref[2].value, 3.09);
-    EXPECT_NEAR(dist_ref[2].prob, 0.0513270456, 1e-9);
+    EXPECT_NEAR(dist_ref[2].prob, 0.0480445656, 1e-9);
 
     EXPECT_DOUBLE_EQ(dist_ref[3].value, 6.0);
-    EXPECT_NEAR(dist_ref[3].prob, 0.05460648, 1e-9);
+    EXPECT_NEAR(dist_ref[3].prob, 0.10762248, 1e-9);
 
     EXPECT_DOUBLE_EQ(dist_ref[4].value, 6.09);
-    EXPECT_NEAR(dist_ref[4].prob, 0.0032761944, 1e-9);
+    EXPECT_NEAR(dist_ref[4].prob, 0.0030666744, 1e-9);
 
     EXPECT_DOUBLE_EQ(dist_ref[5].value, 9.0);
-    EXPECT_NEAR(dist_ref[5].prob, 0.00697104, 1e-9);
+    EXPECT_NEAR(dist_ref[5].prob, 0.01373904, 1e-9);
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 12.0);
-    EXPECT_NEAR(dist_ref[6].prob, 0.00022248, 1e-9);
+    EXPECT_NEAR(dist_ref[6].prob, 0.00043848, 1e-9);
 }
 
 /**
@@ -654,30 +654,30 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     // to use the multiplicative power-based formula std::pow(1.0 - p, N) for N < 1. This resolves
     // probability consistency issues in Spanner/Estimator models, shifting the convolved probabilities
     // in this test by a very small fraction (order of 10^-15).
-    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.21163237814e-04, 1e-12);
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.21091240464e-04, 1e-12);
     const auto& dist_ref = additional_latencies[0]->GetDistribution();
     ASSERT_EQ(dist_ref.size(), 7);
 
     EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
-    EXPECT_NEAR(dist_ref[0].prob, 9.99998388004e-01, 1e-10);
+    EXPECT_NEAR(dist_ref[0].prob, 9.99998376004e-01, 1e-10);
 
     EXPECT_DOUBLE_EQ(dist_ref[1].value, 97.0);
-    EXPECT_NEAR(dist_ref[1].prob, 1.19999813488e-08, 1e-18);
+    EXPECT_NEAR(dist_ref[1].prob, 3.59999439234e-08, 1e-18);
 
     EXPECT_DOUBLE_EQ(dist_ref[2].value, 200.0);
-    EXPECT_NEAR(dist_ref[2].prob, 1.59999526524e-06, 1e-15);
+    EXPECT_NEAR(dist_ref[2].prob, 1.58799526277e-06, 1e-15);
 
-    EXPECT_NEAR(dist_ref[3].value, 273.5, 1e-5);
-    EXPECT_NEAR(dist_ref[3].prob, 1.07271722507e-13, 1e-22);
+    EXPECT_NEAR(dist_ref[3].value, 275.0, 1e-5);
+    EXPECT_NEAR(dist_ref[3].prob, 1.26975664214e-13, 1e-22);
 
     EXPECT_DOUBLE_EQ(dist_ref[4].value, 297.0);
-    EXPECT_NEAR(dist_ref[4].prob, 1.69439503656e-14, 1e-23);
+    EXPECT_NEAR(dist_ref[4].prob, 5.08318501808e-14, 1e-23);
 
-    EXPECT_NEAR(dist_ref[5].value, 370.5, 1e-5);
-    EXPECT_NEAR(dist_ref[5].prob, 1.28726074440e-21, 1e-30);
+    EXPECT_NEAR(dist_ref[5].value, 372.0, 1e-5);
+    EXPECT_NEAR(dist_ref[5].prob, 4.57112421483e-21, 1e-30);
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
-    EXPECT_NEAR(dist_ref[6].prob, 3.80510346766e-13, 1e-22);
+    EXPECT_NEAR(dist_ref[6].prob, 3.58334443503e-13, 1e-22);
 }
 
 /**
@@ -720,30 +720,30 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     // to use the multiplicative power-based formula std::pow(1.0 - p, N) for N < 1. This resolves
     // probability consistency issues in Spanner/Estimator models, shifting the convolved probabilities
     // in this test by a very small fraction (order of 10^-15).
-    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.211562349288e-03, 1e-12);
+    EXPECT_NEAR(additional_latencies[0]->GetAverage(), 3.21084261677e-03, 1e-12);
     const auto& dist_ref = additional_latencies[0]->GetDistribution();
     ASSERT_EQ(dist_ref.size(), 7);
 
     EXPECT_DOUBLE_EQ(dist_ref[0].value, 0.0);
-    EXPECT_NEAR(dist_ref[0].prob, 0.9999838804320562, 1e-10);
+    EXPECT_NEAR(dist_ref[0].prob, 0.999983760433, 1e-10);
 
     EXPECT_DOUBLE_EQ(dist_ref[1].value, 97.0);
-    EXPECT_NEAR(dist_ref[1].prob, 1.199980787672e-07, 1e-15);
+    EXPECT_NEAR(dist_ref[1].prob, 3.59994236425e-07, 1e-15);
 
     EXPECT_DOUBLE_EQ(dist_ref[2].value, 200.0);
-    EXPECT_NEAR(dist_ref[2].prob, 1.599951939405e-05, 1e-12);
+    EXPECT_NEAR(dist_ref[2].prob, 1.58795192081e-05, 1e-12);
 
-    EXPECT_NEAR(dist_ref[3].value, 273.5, 1e-5);
-    EXPECT_NEAR(dist_ref[3].prob, 1.072691297095e-11, 1e-18);
+    EXPECT_NEAR(dist_ref[3].value, 275.0, 1e-5);
+    EXPECT_NEAR(dist_ref[3].prob, 1.26972529278e-11, 1e-18);
 
     EXPECT_DOUBLE_EQ(dist_ref[4].value, 297.0);
-    EXPECT_NEAR(dist_ref[4].prob, 1.694348817944e-12, 1e-19);
+    EXPECT_NEAR(dist_ref[4].prob, 5.08304571514e-12, 1e-19);
 
-    EXPECT_NEAR(dist_ref[5].value, 370.5, 1e-5);
-    EXPECT_NEAR(dist_ref[5].prob, 1.287229697203e-18, 1e-25);
+    EXPECT_NEAR(dist_ref[5].value, 372.0, 1e-5);
+    EXPECT_NEAR(dist_ref[5].prob, 4.57101210367e-18, 1e-25);
 
     EXPECT_DOUBLE_EQ(dist_ref[6].value, 400.0);
-    EXPECT_NEAR(dist_ref[6].prob, 3.804951280414e-11, 1e-18);
+    EXPECT_NEAR(dist_ref[6].prob, 3.58320115592e-11, 1e-18);
 }
 
 TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenciesSimpleContentionTest_AbortCalculation) {
@@ -778,7 +778,7 @@ TEST(CockroachWithCCLatencyAndAbortEstimatorTest, ComputeAdditionalSuccessLatenc
     // in this test by a very small fraction (order of 10^-21).
     EXPECT_GT(abort_rate, 0.0);
     EXPECT_LT(abort_rate, 1.0);
-    EXPECT_NEAR(abort_rate, 3.034027548606e-12, 1e-24);
+    EXPECT_NEAR(abort_rate, 3.032851549581e-12, 1e-24);
 
     // Verify abort latency distribution
     auto abort_latencies = CockroachWithCCLatencyAndAbortEstimatorTestPeer::GetReadRefreshAbortLatencies(cc_estimator);

@@ -31,46 +31,45 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
 
     if (access_type == TxnAccessType::RO) {
         double wrtt_count = 0.0;
-        double pre_write_mark_wrtt_count = 0.0;
+        double pre_read_mark_wrtt_count = 0.0;
         if (read_locality == CockroachLocality::Local) {
             wrtt_count = 0.0;
-            pre_write_mark_wrtt_count = 0.0;
+            pre_read_mark_wrtt_count = 0.0;
         } else {
             wrtt_count = 1.0;
-            pre_write_mark_wrtt_count = 0.5;
+            pre_read_mark_wrtt_count = 0.5;
         }
         success_latency_ms = env.kInRegionTxnReadTimeMs + env.kComputeTimeMs + wrtt_count * env.kWRTTMs;
         abort_latency_ms = 0.0;
 
-        no_contention_phase_1_ms = env.kInRegionTxnReadTimeMs + pre_write_mark_wrtt_count * env.kWRTTMs;
+        no_contention_phase_1_ms = pre_read_mark_wrtt_count * env.kWRTTMs;
         read_timestamp_marked_ms = success_latency_ms - no_contention_phase_1_ms;
         write_intent_stored_ms = 0.0;
         no_contention_phase_2_ms = 0.0;
     } else {
         CockroachGeoKey key{read_locality, write_locality, replication};
-        auto it = kCockroachPhaseLatenciesMap.find(key);
-        if (it == kCockroachPhaseLatenciesMap.end()) {
+        auto it = (access_type == TxnAccessType::WO)
+            ? kCockroachWOPhaseLatenciesMap.find(key)
+            : kCockroachRWPhaseLatenciesMap.find(key);
+
+        if (it == (access_type == TxnAccessType::WO
+                     ? kCockroachWOPhaseLatenciesMap.end()
+                     : kCockroachRWPhaseLatenciesMap.end())) {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
-        double no_contention_phase_1 = (it->second.no_contention_phase_1 == 0.0) ?
-            env.kInRegionTxnReadTimeMs
-            : it->second.no_contention_phase_1 * env.kWRTTMs;
-        double read_timestamp_marked = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs;
-        double write_intent_stored = (it->second.write_intent_stored == 0.0) ?
-            env.kInRegionTxnWriteTimeMs
-            : it->second.write_intent_stored * env.kWRTTMs;
-        double no_contention_phase_2 = it->second.no_contention_phase_2 * env.kWRTTMs;
+        no_contention_phase_1_ms = it->second.no_contention_phase_1 * env.kWRTTMs;
+        read_timestamp_marked_ms = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs;
+        if (access_type == TxnAccessType::RW) {
+            read_timestamp_marked_ms += env.kInRegionTxnReadTimeMs;
+        }
+        write_intent_stored_ms = it->second.write_intent_stored * env.kWRTTMs + env.kInRegionTxnWriteTimeMs;
+        no_contention_phase_2_ms = it->second.no_contention_phase_2 * env.kWRTTMs;
 
-        double total_latency = no_contention_phase_1 + read_timestamp_marked + write_intent_stored + no_contention_phase_2;
+        double total_latency = no_contention_phase_1_ms + read_timestamp_marked_ms + write_intent_stored_ms + no_contention_phase_2_ms;
 
         success_latency_ms = total_latency;
         abort_latency_ms = total_latency;
-
-        no_contention_phase_1_ms = no_contention_phase_1;
-        read_timestamp_marked_ms = read_timestamp_marked;
-        write_intent_stored_ms = write_intent_stored;
-        no_contention_phase_2_ms = no_contention_phase_2;
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);

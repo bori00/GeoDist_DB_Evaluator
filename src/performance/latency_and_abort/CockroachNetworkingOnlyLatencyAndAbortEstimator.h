@@ -44,7 +44,7 @@ struct CockroachGeoKey {
     }
 };
 
-inline const std::map<CockroachGeoKey, CockroachPhaseLatencies> kCockroachPhaseLatenciesMap = {
+inline const std::map<CockroachGeoKey, CockroachPhaseLatencies> kCockroachRWPhaseLatenciesMap = {
     // SRR, Local/Local
     {{CockroachLocality::Local, CockroachLocality::Local, TransactionDataReplication::SRR},
         {0.0, 0.0, 0.0, 0.0}},
@@ -70,6 +70,34 @@ inline const std::map<CockroachGeoKey, CockroachPhaseLatencies> kCockroachPhaseL
     // MRR, Remote/Local
     {{CockroachLocality::Remote, CockroachLocality::Local, TransactionDataReplication::MRR},
         {0.5, 0.5, 1.0, 0.0}}
+};
+
+inline const std::map<CockroachGeoKey, CockroachPhaseLatencies> kCockroachWOPhaseLatenciesMap = {
+    // SRR, Local/Local
+    {{CockroachLocality::Local, CockroachLocality::Local, TransactionDataReplication::SRR},
+        {0.0, 0.0, 0.0, 0.0}},
+    // SRR, Remote/Remote
+    {{CockroachLocality::Remote, CockroachLocality::Remote, TransactionDataReplication::SRR},
+        {0.0, 0.5, 0.5, 0.0}},
+    // SRR, Local/Remote
+    {{CockroachLocality::Local, CockroachLocality::Remote, TransactionDataReplication::SRR},
+        {0.0, 0.5, 0.5, 0.0}},
+    // SRR, Remote/Local
+    {{CockroachLocality::Remote, CockroachLocality::Local, TransactionDataReplication::SRR},
+        {0.0, 0.0, 0.0, 0.0}},
+
+    // MRR, Local/Local
+    {{CockroachLocality::Local, CockroachLocality::Local, TransactionDataReplication::MRR},
+        {0.0, 0.0, 1.0, 0.0}},
+    // MRR, Remote/Remote
+    {{CockroachLocality::Remote, CockroachLocality::Remote, TransactionDataReplication::MRR},
+        {0.0, 0.5, 1.5, 0.0}},
+    // MRR, Local/Remote
+    {{CockroachLocality::Local, CockroachLocality::Remote, TransactionDataReplication::MRR},
+        {0.0, 0.5, 1.5, 0.0}},
+    // MRR, Remote/Local
+    {{CockroachLocality::Remote, CockroachLocality::Local, TransactionDataReplication::MRR},
+        {0.0, 0.0, 1.0, 0.0}}
 };
 
 struct CockroachNetworkingOnlyLatencyCategory {

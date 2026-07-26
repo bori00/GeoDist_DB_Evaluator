@@ -43,7 +43,11 @@ struct SpannerGeoKey {
     }
 };
 
-inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerPhaseLatenciesMap = {
+/**
+ * Note: if the read distribution is MR and the write distribution is SR, at the end, the MR read locks need to be released, requiring a WRTT.
+ * However, this can happen asynchronously.
+ */
+inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerRWPhaseLatenciesMap = {
     // SRR, Home Locality
     {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Home},
         {0.0, 0.0, 0.0, 0.0}},
@@ -83,6 +87,51 @@ inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerPhaseLatenci
         {0.5, 0.5, 2.5, 0.0}},
     {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Remote},
         {0.5, 1.0, 3.0, 0.0}}
+};
+
+/**
+ * Note: technically the read_distribution parameter doesn't make a difference here.
+ */
+inline const std::map<SpannerGeoKey, SpannerPhaseLatencies> kSpannerWOPhaseLatenciesMap = {
+    // SRR, Home Locality
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Home},
+        {0.0, 0.0, 0.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Home},
+        {0.0, 0.5, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Home},
+        {0.0, 0.0, 0.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Home},
+        {0.0, 0.5, 0.5, 0.0}},
+
+    // SRR, Remote Locality
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Remote},
+        {0.0, 0.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Remote},
+        {0.0, 0.5, 1.0, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Remote},
+        {0.0, 0.0, 0.5, 0.0}},
+    {{TransactionDataReplication::SRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Remote},
+        {0.0, 0.5, 1.0, 0.0}},
+
+    // MRR, Home Locality
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Home},
+        {0.0, 0.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Home},
+        {0.0, 0.5, 2.5, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Home},
+        {0.0, 0.0, 2.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Home},
+        {0.0, 0.5, 2.5, 0.0}},
+
+    // MRR, Remote Locality
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::SR, TransactionLocality::Remote},
+        {0.0, 0.0, 2.5, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::SR, TxnDataDistribution::MR, TransactionLocality::Remote},
+        {0.0, 0.5, 3.0, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::SR, TransactionLocality::Remote},
+        {0.0, 0.0, 2.5, 0.0}},
+    {{TransactionDataReplication::MRR, TxnDataDistribution::MR, TxnDataDistribution::MR, TransactionLocality::Remote},
+        {0.0, 0.5, 3.0, 0.0}}
 };
 
 /**

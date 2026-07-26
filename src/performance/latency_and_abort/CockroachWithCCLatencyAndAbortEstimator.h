@@ -16,6 +16,9 @@ namespace cockroach_config {
 /**
  * This summarizes the distribution of the relative drift between two clocks in the system.
  *
+ * Interpretation: if txn A is concurrent with N other transactions, then the "prob" in kHLCRelativeErrorPatterns tells
+ * us which percentage of the N other transactions has a relative clock error of "value" compared to A.
+ *
  * Note: this corresponds to 2 * epsilon (using the Spanner notations).
  *
  * Note: in the Spanner paper they say the epsilon averages between 1ms and 4ms in production. We set the 2*epsilon such
