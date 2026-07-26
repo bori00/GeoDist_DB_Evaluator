@@ -93,8 +93,8 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLat
 
     // Case 3: RW transaction, Local, SRR
     // Map: {0.0, 0.0, 0.0, 0.0}
-    // no_contention_phase_1 = read (6.0)
-    // read_timestamp_marked = compute (6.0)
+    // no_contention_phase_1 = 0.0
+    // read_timestamp_marked = compute (6.0) + read (6.0) = 12.0
     // write_intent_stored = write (6.0)
     // no_contention_phase_2 = 0.0
     // success = 18.0 ms
@@ -103,83 +103,83 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, PrecomputedCategoryLat
     cat_rw_local_srr.CalculateLatencies();
 
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_local_srr.success_latency_ptr)->kLatencyMs, 18.0);
-    EXPECT_DOUBLE_EQ(cat_rw_local_srr.no_contention_phase_1_ms, 6.0);
-    EXPECT_DOUBLE_EQ(cat_rw_local_srr.read_timestamp_marked_ms, 6.0);
+    EXPECT_DOUBLE_EQ(cat_rw_local_srr.no_contention_phase_1_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_rw_local_srr.read_timestamp_marked_ms, 12.0);
     EXPECT_DOUBLE_EQ(cat_rw_local_srr.write_intent_stored_ms, 6.0);
     EXPECT_DOUBLE_EQ(cat_rw_local_srr.no_contention_phase_2_ms, 0.0);
 
     // Case 4: RW transaction, Remote, SRR
     // Map: {0.5, 1.0, 0.5, 0.0}
     // no_contention_phase_1 = 0.5 * 200 = 100.0
-    // read_timestamp_marked = 1.0 * 200 + compute (6.0) = 206.0
-    // write_intent_stored = 0.5 * 200 = 100.0
+    // read_timestamp_marked = 1.0 * 200 + compute (6.0) + read (6.0) = 212.0
+    // write_intent_stored = 0.5 * 200 + write (6.0) = 106.0
     // no_contention_phase_2 = 0.0
-    // success = 406.0 ms
+    // success = 418.0 ms
     TxnType txn_rw_remote_srr(geo_remote_srr, access_pattern_rw_remote, "RW-Remote-SRR");
     CockroachNetworkingOnlyLatencyCategory cat_rw_remote_srr(txn_rw_remote_srr);
     cat_rw_remote_srr.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_remote_srr.success_latency_ptr)->kLatencyMs, 406.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_remote_srr.success_latency_ptr)->kLatencyMs, 418.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_srr.no_contention_phase_1_ms, 100.0);
-    EXPECT_DOUBLE_EQ(cat_rw_remote_srr.read_timestamp_marked_ms, 206.0);
-    EXPECT_DOUBLE_EQ(cat_rw_remote_srr.write_intent_stored_ms, 100.0);
+    EXPECT_DOUBLE_EQ(cat_rw_remote_srr.read_timestamp_marked_ms, 212.0);
+    EXPECT_DOUBLE_EQ(cat_rw_remote_srr.write_intent_stored_ms, 106.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_srr.no_contention_phase_2_ms, 0.0);
 
     // Case 5: RW transaction, Local, MRR
     // Map: {0.0, 0.0, 1.0, 0.0}
-    // no_contention_phase_1 = 6.0
-    // read_timestamp_marked = compute (6.0)
-    // write_intent_stored = 1.0 * 200 = 200.0
+    // no_contention_phase_1 = 0.0
+    // read_timestamp_marked = compute (6.0) + read (6.0) = 12.0
+    // write_intent_stored = 1.0 * 200 + write (6.0) = 206.0
     // no_contention_phase_2 = 0.0
-    // success = 212.0 ms
+    // success = 218.0 ms
     TxnGeoCategory geo_local_mrr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_rw_local_mrr(geo_local_mrr, access_pattern_rw_local, "RW-Local-MRR");
     CockroachNetworkingOnlyLatencyCategory cat_rw_local_mrr(txn_rw_local_mrr);
     cat_rw_local_mrr.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_local_mrr.success_latency_ptr)->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(cat_rw_local_mrr.no_contention_phase_1_ms, 6.0);
-    EXPECT_DOUBLE_EQ(cat_rw_local_mrr.read_timestamp_marked_ms, 6.0);
-    EXPECT_DOUBLE_EQ(cat_rw_local_mrr.write_intent_stored_ms, 200.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_local_mrr.success_latency_ptr)->kLatencyMs, 218.0);
+    EXPECT_DOUBLE_EQ(cat_rw_local_mrr.no_contention_phase_1_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_rw_local_mrr.read_timestamp_marked_ms, 12.0);
+    EXPECT_DOUBLE_EQ(cat_rw_local_mrr.write_intent_stored_ms, 206.0);
     EXPECT_DOUBLE_EQ(cat_rw_local_mrr.no_contention_phase_2_ms, 0.0);
 
     // Case 6: RW transaction, Remote, MRR
     // Map: {0.5, 1.0, 1.5, 0.0}
     // no_contention_phase_1 = 0.5 * 200 = 100.0
-    // read_timestamp_marked = 1.0 * 200 + compute (6.0) = 206.0
-    // write_intent_stored = 1.5 * 200 = 300.0
+    // read_timestamp_marked = 1.0 * 200 + compute (6.0) + read (6.0) = 212.0
+    // write_intent_stored = 1.5 * 200 + write (6.0) = 306.0
     // no_contention_phase_2 = 0.0
-    // success = 606.0 ms
+    // success = 618.0 ms
     TxnGeoCategory geo_remote_mrr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_rw_remote_mrr(geo_remote_mrr, access_pattern_rw_remote, "RW-Remote-MRR");
     CockroachNetworkingOnlyLatencyCategory cat_rw_remote_mrr(txn_rw_remote_mrr);
     cat_rw_remote_mrr.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_remote_mrr.success_latency_ptr)->kLatencyMs, 606.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_remote_mrr.success_latency_ptr)->kLatencyMs, 618.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.no_contention_phase_1_ms, 100.0);
-    EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.read_timestamp_marked_ms, 206.0);
-    EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.write_intent_stored_ms, 300.0);
+    EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.read_timestamp_marked_ms, 212.0);
+    EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.write_intent_stored_ms, 306.0);
     EXPECT_DOUBLE_EQ(cat_rw_remote_mrr.no_contention_phase_2_ms, 0.0);
 
     // Case 7: RW transaction, Mixed read (Local) and write (Remote), SRR
     // distribution = {SR, MR}, locality = Home, replication = SRR
     // read_locality = Local, write_locality = Remote, replication = SRR
     // Map: {{CockroachLocality::Local, CockroachLocality::Remote, TransactionDataReplication::SRR}, {0.0, 0.5, 0.5, 0.0}}
-    // no_contention_phase_1 = 0.0 * 200 + read (6.0) = 6.0
-    // read_timestamp_marked = 0.5 * 200 + compute (6.0) = 106.0
-    // write_intent_stored = 0.5 * 200 = 100.0
+    // no_contention_phase_1 = 0.0
+    // read_timestamp_marked = 0.5 * 200 + compute (6.0) + read (6.0) = 112.0
+    // write_intent_stored = 0.5 * 200 + write (6.0) = 106.0
     // no_contention_phase_2 = 0.0
-    // success = 212.0 ms
+    // success = 218.0 ms
     auto access_pattern_rw_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern_rw, reg_pattern_rw);
     TxnGeoCategory geo_mixed_srr(TxnDataDistribution(TxnDataDistribution::SR, TxnDataDistribution::MR), TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw_mixed_srr(geo_mixed_srr, access_pattern_rw_mr, "RW-Mixed-SRR");
     CockroachNetworkingOnlyLatencyCategory cat_rw_mixed_srr(txn_rw_mixed_srr);
     cat_rw_mixed_srr.CalculateLatencies();
 
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_mixed_srr.success_latency_ptr)->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.no_contention_phase_1_ms, 6.0);
-    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.read_timestamp_marked_ms, 106.0);
-    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.write_intent_stored_ms, 100.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_rw_mixed_srr.success_latency_ptr)->kLatencyMs, 218.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.no_contention_phase_1_ms, 0.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.read_timestamp_marked_ms, 112.0);
+    EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.write_intent_stored_ms, 106.0);
     EXPECT_DOUBLE_EQ(cat_rw_mixed_srr.no_contention_phase_2_ms, 0.0);
 }
 
@@ -213,8 +213,8 @@ TEST(CockroachNetworkingOnlyLatencyAndAbortEstimatorTest, EstimatorGetPhaseLaten
 
     // GetPhaseLatencies for RW
     auto phases_rw = estimator.GetPhaseLatencies(txn_rw);
-    EXPECT_DOUBLE_EQ(phases_rw.no_contention_phase_1, 6.0);
-    EXPECT_DOUBLE_EQ(phases_rw.read_timestamp_marked, 6.0);
+    EXPECT_DOUBLE_EQ(phases_rw.no_contention_phase_1, 0.0);
+    EXPECT_DOUBLE_EQ(phases_rw.read_timestamp_marked, 12.0);
     EXPECT_DOUBLE_EQ(phases_rw.write_intent_stored, 6.0);
     EXPECT_DOUBLE_EQ(phases_rw.no_contention_phase_2, 0.0);
 }
