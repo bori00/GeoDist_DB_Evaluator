@@ -65,6 +65,7 @@ bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
 void DSQLLatencyCategory::CalculateLatencies() const {
     double base_read_time_ms = env.kInRegionTxnReadTimeMs;
     double compute_time_ms = env.kComputeTimeMs;
+    double base_write_time_ms = env.kInRegionTxnWriteTimeMs;
 
     double success_latency_ms = 0.0;
     double abort_latency_ms = 0.0;
@@ -110,13 +111,9 @@ void DSQLLatencyCategory::CalculateLatencies() const {
 
         double read_time_ms = access_type == TxnAccessType::WO ? 0 : base_read_time_ms;
 
-        success_latency_ms = read_time_ms + compute_time_ms +
+        success_latency_ms = read_time_ms + compute_time_ms + base_write_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_durable_wrtt_count + t_ack_wrtt_count) * env.kWRTTMs;
-
-        if (replication == TransactionDataReplication::SRR) {
-            success_latency_ms += env.kInRegionTxnWriteTimeMs;
-        }
 
         abort_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
