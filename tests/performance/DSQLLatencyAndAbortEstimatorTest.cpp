@@ -85,14 +85,14 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
 
     // Case 1b: SR - Home with MRR replication
     // Timing multipliers: decide=0.0, aggregate=0.0, durable=1.0, ack=0.0, reject=0.0
-    // success = 6 + 6 + 1.0 * 200 = 212.0 ms
+    // success = 6 + 6 + 6.0 + 1.0 * 200 = 218.0 ms
     // abort   = 6 + 6 = 12.0 ms
     // overlap = 6 + 6 = 12.0 ms
     TxnGeoCategory geo_sr_home_mrr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_sr_home_mrr(geo_sr_home_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_home_mrr(txn_sr_home_mrr);
     cat_sr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.success_latency_ptr)->kLatencyMs, 212.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.success_latency_ptr)->kLatencyMs, 218.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.abort_latency_ptr)->kLatencyMs, 12.0);
     EXPECT_DOUBLE_EQ(cat_sr_home_mrr.overlap_time_ms, 12.0);
 
@@ -111,14 +111,14 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
 
     // Case 2b: MR - Home with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.0, reject=0.0
-    // success = 6 + 6 + (0.5 + 0.5 + 1.0) * 200 = 12 + 400 = 412.0 ms
+    // success = 6 + 6 + 6.0 + (0.5 + 0.5 + 1.0) * 200 = 18 + 400 = 418.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5) * 200 = 212.0 ms
     // overlap = 6 + 6 + (0.5 + 0.5) * 200 = 212.0 ms
     TxnGeoCategory geo_mr_home_mrr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_mr_home_mrr(geo_mr_home_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_home_mrr(txn_mr_home_mrr);
     cat_mr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.success_latency_ptr)->kLatencyMs, 412.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.success_latency_ptr)->kLatencyMs, 418.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.abort_latency_ptr)->kLatencyMs, 212.0);
     EXPECT_DOUBLE_EQ(cat_mr_home_mrr.overlap_time_ms, 212.0);
 
@@ -137,14 +137,14 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
 
     // Case 3b: SR - Remote with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.0, durable=1.0, ack=0.5, reject=0.5
-    // success = 6 + 6 + (0.5 + 1.0 + 0.5) * 200 = 12 + 400 = 412.0 ms
+    // success = 6 + 6 + 6.0 + (0.5 + 1.0 + 0.5) * 200 = 18 + 400 = 418.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5) * 200 = 212.0 ms
     // overlap = 6 + 6 + 0.5 * 200 = 112.0 ms
     TxnGeoCategory geo_sr_remote_mrr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_sr_remote_mrr(geo_sr_remote_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_remote_mrr(txn_sr_remote_mrr);
     cat_sr_remote_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.success_latency_ptr)->kLatencyMs, 412.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.success_latency_ptr)->kLatencyMs, 418.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.abort_latency_ptr)->kLatencyMs, 212.0);
     EXPECT_DOUBLE_EQ(cat_sr_remote_mrr.overlap_time_ms, 112.0);
 
@@ -163,14 +163,14 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
 
     // Case 4b: MR - Remote with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.5, reject=0.5
-    // success = 6 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 12 + 500 = 512.0 ms
+    // success = 6 + 6 + 6.0 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 18 + 500 = 518.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5 + 0.5) * 200 = 312.0 ms
     // overlap = 6 + 6 + (0.5 + 0.5) * 200 = 212.0 ms
     TxnGeoCategory geo_mr_remote_mrr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr_remote_mrr(geo_mr_remote_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_remote_mrr(txn_mr_remote_mrr);
     cat_mr_remote_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.success_latency_ptr)->kLatencyMs, 512.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.success_latency_ptr)->kLatencyMs, 518.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.abort_latency_ptr)->kLatencyMs, 312.0);
     EXPECT_DOUBLE_EQ(cat_mr_remote_mrr.overlap_time_ms, 212.0);
 }
@@ -197,20 +197,20 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
 
     // Case 1b: SR - Home with MRR replication
     // Timing multipliers: decide=0.0, aggregate=0.0, durable=1.0, ack=0.0, reject=0.0
-    // success = 0 + 6 + 1.0 * 200 = 206.0 ms
+    // success = 0 + 6 + 6.0 + 1.0 * 200 = 212.0 ms
     // abort   = 0 + 6 = 6.0 ms
     // overlap = 0 + 6 = 6.0 ms
     TxnGeoCategory geo_sr_home_mrr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_sr_home_mrr(geo_sr_home_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_home_mrr(txn_sr_home_mrr);
     cat_sr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.success_latency_ptr)->kLatencyMs, 206.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.success_latency_ptr)->kLatencyMs, 212.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.abort_latency_ptr)->kLatencyMs, 6.0);
     EXPECT_DOUBLE_EQ(cat_sr_home_mrr.overlap_time_ms, 6.0);
 
     // Case 2: MR - Home with SRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=0.0, ack=0.0, reject=0.0
-    // success = 0 + 6 + (0.5 + 0.5) * 200 + 6.0 = 6 + 200 + 6.0 = 212.0 ms
+    // success = 0 + 6 + 6.0 + (0.5 + 0.5) * 200 = 6 + 6 + 200 = 212.0 ms
     // abort   = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     // overlap = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     TxnGeoCategory geo_mr_home_srr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
@@ -223,20 +223,20 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
 
     // Case 2b: MR - Home with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.0, reject=0.0
-    // success = 0 + 6 + (0.5 + 0.5 + 1.0) * 200 = 6 + 400 = 406.0 ms
+    // success = 0 + 6 + 6.0 + (0.5 + 0.5 + 1.0) * 200 = 12 + 400 = 412.0 ms
     // abort   = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     // overlap = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     TxnGeoCategory geo_mr_home_mrr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_mr_home_mrr(geo_mr_home_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_home_mrr(txn_mr_home_mrr);
     cat_mr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.success_latency_ptr)->kLatencyMs, 406.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.success_latency_ptr)->kLatencyMs, 412.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.abort_latency_ptr)->kLatencyMs, 206.0);
     EXPECT_DOUBLE_EQ(cat_mr_home_mrr.overlap_time_ms, 206.0);
 
     // Case 3: SR - Remote with SRR replication
     // Timing multipliers: decide=0.5, aggregate=0.0, durable=0.0, ack=0.5, reject=0.5
-    // success = 0 + 6 + (0.5 + 0.5) * 200 + 6.0 = 6 + 200 + 6.0 = 212.0 ms
+    // success = 0 + 6 + 6.0 + (0.5 + 0.5) * 200 = 12 + 200 = 212.0 ms
     // abort   = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     // overlap = 0 + 6 + 0.5 * 200 = 106.0 ms
     TxnGeoCategory geo_sr_remote_srr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::SRR);
@@ -249,20 +249,20 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
 
     // Case 3b: SR - Remote with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.0, durable=1.0, ack=0.5, reject=0.5
-    // success = 0 + 6 + (0.5 + 1.0 + 0.5) * 200 = 6 + 400 = 406.0 ms
+    // success = 0 + 6 + 6.0 + (0.5 + 1.0 + 0.5) * 200 = 12 + 400 = 412.0 ms
     // abort   = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     // overlap = 0 + 6 + 0.5 * 200 = 106.0 ms
     TxnGeoCategory geo_sr_remote_mrr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_sr_remote_mrr(geo_sr_remote_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_remote_mrr(txn_sr_remote_mrr);
     cat_sr_remote_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.success_latency_ptr)->kLatencyMs, 406.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.success_latency_ptr)->kLatencyMs, 412.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.abort_latency_ptr)->kLatencyMs, 206.0);
     EXPECT_DOUBLE_EQ(cat_sr_remote_mrr.overlap_time_ms, 106.0);
 
     // Case 4: MR - Remote with SRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=0.0, ack=0.5, reject=0.5
-    // success = 0 + 6 + (0.5 + 0.5 + 0.5) * 200 + 6.0 = 6 + 300 + 6 = 312.0 ms
+    // success = 0 + 6 + 6.0 + (0.5 + 0.5 + 0.5) * 200 = 12 + 300 = 312.0 ms
     // abort   = 0 + 6 + (0.5 + 0.5 + 0.5) * 200 = 306.0 ms
     // overlap = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     TxnGeoCategory geo_mr_remote_srr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
@@ -275,14 +275,14 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
 
     // Case 4b: MR - Remote with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.5, reject=0.5
-    // success = 0 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 6 + 500 = 506.0 ms
+    // success = 0 + 6 + 6.0 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 12 + 500 = 512.0 ms
     // abort   = 0 + 6 + (0.5 + 0.5 + 0.5) * 200 = 306.0 ms
     // overlap = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
     TxnGeoCategory geo_mr_remote_mrr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr_remote_mrr(geo_mr_remote_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_remote_mrr(txn_mr_remote_mrr);
     cat_mr_remote_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.success_latency_ptr)->kLatencyMs, 506.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.success_latency_ptr)->kLatencyMs, 512.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.abort_latency_ptr)->kLatencyMs, 306.0);
     EXPECT_DOUBLE_EQ(cat_mr_remote_mrr.overlap_time_ms, 206.0);
 }
@@ -343,8 +343,8 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     ASSERT_NE(const_lat_abort_a, nullptr);
     ASSERT_NE(const_lat_abort_c, nullptr);
 
-    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 512.0);
+    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 218.0);
+    EXPECT_DOUBLE_EQ(const_lat_succ_c->kLatencyMs, 518.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_a->kLatencyMs, 12.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_c->kLatencyMs, 312.0);
 
