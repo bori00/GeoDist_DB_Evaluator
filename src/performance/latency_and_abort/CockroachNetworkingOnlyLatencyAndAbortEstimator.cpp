@@ -53,13 +53,9 @@ void CockroachNetworkingOnlyLatencyCategory::CalculateLatencies() const {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
-        double no_contention_phase_1 = (it->second.no_contention_phase_1 == 0.0) ?
-            env.kInRegionTxnReadTimeMs
-            : it->second.no_contention_phase_1 * env.kWRTTMs;
-        double read_timestamp_marked = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs;
-        double write_intent_stored = (it->second.write_intent_stored == 0.0) ?
-            env.kInRegionTxnWriteTimeMs
-            : it->second.write_intent_stored * env.kWRTTMs;
+        double no_contention_phase_1 = it->second.no_contention_phase_1 * env.kWRTTMs;
+        double read_timestamp_marked = it->second.read_timestamp_marked * env.kWRTTMs + env.kComputeTimeMs + env.kInRegionTxnReadTimeMs;
+        double write_intent_stored = it->second.write_intent_stored * env.kWRTTMs + env.kInRegionTxnWriteTimeMs;
         double no_contention_phase_2 = it->second.no_contention_phase_2 * env.kWRTTMs;
 
         double total_latency = no_contention_phase_1 + read_timestamp_marked + write_intent_stored + no_contention_phase_2;
