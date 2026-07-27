@@ -126,15 +126,15 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
     ASSERT_NE(dist_lat_succ_a, nullptr);
     ASSERT_NE(dist_lat_succ_b, nullptr);
 
-    // SR, Home RO Latency: 12.0 ms base + commit wait penalty (1.0, 4.0, 7.0 ms) -> average 16.0 ms
-    EXPECT_DOUBLE_EQ(dist_lat_succ_a->GetAverage(), 16.0);
+    // SR, Home RO Latency: 12.0 ms base + commit wait penalty (2.0, 8.0, 14.0 ms) -> average 20.0 ms
+    EXPECT_DOUBLE_EQ(dist_lat_succ_a->GetAverage(), 20.0);
     const auto& vps_a = dist_lat_succ_a->GetDistribution();
     ASSERT_EQ(vps_a.size(), 3u);
-    EXPECT_DOUBLE_EQ(vps_a[0].value, 13.0);
+    EXPECT_DOUBLE_EQ(vps_a[0].value, 14.0);
     EXPECT_DOUBLE_EQ(vps_a[0].prob, 0.2);
-    EXPECT_DOUBLE_EQ(vps_a[1].value, 16.0);
+    EXPECT_DOUBLE_EQ(vps_a[1].value, 20.0);
     EXPECT_DOUBLE_EQ(vps_a[1].prob, 0.6);
-    EXPECT_DOUBLE_EQ(vps_a[2].value, 19.0);
+    EXPECT_DOUBLE_EQ(vps_a[2].value, 26.0);
     EXPECT_DOUBLE_EQ(vps_a[2].prob, 0.2);
 
     // MR, Remote RO Latency: 112.0 ms base + 0.0 ms commit wait penalty (since MRR min_time >= 200 ms) -> 112.0 ms
@@ -491,36 +491,36 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateSuccessLatencyDistrib
     // - 624.0 ms (prob = 0.13608)
     // - 727.0 ms (prob = 0.588)
     //
-    // Commit wait penalty for txn_a (SRR, SR) = { (1.0, 0.2), (4.0, 0.6), (7.0, 0.2) }
+    // Commit wait penalty for txn_a (SRR, SR) = { (2.0, 0.2), (8.0, 0.6), (14.0, 0.2) }
     // Convolved total success latency distribution has 15 outcomes:
-    // - 19.0 ms, 22.0 ms, 25.0 ms (from 18.0 ms)
-    // - 322.0 ms, 325.0 ms, 328.0 ms (from 321.0 ms)
-    // - 425.0 ms, 428.0 ms, 431.0 ms (from 424.0 ms)
-    // - 625.0 ms, 628.0 ms, 631.0 ms (from 624.0 ms)
-    // - 728.0 ms, 731.0 ms, 734.0 ms (from 727.0 ms)
+    // - 20.0 ms, 26.0 ms, 32.0 ms (from 18.0 ms)
+    // - 323.0 ms, 329.0 ms, 335.0 ms (from 321.0 ms)
+    // - 426.0 ms, 432.0 ms, 438.0 ms (from 424.0 ms)
+    // - 626.0 ms, 632.0 ms, 638.0 ms (from 624.0 ms)
+    // - 729.0 ms, 735.0 ms, 741.0 ms (from 727.0 ms)
     DistributionOfLatency dist = CallCalculateSuccessLatencyDistribution(
         estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
     auto actual_dist = dist.GetDistribution();
     ASSERT_EQ(actual_dist.size(), 15u);
-    EXPECT_DOUBLE_EQ(actual_dist[0].value, 19.0);
+    EXPECT_DOUBLE_EQ(actual_dist[0].value, 20.0);
     EXPECT_NEAR(actual_dist[0].prob, 0.001728, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[1].value, 22.0);
+    EXPECT_DOUBLE_EQ(actual_dist[1].value, 26.0);
     EXPECT_NEAR(actual_dist[1].prob, 0.005184, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[2].value, 25.0);
+    EXPECT_DOUBLE_EQ(actual_dist[2].value, 32.0);
     EXPECT_NEAR(actual_dist[2].prob, 0.001728, 1e-6);
 
-    EXPECT_DOUBLE_EQ(actual_dist[12].value, 728.0);
+    EXPECT_DOUBLE_EQ(actual_dist[12].value, 729.0);
     EXPECT_NEAR(actual_dist[12].prob, 0.1176, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[13].value, 731.0);
+    EXPECT_DOUBLE_EQ(actual_dist[13].value, 735.0);
     EXPECT_NEAR(actual_dist[13].prob, 0.3528, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[14].value, 734.0);
+    EXPECT_DOUBLE_EQ(actual_dist[14].value, 741.0);
     EXPECT_NEAR(actual_dist[14].prob, 0.1176, 1e-6);
 
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 431.0);
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 728.0);
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 734.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 438.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 729.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 741.0);
 }
 
 TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateAbortLatencyDistributionTest) {
@@ -747,19 +747,19 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByCo
     Environment explicit_env(6, 6, 6, 200, {{1.0, 0.2}, {4.0, 0.6}, {7.0, 0.2}});
     SpannerWithCCLatencyAndAbortEstimator explicit_estimator(db_size, workload, explicit_env);
 
-    // Case 1: SRR + SR (min_time = 0.0 ms) -> penalties = 1.0 (p=0.2), 4.0 (p=0.6), 7.0 (p=0.2)
+    // Case 1: SRR + SR (min_time = 0.0 ms) -> penalties = 2.0 (p=0.2), 8.0 (p=0.6), 14.0 (p=0.2)
     DistributionOfLatency dist_srr_sr = CallGetAdditionalLatencyCausedByCommitWaitPenalty(explicit_estimator, txn_srr_sr);
     const auto& vps_srr_sr = dist_srr_sr.GetDistribution();
     ASSERT_EQ(vps_srr_sr.size(), 3u);
-    EXPECT_DOUBLE_EQ(vps_srr_sr[0].value, 1.0);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[0].value, 2.0);
     EXPECT_DOUBLE_EQ(vps_srr_sr[0].prob, 0.2);
-    EXPECT_DOUBLE_EQ(vps_srr_sr[1].value, 4.0);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[1].value, 8.0);
     EXPECT_DOUBLE_EQ(vps_srr_sr[1].prob, 0.6);
-    EXPECT_DOUBLE_EQ(vps_srr_sr[2].value, 7.0);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[2].value, 14.0);
     EXPECT_DOUBLE_EQ(vps_srr_sr[2].prob, 0.2);
-    EXPECT_DOUBLE_EQ(dist_srr_sr.GetAverage(), 4.0);
+    EXPECT_DOUBLE_EQ(dist_srr_sr.GetAverage(), 8.0);
 
-    // Case 2: SRR + MR (min_time = 100.0 ms) -> all epsilons (1,4,7) <= 100 -> penalties = 0.0 (p=1.0)
+    // Case 2: SRR + MR (min_time = 100.0 ms) -> all epsilons (1,4,7) * 2 <= 100 -> penalties = 0.0 (p=1.0)
     DistributionOfLatency dist_srr_mr = CallGetAdditionalLatencyCausedByCommitWaitPenalty(explicit_estimator, txn_srr_mr);
     const auto& vps_srr_mr = dist_srr_mr.GetDistribution();
     ASSERT_EQ(vps_srr_mr.size(), 1u);
@@ -767,7 +767,7 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByCo
     EXPECT_DOUBLE_EQ(vps_srr_mr[0].prob, 1.0);
     EXPECT_DOUBLE_EQ(dist_srr_mr.GetAverage(), 0.0);
 
-    // Case 3: MRR (min_time = 200.0 ms) -> all epsilons <= 200 -> penalties = 0.0 (p=1.0)
+    // Case 3: MRR (min_time = 200.0 ms) -> all epsilons * 2 <= 200 -> penalties = 0.0 (p=1.0)
     DistributionOfLatency dist_mrr_sr = CallGetAdditionalLatencyCausedByCommitWaitPenalty(explicit_estimator, txn_mrr_sr);
     const auto& vps_mrr_sr = dist_mrr_sr.GetDistribution();
     ASSERT_EQ(vps_mrr_sr.size(), 1u);
@@ -782,13 +782,13 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByCo
     DistributionOfLatency dist_custom = CallGetAdditionalLatencyCausedByCommitWaitPenalty(custom_estimator, txn_srr_mr);
     const auto& vps_custom = dist_custom.GetDistribution();
     ASSERT_EQ(vps_custom.size(), 3u);
-    EXPECT_DOUBLE_EQ(vps_custom[0].value, 0.0); // max(0, 1.0 - 2.0) = 0.0
+    EXPECT_DOUBLE_EQ(vps_custom[0].value, 0.0); // max(0, 2 * 1.0 - 2.0) = 0.0
     EXPECT_DOUBLE_EQ(vps_custom[0].prob, 0.2);
-    EXPECT_DOUBLE_EQ(vps_custom[1].value, 2.0); // max(0, 4.0 - 2.0) = 2.0
+    EXPECT_DOUBLE_EQ(vps_custom[1].value, 6.0); // max(0, 2 * 4.0 - 2.0) = 6.0
     EXPECT_DOUBLE_EQ(vps_custom[1].prob, 0.6);
-    EXPECT_DOUBLE_EQ(vps_custom[2].value, 5.0); // max(0, 7.0 - 2.0) = 5.0
+    EXPECT_DOUBLE_EQ(vps_custom[2].value, 12.0); // max(0, 2 * 7.0 - 2.0) = 12.0
     EXPECT_DOUBLE_EQ(vps_custom[2].prob, 0.2);
-    EXPECT_DOUBLE_EQ(dist_custom.GetAverage(), 2.2);
+    EXPECT_DOUBLE_EQ(dist_custom.GetAverage(), 6.0);
 }
 
 }
