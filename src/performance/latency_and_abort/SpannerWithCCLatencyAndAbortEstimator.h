@@ -71,6 +71,12 @@ private:
     std::vector<std::shared_ptr<AbortRate>> abort_rates;
 
     /**
+     * @brief Computes the additional latency distribution caused by the commit wait penalty for a given txn type.
+     * Returns a distribution.
+     */
+    DistributionOfLatency GetAdditionalLatencyCausedByCommitWaitPenalty(const TxnType& txn_type) const;
+
+    /**
      * @brief Calculates the expected number of concurrent transactions of the given transaction type 
      *        in each lock/execution phase at any random time T.
      */
