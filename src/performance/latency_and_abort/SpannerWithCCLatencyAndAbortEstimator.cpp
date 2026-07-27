@@ -381,33 +381,6 @@ DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatenc
     return DistributionOfLatency(commit_wait_penalty_to_prob);
 }
 
-DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatencyOnROCausedByClockUncertainty(const TxnType& txn_type) const {
-    double min_time_since_t_latest = 0;
-    if (txn_type.kTxnGeoCategory.kDataReplication == TransactionDataReplication::MRR) {
-        // if the data is multi-region replicated, then the coordinator leader took at least 1 WRTT to replicate the commit
-        // log after taking the t_latest and before deciding to commit
-        min_time_since_t_latest = kEnvironment.kWRTTMs;
-    } else if (txn_type.kTxnGeoCategory.kDistribution == TxnDataDistribution::MR) {
-        // we assume SRR here. But even then:
-        // if the Paxos leaders are in multiple regions, then it took at least 0.5 WRTT for the vote of the other leaders
-        // to arrive to the coordinator leader, after the coordinator leader took t_latest and before the coordinator leader deciding to commit
-        min_time_since_t_latest = 0.5 * kEnvironment.kWRTTMs;
-    }
-
-    auto& clock_uncertainty_dist = kEnvironment.kClockUncertaintyMsEpsilon;
-
-    std::map<double, double> commit_wait_penalty_to_prob;
-
-    for (auto& clock_uncertainty_and_prob : clock_uncertainty_dist) {
-        // Note: we need to wait until the selected t_latest is verifiably in the past.
-        // This means waiting for the length of the uncertainty window, which is of length 2 * epsilon.
-        double commit_wait_penalty = std::max(0.0,  2 * clock_uncertainty_and_prob.value - min_time_since_t_latest);
-        commit_wait_penalty_to_prob[commit_wait_penalty] += clock_uncertainty_and_prob.prob;
-    }
-
-    return DistributionOfLatency(commit_wait_penalty_to_prob);
-}
-
 DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::CalculateSuccessLatencyDistribution(
     size_t blocked_idx,
     double base_success_latency_ms,
