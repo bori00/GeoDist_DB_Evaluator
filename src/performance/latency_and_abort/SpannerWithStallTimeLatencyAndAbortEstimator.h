@@ -24,11 +24,7 @@ namespace spanner_config {
  * These values are defined based on the Spanner paper: In our production environment, epsilon is typically a sawtooth function of time, varying
  * from about 1 to 7 ms over each poll interval. The average epsilon is therefore 4 ms most of the time.
  */
-inline const std::vector<ValueAndProb<double>> kClockUncertaintyMsEpsilon = {
-{1., 0.2},
-{4, 0.6},
-{7, 0.2}
-};
+inline const std::vector<ValueAndProb<double>>& kClockUncertaintyMsEpsilon = environment::kClockUncertaintyMsEpsilon;
 
 }
 

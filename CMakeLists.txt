@@ -59,6 +59,7 @@ add_library(performance
         src/performance/workload/config/Workload.h
         src/performance/io/WorkloadJsonReader.cpp
         src/performance/io/WorkloadJsonReader.h
+        src/performance/latency_and_abort/ValueAndProb.h
         src/performance/latency_and_abort/AbortRate.h
         src/performance/latency_and_abort/LatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/LatencyAndAbortEstimator.h
