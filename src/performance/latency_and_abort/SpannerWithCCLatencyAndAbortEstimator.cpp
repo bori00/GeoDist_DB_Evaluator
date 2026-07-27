@@ -114,7 +114,8 @@ SpannerWithCCLatencyAndAbortEstimator::SpannerWithCCLatencyAndAbortEstimator(std
         double base_abort_latency_ms = std::dynamic_pointer_cast<ConstantLatency>(base_abort_latencies[i])->kLatencyMs;
 
         if (access_type == TxnAccessType::RO) {
-            success_latencies[i] = std::make_shared<ConstantLatency>(base_success_latency_ms);
+            DistributionOfLatency commit_wait_dist = GetAdditionalLatencyCausedByCommitWaitPenalty(txn_type_A);
+            success_latencies[i] = std::make_shared<DistributionOfLatency>(commit_wait_dist.Shift(base_success_latency_ms));
             abort_latencies[i] = std::make_shared<ConstantLatency>(base_abort_latency_ms);
         } else {
             DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(

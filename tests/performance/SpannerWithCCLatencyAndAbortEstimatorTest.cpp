@@ -120,17 +120,25 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
     ASSERT_EQ(abort_latencies.size(), 2);
     ASSERT_EQ(abort_rates.size(), 2);
 
-    auto const_lat_succ_a = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[0]);
-    auto const_lat_succ_b = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[1]);
+    auto dist_lat_succ_a = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[0]);
+    auto dist_lat_succ_b = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[1]);
 
-    ASSERT_NE(const_lat_succ_a, nullptr);
-    ASSERT_NE(const_lat_succ_b, nullptr);
+    ASSERT_NE(dist_lat_succ_a, nullptr);
+    ASSERT_NE(dist_lat_succ_b, nullptr);
 
-    // SR, Home RO Latency: 12.0 ms
-    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 12.0);
+    // SR, Home RO Latency: 12.0 ms base + commit wait penalty (1.0, 4.0, 7.0 ms) -> average 16.0 ms
+    EXPECT_DOUBLE_EQ(dist_lat_succ_a->GetAverage(), 16.0);
+    const auto& vps_a = dist_lat_succ_a->GetDistribution();
+    ASSERT_EQ(vps_a.size(), 3u);
+    EXPECT_DOUBLE_EQ(vps_a[0].value, 13.0);
+    EXPECT_DOUBLE_EQ(vps_a[0].prob, 0.2);
+    EXPECT_DOUBLE_EQ(vps_a[1].value, 16.0);
+    EXPECT_DOUBLE_EQ(vps_a[1].prob, 0.6);
+    EXPECT_DOUBLE_EQ(vps_a[2].value, 19.0);
+    EXPECT_DOUBLE_EQ(vps_a[2].prob, 0.2);
 
-    // MR, Remote RO Latency: 112.0 ms
-    EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 112.0);
+    // MR, Remote RO Latency: 112.0 ms base + 0.0 ms commit wait penalty (since MRR min_time >= 200 ms) -> 112.0 ms
+    EXPECT_DOUBLE_EQ(dist_lat_succ_b->GetAverage(), 112.0);
 
     // Verify RO transaction abort rates are 0.0
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
