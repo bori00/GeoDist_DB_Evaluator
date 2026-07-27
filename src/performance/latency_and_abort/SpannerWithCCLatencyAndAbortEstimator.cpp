@@ -373,7 +373,8 @@ DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatenc
     std::map<double, double> commit_wait_penalty_to_prob;
 
     for (auto& clock_uncertainty_and_prob : clock_uncertainty_dist) {
-        double commit_wait_penalty = std::max(0.0, clock_uncertainty_and_prob.value - min_time_since_t_latest);
+        // Note: we need to wait until the selected t_latest is verifiably in the
+        double commit_wait_penalty = std::max(0.0,  2 * clock_uncertainty_and_prob.value - min_time_since_t_latest);
         commit_wait_penalty_to_prob[commit_wait_penalty] += clock_uncertainty_and_prob.prob;
     }
 
