@@ -226,6 +226,10 @@ protected:
     //   - second index [j]: blocked transaction type index
     std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix_;
 
+    double GetBinSizeForOverallLatency() {
+        return std::min(10.0, kEnvironment.kWRTTMs / 10.0);
+    }
+
 private:
     int GetTransactionTypeIndex(const TxnType& txn_type) const;
 };

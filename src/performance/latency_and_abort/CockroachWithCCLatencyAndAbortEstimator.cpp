@@ -610,7 +610,7 @@ std::vector<std::shared_ptr<Latency>> CockroachWithCCLatencyAndAbortEstimator::G
             ));
         } else {
             auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
-                success_latencies[i], abort_latencies[i], abort_rates[i], 25.0
+                success_latencies[i], abort_latencies[i], abort_rates[i], GetBinSizeForOverallLatency()
             );
             overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
         }

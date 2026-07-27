@@ -83,9 +83,6 @@ private:
     BlockerLatencies GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const;
 
 
-
-
-
     /**
      * @brief Calculates both the Wound-Wait abort rate and the probability distribution of abort latencies
      *        for a blocked transaction based on all potential concurrent transaction conflict scenarios.
