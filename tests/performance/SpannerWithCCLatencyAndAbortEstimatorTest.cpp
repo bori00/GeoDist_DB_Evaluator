@@ -64,6 +64,12 @@ protected:
         const std::vector<double>& abort_rates) {
         return estimator.GetDiscountedConcurrentCounts(original_counts, abort_rates);
     }
+
+    static DistributionOfLatency CallGetAdditionalLatencyCausedByCommitWaitPenalty(
+        const SpannerWithCCLatencyAndAbortEstimator& estimator,
+        const TxnType& txn_type) {
+        return estimator.GetAdditionalLatencyCausedByCommitWaitPenalty(txn_type);
+    }
 };
 
 // 1. Verify that invalid category combinations throw std::invalid_argument when calculated during estimator initialization
@@ -708,6 +714,79 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactio
     auto dist_ptr = std::dynamic_pointer_cast<DistributionOfLatency>(overall_latencies[0]);
     ASSERT_NE(dist_ptr, nullptr);
     EXPECT_FALSE(dist_ptr->GetDistribution().empty());
+}
+
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByCommitWaitPenaltyTest) {
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    // 1. Single Region Replication + Single Region Distribution (min_time_since_t_latest = 0)
+    TxnGeoCategory geo_srr_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_srr_sr(geo_srr_sr, access_pattern_sr);
+
+    // 2. Single Region Replication + Multi Region Distribution (min_time_since_t_latest = 0.5 * WRTT)
+    TxnGeoCategory geo_srr_mr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_srr_mr(geo_srr_mr, access_pattern_mr);
+
+    // 3. Multi Region Replication (min_time_since_t_latest = 1.0 * WRTT)
+    TxnGeoCategory geo_mrr_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType txn_mrr_sr(geo_mrr_sr, access_pattern_sr);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_srr_sr, 0.33},
+        {txn_srr_mr, 0.33},
+        {txn_mrr_sr, 0.34}
+    };
+    Workload workload(10, txn_types);
+
+    // Explicitly construct Environment (WRTT = 200 ms, epsilons: {1.0, 0.2}, {4.0, 0.6}, {7.0, 0.2})
+    Environment explicit_env(6, 6, 6, 200, {{1.0, 0.2}, {4.0, 0.6}, {7.0, 0.2}});
+    SpannerWithCCLatencyAndAbortEstimator explicit_estimator(db_size, workload, explicit_env);
+
+    // Case 1: SRR + SR (min_time = 0.0 ms) -> penalties = 1.0 (p=0.2), 4.0 (p=0.6), 7.0 (p=0.2)
+    DistributionOfLatency dist_srr_sr = CallGetAdditionalLatencyCausedByCommitWaitPenalty(explicit_estimator, txn_srr_sr);
+    const auto& vps_srr_sr = dist_srr_sr.GetDistribution();
+    ASSERT_EQ(vps_srr_sr.size(), 3u);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[0].value, 1.0);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[0].prob, 0.2);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[1].value, 4.0);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[1].prob, 0.6);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[2].value, 7.0);
+    EXPECT_DOUBLE_EQ(vps_srr_sr[2].prob, 0.2);
+    EXPECT_DOUBLE_EQ(dist_srr_sr.GetAverage(), 4.0);
+
+    // Case 2: SRR + MR (min_time = 100.0 ms) -> all epsilons (1,4,7) <= 100 -> penalties = 0.0 (p=1.0)
+    DistributionOfLatency dist_srr_mr = CallGetAdditionalLatencyCausedByCommitWaitPenalty(explicit_estimator, txn_srr_mr);
+    const auto& vps_srr_mr = dist_srr_mr.GetDistribution();
+    ASSERT_EQ(vps_srr_mr.size(), 1u);
+    EXPECT_DOUBLE_EQ(vps_srr_mr[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(vps_srr_mr[0].prob, 1.0);
+    EXPECT_DOUBLE_EQ(dist_srr_mr.GetAverage(), 0.0);
+
+    // Case 3: MRR (min_time = 200.0 ms) -> all epsilons <= 200 -> penalties = 0.0 (p=1.0)
+    DistributionOfLatency dist_mrr_sr = CallGetAdditionalLatencyCausedByCommitWaitPenalty(explicit_estimator, txn_mrr_sr);
+    const auto& vps_mrr_sr = dist_mrr_sr.GetDistribution();
+    ASSERT_EQ(vps_mrr_sr.size(), 1u);
+    EXPECT_DOUBLE_EQ(vps_mrr_sr[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(vps_mrr_sr[0].prob, 1.0);
+    EXPECT_DOUBLE_EQ(dist_mrr_sr.GetAverage(), 0.0);
+
+    // Case 4: Custom Environment with small WRTT = 4.0 ms (so min_time for SRR+MR is 0.5 * 4.0 = 2.0 ms)
+    Environment custom_env(6, 6, 6, 4);
+    SpannerWithCCLatencyAndAbortEstimator custom_estimator(db_size, workload, custom_env);
+
+    DistributionOfLatency dist_custom = CallGetAdditionalLatencyCausedByCommitWaitPenalty(custom_estimator, txn_srr_mr);
+    const auto& vps_custom = dist_custom.GetDistribution();
+    ASSERT_EQ(vps_custom.size(), 3u);
+    EXPECT_DOUBLE_EQ(vps_custom[0].value, 0.0); // max(0, 1.0 - 2.0) = 0.0
+    EXPECT_DOUBLE_EQ(vps_custom[0].prob, 0.2);
+    EXPECT_DOUBLE_EQ(vps_custom[1].value, 2.0); // max(0, 4.0 - 2.0) = 2.0
+    EXPECT_DOUBLE_EQ(vps_custom[1].prob, 0.6);
+    EXPECT_DOUBLE_EQ(vps_custom[2].value, 5.0); // max(0, 7.0 - 2.0) = 5.0
+    EXPECT_DOUBLE_EQ(vps_custom[2].prob, 0.2);
+    EXPECT_DOUBLE_EQ(dist_custom.GetAverage(), 2.2);
 }
 
 }
