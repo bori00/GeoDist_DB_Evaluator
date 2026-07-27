@@ -5,7 +5,7 @@
 #pragma once
 
 #include "LatencyAndAbortEstimator.h"
-#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SpannerWithCCLatencyAndAbortEstimator.h"
 #include <memory>
 #include "../workload/config/Environment.h"
 
@@ -39,7 +39,7 @@ private:
 
     std::shared_ptr<Latency> ApplyClientNetworkDelay(const std::shared_ptr<Latency>& base_latency) const;
 
-    std::unique_ptr<SpannerWithStallTimeLatencyAndAbortEstimator> spanner_estimator_;
+    std::unique_ptr<SpannerWithCCLatencyAndAbortEstimator> spanner_estimator_;
     std::vector<std::shared_ptr<Latency>> success_latencies_in_DB_;
     std::vector<std::shared_ptr<Latency>> abort_latencies_in_DB_;
     std::vector<std::shared_ptr<Latency>> total_success_latencies_;

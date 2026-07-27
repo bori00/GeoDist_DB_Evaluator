@@ -205,8 +205,40 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithPartialEnvironment) {
     EXPECT_EQ(env.kInRegionTxnReadTimeMs, kDefaultEnvironment.kInRegionTxnReadTimeMs);
     EXPECT_EQ(env.kInRegionTxnWriteTimeMs, kDefaultEnvironment.kInRegionTxnWriteTimeMs);
     EXPECT_EQ(env.kComputeTimeMs, kDefaultEnvironment.kComputeTimeMs);
+    EXPECT_EQ(env.kClockUncertaintyMsEpsilon, kDefaultEnvironment.kClockUncertaintyMsEpsilon);
     std::remove(config_filename.c_str());
 }
+
+TEST(LatencyBenchmarkTest, EnvironmentClockUncertaintyDefaultAndJson) {
+    performance::Environment default_env;
+    ASSERT_EQ(default_env.kClockUncertaintyMsEpsilon.size(), 3u);
+    EXPECT_DOUBLE_EQ(default_env.kClockUncertaintyMsEpsilon[0].value, 1.0);
+    EXPECT_DOUBLE_EQ(default_env.kClockUncertaintyMsEpsilon[0].prob, 0.2);
+    EXPECT_DOUBLE_EQ(default_env.kClockUncertaintyMsEpsilon[1].value, 4.0);
+    EXPECT_DOUBLE_EQ(default_env.kClockUncertaintyMsEpsilon[1].prob, 0.6);
+    EXPECT_DOUBLE_EQ(default_env.kClockUncertaintyMsEpsilon[2].value, 7.0);
+    EXPECT_DOUBLE_EQ(default_env.kClockUncertaintyMsEpsilon[2].prob, 0.2);
+
+    Json::Value json_obj;
+    Json::Value array_val(Json::arrayValue);
+    Json::Value item1(Json::objectValue);
+    item1["value"] = 2.0;
+    item1["prob"] = 0.5;
+    Json::Value item2(Json::objectValue);
+    item2["value"] = 5.0;
+    item2["prob"] = 0.5;
+    array_val.append(item1);
+    array_val.append(item2);
+    json_obj["clock_uncertainty_ms_epsilon"] = array_val;
+
+    performance::Environment parsed_env = performance::Environment::FromJson(json_obj);
+    ASSERT_EQ(parsed_env.kClockUncertaintyMsEpsilon.size(), 2u);
+    EXPECT_DOUBLE_EQ(parsed_env.kClockUncertaintyMsEpsilon[0].value, 2.0);
+    EXPECT_DOUBLE_EQ(parsed_env.kClockUncertaintyMsEpsilon[0].prob, 0.5);
+    EXPECT_DOUBLE_EQ(parsed_env.kClockUncertaintyMsEpsilon[1].value, 5.0);
+    EXPECT_DOUBLE_EQ(parsed_env.kClockUncertaintyMsEpsilon[1].prob, 0.5);
+}
+
 
 TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithOutputFilepaths) {
     const std::string config_filename = "test_output_paths_config.json";

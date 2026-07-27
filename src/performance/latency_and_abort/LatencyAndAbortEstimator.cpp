@@ -58,7 +58,7 @@ std::vector<std::shared_ptr<Latency>> LatencyAndAbortEstimator::GetOverallLatenc
 
     for (size_t i = 0; i < success_latencies.size(); ++i) {
         auto overall_dist = utils::CalculateExpectedTotalRuntimeWithRetries(
-            success_latencies[i], abort_latencies[i], abort_rates[i]
+            success_latencies[i], abort_latencies[i], abort_rates[i], GetBinSizeForOverallLatency()
         );
         overall_latencies.push_back(std::make_shared<DistributionOfLatency>(overall_dist));
     }

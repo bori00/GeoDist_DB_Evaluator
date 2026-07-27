@@ -19,7 +19,7 @@ int main(int argc, char* argv[]) {
   "models": [
     "DSQL",
     "SpannerNetworkingOnly",
-    "SpannerWithStallTime"
+    "SpannerWithCC"
   ]
 })";
         return 1;

@@ -2,7 +2,7 @@
 #include "BenchmarkConfig.h"
 #include "DSQLLatencyAndAbortEstimator.h"
 #include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
-#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SpannerWithCCLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBLatencyAndAbortEstimator.h"
 #include "SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h"
 #include "SingleRegionSpannerLatencyAndAbortEstimator.h"
@@ -30,9 +30,9 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config)
             AddModel("SpannerNetworkingOnly", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
                 return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
-        } else if (model_name == "SpannerWithStallTime") {
-            AddModel("SpannerWithStallTime", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload, env);
+        } else if (model_name == "SpannerWithCC") {
+            AddModel("SpannerWithCC", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+                return std::make_shared<SpannerWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, env);
             });
         } else if (model_name == "SingleRegionAuroraDB") {
             AddModel("SingleRegionAuroraDB", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
@@ -82,8 +82,8 @@ void LatencyBenchmark::AddDefaultModels() {
     AddModel("SpannerNetworkingOnly", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
-    AddModel("SpannerWithStallTime", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<SpannerWithStallTimeLatencyAndAbortEstimator>(std::move(db_size), workload, env);
+    AddModel("SpannerWithCC", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
+        return std::make_shared<SpannerWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
     AddModel("SingleRegionAuroraDB", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
         return std::make_shared<SingleRegionAuroraDBLatencyAndAbortEstimator>(std::move(db_size), workload, env);

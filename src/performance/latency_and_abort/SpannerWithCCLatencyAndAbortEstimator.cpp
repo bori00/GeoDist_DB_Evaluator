@@ -2,7 +2,7 @@
 // Created by bori on 6/27/26.
 //
 
-#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SpannerWithCCLatencyAndAbortEstimator.h"
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -21,7 +21,7 @@ namespace performance {
 
 
 
-BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
+BlockerLatencies SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const {
     BlockerLatencies bl;
     if (txn_type.GetAccessType() == TxnAccessType::RO) {
         bl.additional_latency_by_read_lock_ms = 0.0;
@@ -37,7 +37,7 @@ BlockerLatencies SpannerWithStallTimeLatencyAndAbortEstimator::GetAdditionalLate
     return bl;
 }
 
-PhaseConcurrentCounts SpannerWithStallTimeLatencyAndAbortEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) const {
+PhaseConcurrentCounts SpannerWithCCLatencyAndAbortEstimator::GetPhaseConcurrentCounts(const TxnType& txn_type, double arrival_rate_tps) const {
     PhaseConcurrentCounts cc;
     if (txn_type.GetAccessType() == TxnAccessType::RO) {
         cc.no_locks_1_concurrent_txn_count = 0.0;
@@ -61,7 +61,7 @@ PhaseConcurrentCounts SpannerWithStallTimeLatencyAndAbortEstimator::GetPhaseConc
     return cc;
 }
 
-std::vector<PhaseConcurrentCounts> SpannerWithStallTimeLatencyAndAbortEstimator::GetDiscountedConcurrentCounts(
+std::vector<PhaseConcurrentCounts> SpannerWithCCLatencyAndAbortEstimator::GetDiscountedConcurrentCounts(
     const std::vector<PhaseConcurrentCounts>& original_counts,
     const std::vector<double>& abort_rates) const {
 
@@ -76,7 +76,7 @@ std::vector<PhaseConcurrentCounts> SpannerWithStallTimeLatencyAndAbortEstimator:
     return discounted;
 }
 
-SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
+SpannerWithCCLatencyAndAbortEstimator::SpannerWithCCLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment)
     : LatencyAndAbortEstimator(db_size, workload, environment), networking_estimator(db_size, workload, environment) {
 
     double transaction_count_per_second = workload.kTxnPerSecond;
@@ -114,7 +114,8 @@ SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbor
         double base_abort_latency_ms = std::dynamic_pointer_cast<ConstantLatency>(base_abort_latencies[i])->kLatencyMs;
 
         if (access_type == TxnAccessType::RO) {
-            success_latencies[i] = std::make_shared<ConstantLatency>(base_success_latency_ms);
+            DistributionOfLatency read_safe_dist = GetAdditionalReadSafeTimestampWait(txn_type_A);
+            success_latencies[i] = std::make_shared<DistributionOfLatency>(read_safe_dist.Shift(base_success_latency_ms));
             abort_latencies[i] = std::make_shared<ConstantLatency>(base_abort_latency_ms);
         } else {
             DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(
@@ -176,7 +177,7 @@ SpannerWithStallTimeLatencyAndAbortEstimator::SpannerWithStallTimeLatencyAndAbor
     }
 }
 
-AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::CalculateAbortRateAndDistribution(
+AbortRateAndDistribution SpannerWithCCLatencyAndAbortEstimator::CalculateAbortRateAndDistribution(
     size_t aborted_idx,
     double success_latency_ms,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
@@ -303,7 +304,7 @@ AbortRateAndDistribution SpannerWithStallTimeLatencyAndAbortEstimator::Calculate
 }
 
 std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
-SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistributions(
+SpannerWithCCLatencyAndAbortEstimator::CalculateReadAndWriteStallDistributions(
     size_t blocked_idx,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
@@ -354,17 +355,71 @@ SpannerWithStallTimeLatencyAndAbortEstimator::CalculateReadAndWriteStallDistribu
     };
 }
 
-DistributionOfLatency SpannerWithStallTimeLatencyAndAbortEstimator::CalculateSuccessLatencyDistribution(
+DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatencyCausedByCommitWaitPenalty(const TxnType& txn_type) const {
+    double min_time_since_t_latest = 0;
+    if (txn_type.kTxnGeoCategory.kDataReplication == TransactionDataReplication::MRR) {
+        // if the data is multi-region replicated, then the coordinator leader took at least 1 WRTT to replicate the commit
+        // log after taking the t_latest and before deciding to commit
+        min_time_since_t_latest = kEnvironment.kWRTTMs;
+    } else if (txn_type.kTxnGeoCategory.kDistribution == TxnDataDistribution::MR) {
+        // we assume SRR here. But even then:
+        // if the Paxos leaders are in multiple regions, then it took at least 0.5 WRTT for the vote of the other leaders
+        // to arrive to the coordinator leader, after the coordinator leader took t_latest and before the coordinator leader deciding to commit
+        min_time_since_t_latest = 0.5 * kEnvironment.kWRTTMs;
+    }
+
+    auto& clock_uncertainty_dist = kEnvironment.kClockUncertaintyMsEpsilon;
+
+    std::map<double, double> commit_wait_penalty_to_prob;
+
+    for (auto& clock_uncertainty_and_prob : clock_uncertainty_dist) {
+        // Note: we need to wait until the selected t_latest is verifiably in the past.
+        // This means waiting for the length of the uncertainty window, which is of length 2 * epsilon.
+        double commit_wait_penalty = std::max(0.0,  2 * clock_uncertainty_and_prob.value - min_time_since_t_latest);
+        commit_wait_penalty_to_prob[commit_wait_penalty] += clock_uncertainty_and_prob.prob;
+    }
+
+    return DistributionOfLatency(commit_wait_penalty_to_prob);
+}
+
+DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalReadSafeTimestampWait(const TxnType& txn_type) const {
+    if (txn_type.kTxnGeoCategory.kDistribution == TxnDataDistribution::SR ||
+        (txn_type.kTxnGeoCategory.kDataReplication == TransactionDataReplication::SRR &&
+         txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Remote)) {
+        return DistributionOfLatency(std::map<double, double>{{0.0, 1.0}});
+    }
+
+    auto& clock_uncertainty_dist = kEnvironment.kClockUncertaintyMsEpsilon;
+    std::map<double, double> wait_to_prob;
+
+    for (auto& clock_uncertainty_and_prob : clock_uncertainty_dist) {
+        double wait = 2.0 * clock_uncertainty_and_prob.value;
+        wait_to_prob[wait] += clock_uncertainty_and_prob.prob;
+    }
+
+    return DistributionOfLatency(wait_to_prob);
+}
+
+DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::CalculateSuccessLatencyDistribution(
     size_t blocked_idx,
     double base_success_latency_ms,
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
+    const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
+    const auto& blocked_txn_type = blocked_txn.kTxnType;
+
     auto [dist_read_locks, dist_write_locks] = CalculateReadAndWriteStallDistributions(
         blocked_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
-    DistributionOfLatency additional_latency_dist = performance::utils::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
-    return additional_latency_dist.Shift(base_success_latency_ms);
+    DistributionOfLatency dist_commit_wait = GetAdditionalLatencyCausedByCommitWaitPenalty(blocked_txn_type);
+
+    DistributionOfLatency lock_stall_dist = performance::utils::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
+    DistributionOfLatency total_additional_latency_dist = performance::utils::ConvolveLatencyDistributions(
+        lock_stall_dist.GetDistribution(), dist_commit_wait.GetDistribution()
+    );
+
+    return total_additional_latency_dist.Shift(base_success_latency_ms);
 }
 }

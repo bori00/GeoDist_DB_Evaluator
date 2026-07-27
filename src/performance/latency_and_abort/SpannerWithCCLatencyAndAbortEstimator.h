@@ -19,6 +19,15 @@
 
 namespace performance {
 
+namespace spanner_config {
+/**
+ * These values are defined based on the Spanner paper: In our production environment, epsilon is typically a sawtooth function of time, varying
+ * from about 1 to 7 ms over each poll interval. The average epsilon is therefore 4 ms most of the time.
+ */
+inline const std::vector<ValueAndProb<double>>& kClockUncertaintyMsEpsilon = environment::kClockUncertaintyMsEpsilon;
+
+}
+
 struct BlockerLatencies {
     double additional_latency_by_read_lock_ms;   // RW conflict (expected: (d_read + d_write) / 2)
     double additional_latency_by_write_lock_ms;  // WR and WW conflicts (expected: d_write / 2)
@@ -36,11 +45,11 @@ struct AbortRateAndDistribution {
     DistributionOfLatency abort_latency_distribution;
 };
 
-class SpannerWithStallTimeLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
+class SpannerWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
     static constexpr double kAbortRateThreshold = 0.01;
 
-    SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
+    SpannerWithCCLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override {
         return success_latencies;
@@ -55,11 +64,29 @@ public:
     }
 
 private:
-    friend class SpannerWithStallTimeLatencyAndAbortEstimatorTest;
+    friend class SpannerWithCCLatencyAndAbortEstimatorTest;
 
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;
     std::vector<std::shared_ptr<AbortRate>> abort_rates;
+
+    /**
+     * @brief Computes the additional latency distribution caused by the commit wait penalty for a given txn type.
+     * Returns a distribution.
+     */
+    DistributionOfLatency GetAdditionalLatencyCausedByCommitWaitPenalty(const TxnType& txn_type) const;
+
+    /**
+     * @brief Computes the additional latency distribution caused by waiting for read safe timestamp on RO transactions.
+     * Returns 0 wait for Single-Region (SR) distributed transactions and SRR-Remote transactions.
+     * For all other multi-region distribution scenarios, applies a wait equal to 2 * epsilon.
+     * This is because,
+     * A. for SR txns we assume that the timestamp can be choses as the latest committest txn's timestamp
+     * at any of the involved shards, so clock uncertainty doesn't matter.
+     * B. for SRR-Remote txns we assumed in SpannerNetworkingOnly that the data is going to be read from remote Paxos
+     * leaders, requiring one WRTT, which will hide the impact of the clock uncertainty anyways.
+     */
+    DistributionOfLatency GetAdditionalReadSafeTimestampWait(const TxnType& txn_type) const;
 
     /**
      * @brief Calculates the expected number of concurrent transactions of the given transaction type 
@@ -72,9 +99,6 @@ private:
      *        a transaction of the given type if it blocks another transaction.
      */
     BlockerLatencies GetAdditionalLatencyCausedByBlockerTxn(const TxnType& txn_type) const;
-
-
-
 
 
     /**

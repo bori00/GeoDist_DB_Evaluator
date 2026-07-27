@@ -14,49 +14,11 @@
 #include "Workload.h"
 #include "DBSize.h"
 #include "AbortRate.h"
-#include "ConflictProbEvaluator.h"
+#include "ValueAndProb.h"
 #include "../workload/config/Environment.h"
 
 namespace performance {
 
-template <typename T>
-struct ValueAndProb {
-    T value;
-    double prob;
-
-    ValueAndProb(T v, double p) : value(v), prob(p) {}
-
-    ValueAndProb(const ValueAndProb &other)
-        : value(other.value),
-          prob(other.prob) {
-    }
-
-    ValueAndProb(ValueAndProb &&other) noexcept
-        : value(std::move(other.value)),
-          prob(other.prob) {
-    }
-
-    ValueAndProb & operator=(const ValueAndProb &other) {
-        if (this == &other)
-            return *this;
-        value = other.value;
-        prob = other.prob;
-        return *this;
-    }
-
-    ValueAndProb & operator=(ValueAndProb &&other) noexcept {
-        if (this == &other)
-            return *this;
-        value = std::move(other.value);
-        prob = other.prob;
-        return *this;
-    }
-
-    bool operator < (const ValueAndProb& other)
-    {
-        return this->value < other.value;
-    };
-};
 
 class Latency {
 public:
@@ -263,6 +225,10 @@ protected:
     //   - first index [i]: blocker transaction type index
     //   - second index [j]: blocked transaction type index
     std::vector<std::vector<ConflictProbability>> blocker_blocked_conflict_matrix_;
+
+    double GetBinSizeForOverallLatency() {
+        return std::min(10.0, kEnvironment.kWRTTMs / 10.0);
+    }
 
 private:
     int GetTransactionTypeIndex(const TxnType& txn_type) const;
