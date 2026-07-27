@@ -114,7 +114,8 @@ SpannerWithCCLatencyAndAbortEstimator::SpannerWithCCLatencyAndAbortEstimator(std
         double base_abort_latency_ms = std::dynamic_pointer_cast<ConstantLatency>(base_abort_latencies[i])->kLatencyMs;
 
         if (access_type == TxnAccessType::RO) {
-            success_latencies[i] = std::make_shared<ConstantLatency>(base_success_latency_ms);
+            DistributionOfLatency read_safe_dist = GetAdditionalReadSafeTimestampWait(txn_type_A);
+            success_latencies[i] = std::make_shared<DistributionOfLatency>(read_safe_dist.Shift(base_success_latency_ms));
             abort_latencies[i] = std::make_shared<ConstantLatency>(base_abort_latency_ms);
         } else {
             DistributionOfLatency success_latency_dist = CalculateSuccessLatencyDistribution(
@@ -379,6 +380,24 @@ DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatenc
     }
 
     return DistributionOfLatency(commit_wait_penalty_to_prob);
+}
+
+DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalReadSafeTimestampWait(const TxnType& txn_type) const {
+    if (txn_type.kTxnGeoCategory.kDistribution == TxnDataDistribution::SR ||
+        (txn_type.kTxnGeoCategory.kDataReplication == TransactionDataReplication::SRR &&
+         txn_type.kTxnGeoCategory.kLocality == TransactionLocality::Remote)) {
+        return DistributionOfLatency(std::map<double, double>{{0.0, 1.0}});
+    }
+
+    auto& clock_uncertainty_dist = kEnvironment.kClockUncertaintyMsEpsilon;
+    std::map<double, double> wait_to_prob;
+
+    for (auto& clock_uncertainty_and_prob : clock_uncertainty_dist) {
+        double wait = 2.0 * clock_uncertainty_and_prob.value;
+        wait_to_prob[wait] += clock_uncertainty_and_prob.prob;
+    }
+
+    return DistributionOfLatency(wait_to_prob);
 }
 
 DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::CalculateSuccessLatencyDistribution(

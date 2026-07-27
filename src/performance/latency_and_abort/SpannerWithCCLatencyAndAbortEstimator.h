@@ -77,6 +77,18 @@ private:
     DistributionOfLatency GetAdditionalLatencyCausedByCommitWaitPenalty(const TxnType& txn_type) const;
 
     /**
+     * @brief Computes the additional latency distribution caused by waiting for read safe timestamp on RO transactions.
+     * Returns 0 wait for Single-Region (SR) distributed transactions and SRR-Remote transactions.
+     * For all other multi-region distribution scenarios, applies a wait equal to 2 * epsilon.
+     * This is because,
+     * A. for SR txns we assume that the timestamp can be choses as the latest committest txn's timestamp
+     * at any of the involved shards, so clock uncertainty doesn't matter.
+     * B. for SRR-Remote txns we assumed in SpannerNetworkingOnly that the data is going to be read from remote Paxos
+     * leaders, requiring one WRTT, which will hide the impact of the clock uncertainty anyways.
+     */
+    DistributionOfLatency GetAdditionalReadSafeTimestampWait(const TxnType& txn_type) const;
+
+    /**
      * @brief Calculates the expected number of concurrent transactions of the given transaction type 
      *        in each lock/execution phase at any random time T.
      */

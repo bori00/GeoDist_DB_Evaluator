@@ -70,6 +70,12 @@ protected:
         const TxnType& txn_type) {
         return estimator.GetAdditionalLatencyCausedByCommitWaitPenalty(txn_type);
     }
+
+    static DistributionOfLatency CallGetAdditionalReadSafeTimestampWait(
+        const SpannerWithCCLatencyAndAbortEstimator& estimator,
+        const TxnType& txn_type) {
+        return estimator.GetAdditionalReadSafeTimestampWait(txn_type);
+    }
 };
 
 // 1. Verify that invalid category combinations throw std::invalid_argument when calculated during estimator initialization
@@ -100,13 +106,16 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
 
     TxnGeoCategory geo_a(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnGeoCategory geo_b(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnGeoCategory geo_c(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
 
     TxnType txn_a(geo_a, access_pattern_sr);
     TxnType txn_b(geo_b, access_pattern_mr);
+    TxnType txn_c(geo_c, access_pattern_mr);
 
     std::vector<TxnTypeAndData> txn_types = {
-        {txn_a, 0.5},
-        {txn_b, 0.5}
+        {txn_a, 0.33},
+        {txn_b, 0.33},
+        {txn_c, 0.34}
     };
     Workload workload(10, txn_types);
 
@@ -116,25 +125,35 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
     auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
 
-    ASSERT_EQ(success_latencies.size(), 2);
-    ASSERT_EQ(abort_latencies.size(), 2);
-    ASSERT_EQ(abort_rates.size(), 2);
+    ASSERT_EQ(success_latencies.size(), 3);
+    ASSERT_EQ(abort_latencies.size(), 3);
+    ASSERT_EQ(abort_rates.size(), 3);
 
-    auto const_lat_succ_a = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[0]);
-    auto const_lat_succ_b = std::dynamic_pointer_cast<ConstantLatency>(success_latencies[1]);
+    auto dist_lat_succ_a = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[0]);
+    auto dist_lat_succ_b = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[1]);
+    auto dist_lat_succ_c = std::dynamic_pointer_cast<DistributionOfLatency>(success_latencies[2]);
 
-    ASSERT_NE(const_lat_succ_a, nullptr);
-    ASSERT_NE(const_lat_succ_b, nullptr);
+    ASSERT_NE(dist_lat_succ_a, nullptr);
+    ASSERT_NE(dist_lat_succ_b, nullptr);
+    ASSERT_NE(dist_lat_succ_c, nullptr);
 
-    // SR, Home RO Latency: 12.0 ms base latency (no commit wait penalty for RO transactions)
-    EXPECT_DOUBLE_EQ(const_lat_succ_a->kLatencyMs, 12.0);
+    // SR, Home RO Latency: 12.0 ms base + 0.0 ms read safe timestamp wait (SR distribution) -> average 12.0 ms
+    EXPECT_DOUBLE_EQ(dist_lat_succ_a->GetAverage(), 12.0);
+    const auto& vps_a = dist_lat_succ_a->GetDistribution();
+    ASSERT_EQ(vps_a.size(), 1u);
+    EXPECT_DOUBLE_EQ(vps_a[0].value, 12.0);
+    EXPECT_DOUBLE_EQ(vps_a[0].prob, 1.0);
 
-    // MR, Remote RO Latency: 112.0 ms base latency (no commit wait penalty for RO transactions)
-    EXPECT_DOUBLE_EQ(const_lat_succ_b->kLatencyMs, 112.0);
+    // MR, Remote MRR RO Latency: 112.0 ms base + 2*epsilon wait (2.0, 8.0, 14.0 ms) -> average 120.0 ms
+    EXPECT_DOUBLE_EQ(dist_lat_succ_b->GetAverage(), 120.0);
+
+    // MR, Remote SRR RO Latency (SRR-Remote): 212.0 ms base + 0.0 ms wait -> average 212.0 ms
+    EXPECT_DOUBLE_EQ(dist_lat_succ_c->GetAverage(), 212.0);
 
     // Verify RO transaction abort rates are 0.0
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.0);
     EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.0);
+    EXPECT_DOUBLE_EQ(abort_rates[2]->GetRate(0), 0.0);
 }
 
 // 5. Test GetPhaseConcurrentCounts function
@@ -781,6 +800,60 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByCo
     EXPECT_DOUBLE_EQ(vps_custom[2].value, 12.0); // max(0, 2 * 7.0 - 2.0) = 12.0
     EXPECT_DOUBLE_EQ(vps_custom[2].prob, 0.2);
     EXPECT_DOUBLE_EQ(dist_custom.GetAverage(), 6.0);
+}
+
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalReadSafeTimestampWaitTest) {
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
+
+    // 1. SRR + Remote (SRR-Remote) -> 0.0 ms wait
+    TxnGeoCategory geo_srr_remote(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::SRR);
+    TxnType txn_srr_remote(geo_srr_remote, access_pattern);
+
+    // 2. SR distribution -> 0.0 ms wait
+    TxnGeoCategory geo_sr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnType txn_sr(geo_sr, access_pattern);
+
+    // 3. MRR + Remote + MR distribution (not SRR-Remote and not SR) -> 2*epsilon wait
+    TxnGeoCategory geo_mrr_remote(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnType txn_mrr_remote(geo_mrr_remote, access_pattern);
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {txn_srr_remote, 0.33},
+        {txn_sr, 0.33},
+        {txn_mrr_remote, 0.34}
+    };
+    Workload workload(10, txn_types);
+
+    Environment env(6, 6, 6, 200, {{1.0, 0.2}, {4.0, 0.6}, {7.0, 0.2}});
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload, env);
+
+    // SRR-Remote: wait is 0.0 ms (p=1.0)
+    DistributionOfLatency dist_srr_remote = CallGetAdditionalReadSafeTimestampWait(estimator, txn_srr_remote);
+    const auto& vps_remote = dist_srr_remote.GetDistribution();
+    ASSERT_EQ(vps_remote.size(), 1u);
+    EXPECT_DOUBLE_EQ(vps_remote[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(vps_remote[0].prob, 1.0);
+
+    // SR distribution: wait is 0.0 ms (p=1.0)
+    DistributionOfLatency dist_sr = CallGetAdditionalReadSafeTimestampWait(estimator, txn_sr);
+    const auto& vps_sr = dist_sr.GetDistribution();
+    ASSERT_EQ(vps_sr.size(), 1u);
+    EXPECT_DOUBLE_EQ(vps_sr[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(vps_sr[0].prob, 1.0);
+
+    // Non SRR-Remote and MR distribution: wait is 2*epsilon -> 2.0 (p=0.2), 8.0 (p=0.6), 14.0 (p=0.2)
+    DistributionOfLatency dist_mrr_remote = CallGetAdditionalReadSafeTimestampWait(estimator, txn_mrr_remote);
+    const auto& vps_mrr = dist_mrr_remote.GetDistribution();
+    ASSERT_EQ(vps_mrr.size(), 3u);
+    EXPECT_DOUBLE_EQ(vps_mrr[0].value, 2.0);
+    EXPECT_DOUBLE_EQ(vps_mrr[0].prob, 0.2);
+    EXPECT_DOUBLE_EQ(vps_mrr[1].value, 8.0);
+    EXPECT_DOUBLE_EQ(vps_mrr[1].prob, 0.6);
+    EXPECT_DOUBLE_EQ(vps_mrr[2].value, 14.0);
+    EXPECT_DOUBLE_EQ(vps_mrr[2].prob, 0.2);
+    EXPECT_DOUBLE_EQ(dist_mrr_remote.GetAverage(), 8.0);
 }
 
 }
