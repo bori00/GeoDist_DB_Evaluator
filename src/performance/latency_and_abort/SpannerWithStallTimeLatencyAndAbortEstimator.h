@@ -19,6 +19,19 @@
 
 namespace performance {
 
+namespace spanner_config {
+/**
+ * These values are defined based on the Spanner paper: In our production environment, epsilon is typically a sawtooth function of time, varying
+ * from about 1 to 7 ms over each poll interval. The average epsilon is therefore 4 ms most of the time.
+ */
+inline const std::vector<ValueAndProb<double>> kClockUncertaintyMsEpsilon = {
+{1., 0.2},
+{4, 0.6},
+{7, 0.2}
+};
+
+}
+
 struct BlockerLatencies {
     double additional_latency_by_read_lock_ms;   // RW conflict (expected: (d_read + d_write) / 2)
     double additional_latency_by_write_lock_ms;  // WR and WW conflicts (expected: d_write / 2)
