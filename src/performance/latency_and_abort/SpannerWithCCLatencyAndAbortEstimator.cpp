@@ -385,11 +385,20 @@ DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::CalculateSuccessLat
     const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
     const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) const {
 
+    const auto& blocked_txn = kWorkload.kTxnTypes[blocked_idx];
+    const auto& blocked_txn_type = blocked_txn.kTxnType;
+
     auto [dist_read_locks, dist_write_locks] = CalculateReadAndWriteStallDistributions(
         blocked_idx, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
-    DistributionOfLatency additional_latency_dist = performance::utils::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
-    return additional_latency_dist.Shift(base_success_latency_ms);
+    DistributionOfLatency dist_commit_wait = GetAdditionalLatencyCausedByCommitWaitPenalty(blocked_txn_type);
+
+    DistributionOfLatency lock_stall_dist = performance::utils::ConvolveLatencyDistributions(dist_read_locks, dist_write_locks);
+    DistributionOfLatency total_additional_latency_dist = performance::utils::ConvolveLatencyDistributions(
+        lock_stall_dist.GetDistribution(), dist_commit_wait.GetDistribution()
+    );
+
+    return total_additional_latency_dist.Shift(base_success_latency_ms);
 }
 }

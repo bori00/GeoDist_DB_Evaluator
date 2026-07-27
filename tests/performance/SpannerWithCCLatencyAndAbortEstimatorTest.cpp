@@ -475,50 +475,44 @@ TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateSuccessLatencyDistrib
     std::vector<PhaseConcurrentCounts> txn_concurrent_counts(2);
     txn_concurrent_counts[1] = {0.0, 1.0, 2.0, 0.0};
 
-    // Intuitively:
     // Base success latency = 18.0 ms
-    // Read stall distribution = { (0.0, 0.25), (303.0, 0.75) } (in ms)
-    // Write stall distribution = { (0.0, 0.03456), (303.0, 0.18144), (406.0, 0.784) } (in ms)
+    // Lock stall convolved distribution shifted by 18ms:
+    // - 18.0 ms (prob = 0.00864)
+    // - 321.0 ms (prob = 0.07128)
+    // - 424.0 ms (prob = 0.196)
+    // - 624.0 ms (prob = 0.13608)
+    // - 727.0 ms (prob = 0.588)
     //
-    // Joint convolved distribution (shifted by 18.0 ms):
-    // - 0.0 + 0.0 = 0.0 ms -> shifted = 18.0 ms (prob = 0.25 * 0.03456 = 0.00864)
-    // - 0.0 + 303.0 = 303.0 ms -> shifted = 321.0 ms (prob = 0.25 * 0.18144 + 0.75 * 0.03456 = 0.07128)
-    // - 0.0 + 406.0 = 406.0 ms -> shifted = 424.0 ms (prob = 0.25 * 0.784 = 0.196)
-    // - 303.0 + 0.0 = 303.0 ms -> shifted = 321.0 ms (prob = 0.07128 overall)
-    // - 303.0 + 303.0 = 606.0 ms -> shifted = 624.0 ms (prob = 0.75 * 0.18144 = 0.13608)
-    // - 303.0 + 406.0 = 709.0 ms -> shifted = 727.0 ms (prob = 0.75 * 0.784 = 0.588)
-    //
-    // Unique outcomes:
-    // - 18.0 ms: prob = 0.00864 (cumulative: 0.00864)
-    // - 321.0 ms: prob = 0.07128 (cumulative: 0.07992)
-    // - 424.0 ms: prob = 0.196 (cumulative: 0.27592)
-    // - 624.0 ms: prob = 0.13608 (cumulative: 0.412)
-    // - 727.0 ms: prob = 0.588 (cumulative: 1.00)
-    //
-    // Percentiles (valid boundaries: 0.25, 0.50, 0.75, 0.90, 0.99, 1.0):
-    // - 25% percentile (boundary 0.25) <= 0.27592 (since 0.25 > 0.07992) -> 424.0 ms
-    // - 50% percentile (boundary 0.50) <= 1.00 (since 0.50 > 0.412) -> 727.0 ms
-    // - 90% percentile (boundary 0.90) <= 1.00 -> 727.0 ms
+    // Commit wait penalty for txn_a (SRR, SR) = { (1.0, 0.2), (4.0, 0.6), (7.0, 0.2) }
+    // Convolved total success latency distribution has 15 outcomes:
+    // - 19.0 ms, 22.0 ms, 25.0 ms (from 18.0 ms)
+    // - 322.0 ms, 325.0 ms, 328.0 ms (from 321.0 ms)
+    // - 425.0 ms, 428.0 ms, 431.0 ms (from 424.0 ms)
+    // - 625.0 ms, 628.0 ms, 631.0 ms (from 624.0 ms)
+    // - 728.0 ms, 731.0 ms, 734.0 ms (from 727.0 ms)
     DistributionOfLatency dist = CallCalculateSuccessLatencyDistribution(
         estimator, 0, 18.0, txn_concurrent_counts, blocker_blocked_conflict_matrix
     );
 
     auto actual_dist = dist.GetDistribution();
-    ASSERT_EQ(actual_dist.size(), 5);
-    EXPECT_DOUBLE_EQ(actual_dist[0].value, 18.0);
-    EXPECT_NEAR(actual_dist[0].prob, 0.00864, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[1].value, 321.0);
-    EXPECT_NEAR(actual_dist[1].prob, 0.07128, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[2].value, 424.0);
-    EXPECT_NEAR(actual_dist[2].prob, 0.196, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[3].value, 624.0);
-    EXPECT_NEAR(actual_dist[3].prob, 0.13608, 1e-6);
-    EXPECT_DOUBLE_EQ(actual_dist[4].value, 727.0);
-    EXPECT_NEAR(actual_dist[4].prob, 0.588, 1e-6);
+    ASSERT_EQ(actual_dist.size(), 15u);
+    EXPECT_DOUBLE_EQ(actual_dist[0].value, 19.0);
+    EXPECT_NEAR(actual_dist[0].prob, 0.001728, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[1].value, 22.0);
+    EXPECT_NEAR(actual_dist[1].prob, 0.005184, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[2].value, 25.0);
+    EXPECT_NEAR(actual_dist[2].prob, 0.001728, 1e-6);
 
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 424.0);
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 727.0);
-    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 727.0);
+    EXPECT_DOUBLE_EQ(actual_dist[12].value, 728.0);
+    EXPECT_NEAR(actual_dist[12].prob, 0.1176, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[13].value, 731.0);
+    EXPECT_NEAR(actual_dist[13].prob, 0.3528, 1e-6);
+    EXPECT_DOUBLE_EQ(actual_dist[14].value, 734.0);
+    EXPECT_NEAR(actual_dist[14].prob, 0.1176, 1e-6);
+
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.25), 431.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.50), 728.0);
+    EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 734.0);
 }
 
 TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateAbortLatencyDistributionTest) {
