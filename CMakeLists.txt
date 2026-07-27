@@ -69,8 +69,8 @@ add_library(performance
         src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.cpp
         src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SpannerWithStallTimeLatencyAndAbortEstimator.h
+        src/performance/latency_and_abort/SpannerWithCCLatencyAndAbortEstimator.cpp
+        src/performance/latency_and_abort/SpannerWithCCLatencyAndAbortEstimator.h
         src/performance/latency_and_abort/latency_utils.cpp
         src/performance/latency_and_abort/latency_utils.h
         src/performance/latency_and_abort/math_utils.cpp
@@ -155,7 +155,7 @@ add_executable(reliability_tests
         tests/performance/DSQLLatencyAndAbortEstimatorTest.cpp
         tests/performance/SingleRegionAuroraDBLatencyAndAbortEstimatorTest.cpp
         tests/performance/SpannerNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
-        tests/performance/SpannerWithStallTimeLatencyAndAbortEstimatorTest.cpp
+        tests/performance/SpannerWithCCLatencyAndAbortEstimatorTest.cpp
         tests/performance/latency_utils_test.cpp
         tests/performance/WorkloadJsonReaderTest.cpp
         tests/performance/LatencyBenchmarkTest.cpp

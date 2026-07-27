@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include "SingleRegionSpannerLatencyAndAbortEstimator.h"
-#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SpannerWithCCLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
 #include <memory>
@@ -36,7 +36,7 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, DelegatesAllCallsToSpann
     Environment test_env(10, 12, 14, 200);
 
     SingleRegionSpannerLatencyAndAbortEstimator single_region_spanner(db_size, workload, test_env);
-    SpannerWithStallTimeLatencyAndAbortEstimator spanner_direct(db_size, CallCreateSingleRegionWorkload(workload), test_env);
+    SpannerWithCCLatencyAndAbortEstimator spanner_direct(db_size, CallCreateSingleRegionWorkload(workload), test_env);
 
     auto sr_success = single_region_spanner.GetSuccessLatencyForTransactionTypes();
     auto dir_success = spanner_direct.GetSuccessLatencyForTransactionTypes();

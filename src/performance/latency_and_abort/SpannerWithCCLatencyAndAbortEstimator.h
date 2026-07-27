@@ -45,11 +45,11 @@ struct AbortRateAndDistribution {
     DistributionOfLatency abort_latency_distribution;
 };
 
-class SpannerWithStallTimeLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
+class SpannerWithCCLatencyAndAbortEstimator : public LatencyAndAbortEstimator {
 public:
     static constexpr double kAbortRateThreshold = 0.01;
 
-    SpannerWithStallTimeLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
+    SpannerWithCCLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     std::vector<std::shared_ptr<Latency>> GetSuccessLatencyForTransactionTypes() const override {
         return success_latencies;
@@ -64,7 +64,7 @@ public:
     }
 
 private:
-    friend class SpannerWithStallTimeLatencyAndAbortEstimatorTest;
+    friend class SpannerWithCCLatencyAndAbortEstimatorTest;
 
     std::vector<std::shared_ptr<Latency>> success_latencies;
     std::vector<std::shared_ptr<Latency>> abort_latencies;

@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "SpannerWithStallTimeLatencyAndAbortEstimator.h"
+#include "SpannerWithCCLatencyAndAbortEstimator.h"
 #include "Workload.h"
 #include "TxnType.h"
 #include "latency_utils.h"
@@ -11,13 +11,13 @@
 
 namespace performance {
 
-class SpannerWithStallTimeLatencyAndAbortEstimatorTest : public ::testing::Test {
+class SpannerWithCCLatencyAndAbortEstimatorTest : public ::testing::Test {
 protected:
-    static PhaseConcurrentCounts CallGetPhaseConcurrentCounts(const SpannerWithStallTimeLatencyAndAbortEstimator& estimator, const TxnType& txn_type, double arrival_rate_tps) {
+    static PhaseConcurrentCounts CallGetPhaseConcurrentCounts(const SpannerWithCCLatencyAndAbortEstimator& estimator, const TxnType& txn_type, double arrival_rate_tps) {
         return estimator.GetPhaseConcurrentCounts(txn_type, arrival_rate_tps);
     }
 
-    static BlockerLatencies CallGetAdditionalLatencyCausedByBlockerTxn(const SpannerWithStallTimeLatencyAndAbortEstimator& estimator, const TxnType& txn_type) {
+    static BlockerLatencies CallGetAdditionalLatencyCausedByBlockerTxn(const SpannerWithCCLatencyAndAbortEstimator& estimator, const TxnType& txn_type) {
         return estimator.GetAdditionalLatencyCausedByBlockerTxn(txn_type);
     }
 
@@ -32,7 +32,7 @@ protected:
     }
 
     static AbortRateAndDistribution CallCalculateAbortRateAndDistribution(
-        const SpannerWithStallTimeLatencyAndAbortEstimator& estimator,
+        const SpannerWithCCLatencyAndAbortEstimator& estimator,
         size_t aborted_idx,
         double success_latency_ms,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
@@ -42,7 +42,7 @@ protected:
 
     static std::pair<std::vector<ValueAndProb<double>>, std::vector<ValueAndProb<double>>>
     CallCalculateReadAndWriteStallDistributions(
-        const SpannerWithStallTimeLatencyAndAbortEstimator& estimator,
+        const SpannerWithCCLatencyAndAbortEstimator& estimator,
         size_t blocked_idx,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
         const std::vector<std::vector<ConflictProbability>>& blocker_blocked_conflict_matrix) {
@@ -50,7 +50,7 @@ protected:
     }
 
     static DistributionOfLatency CallCalculateSuccessLatencyDistribution(
-        const SpannerWithStallTimeLatencyAndAbortEstimator& estimator,
+        const SpannerWithCCLatencyAndAbortEstimator& estimator,
         size_t blocked_idx,
         double base_success_latency_ms,
         const std::vector<PhaseConcurrentCounts>& txn_concurrent_counts,
@@ -59,7 +59,7 @@ protected:
     }
 
     static std::vector<PhaseConcurrentCounts> CallGetDiscountedConcurrentCounts(
-        const SpannerWithStallTimeLatencyAndAbortEstimator& estimator,
+        const SpannerWithCCLatencyAndAbortEstimator& estimator,
         const std::vector<PhaseConcurrentCounts>& original_counts,
         const std::vector<double>& abort_rates) {
         return estimator.GetDiscountedConcurrentCounts(original_counts, abort_rates);
@@ -67,7 +67,7 @@ protected:
 };
 
 // 1. Verify that invalid category combinations throw std::invalid_argument when calculated during estimator initialization
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, InvalidCategoryThrows) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, InvalidCategoryThrows) {
     TxnGeoCategory invalid_geo(TxnDataDistribution::SR, static_cast<TransactionLocality::Value>(99), TransactionDataReplication::SRR);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -80,12 +80,12 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, InvalidCategoryThrows) 
     Workload workload(10, txn_types);
 
     EXPECT_THROW({
-        SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+        SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
     }, std::invalid_argument);
 }
 
 // 2. Verify RO transaction latencies and abort probability (both should be constant and zero-aborted)
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, ROTransactionsVerification) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
 
     auto ro_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(2, 0); // read-only pattern
@@ -104,7 +104,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ROTransactionsVerificat
     };
     Workload workload(10, txn_types);
 
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     auto success_latencies = estimator.GetSuccessLatencyForTransactionTypes();
     auto abort_latencies = estimator.GetAbortLatencyForTransactionTypes();
@@ -132,7 +132,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ROTransactionsVerificat
 }
 
 // 5. Test GetPhaseConcurrentCounts function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetPhaseConcurrentCountsTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetPhaseConcurrentCountsTest) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo_mr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
@@ -148,7 +148,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetPhaseConcurrentCount
         {txn_sr_home, 0.5}
     };
     Workload workload(20, txn_types);
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     // 1. For txn_mr at arrival rate = 10.0 tps:
     // - no_locks_1: 10 tps * 0.106s = 1.06 concurrent txns
@@ -176,7 +176,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetPhaseConcurrentCount
 }
 
 // 6. Test GetAdditionalLatencyCausedByBlockerTxn function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByBlockerTxnTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetAdditionalLatencyCausedByBlockerTxnTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -192,7 +192,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetAdditionalLatencyCau
         {txn_sr_home, 0.5}
     };
     Workload workload(10, txn_types);
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     // 1. Spanner key MRR, MR, Remote has phase durations:
     // - only_read_locks (d_read) = 1.0 * WRTT + compute_time = 1.0 * 200 ms + 6.0 ms = 206 ms
@@ -220,7 +220,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetAdditionalLatencyCau
 }
 
 // 7. Test CalculateMaxLatencyDistribution function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateMaxLatencyDistributionTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateMaxLatencyDistributionTest) {
     // Intuitively:
     // If we have two independent conflict events:
     // - Event 1: latency = 2.0, probability = 0.3
@@ -251,7 +251,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateMaxLatencyDist
 }
 
 // 8. Test ConvolveLatencyDistributions function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ConvolveLatencyDistributionsTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, ConvolveLatencyDistributionsTest) {
     // Intuitively:
     // If read locks stall distribution is: { (0.0, 0.7), (400.0, 0.3) } (in ms)
     // And write locks stall distribution is: { (0.0, 0.8), (300.0, 0.2) } (in ms)
@@ -297,7 +297,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, ConvolveLatencyDistribu
 }
 
 // 9. Test CalculateAbortRate function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortRateTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateAbortRateTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -314,7 +314,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortRateTest)
         {txn_b, 0.5}
     };
     Workload workload(10, txn_types);
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     // blocker_blocked_conflict_matrix[blocker][blocked]:
     // Blocked is txn A (index 0), Blocker (Aborter) is txn B (index 1).
@@ -364,7 +364,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortRateTest)
 }
 
 // 10. Test CalculateReadAndWriteStallDistributions function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteStallDistributionsTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateReadAndWriteStallDistributionsTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -381,7 +381,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteSt
         {txn_b, 0.5}
     };
     Workload workload(10, txn_types);
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     // blocker_blocked_conflict_matrix[blocker][blocked]:
     // Blocked is A (index 0), Blocker is B (index 1).
@@ -436,7 +436,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateReadAndWriteSt
 }
 
 // 11. Test CalculateSuccessLatencyDistribution function
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateSuccessLatencyDistributionTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateSuccessLatencyDistributionTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -453,7 +453,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateSuccessLatency
         {txn_b, 0.5}
     };
     Workload workload(10, txn_types);
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     // Mock Injection
     // blocker_blocked_conflict_matrix[blocker][blocked]:
@@ -515,7 +515,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateSuccessLatency
     EXPECT_DOUBLE_EQ(dist.GetPercentile(0.90), 727.0);
 }
 
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDistributionTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, CalculateAbortLatencyDistributionTest) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
     TxnGeoCategory geo(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
@@ -525,7 +525,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
     Workload workload(10, txn_types);
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
 
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     std::vector<PhaseConcurrentCounts> txn_concurrent_counts(1);
     txn_concurrent_counts[0] = { 2.0, 3.0, 4.0, 5.0 };
@@ -576,7 +576,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, CalculateAbortLatencyDi
     EXPECT_NEAR(abort_dist[1].prob, 0.6225037, 1e-5);
 }
 
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, IterativeAbortRatesTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -587,7 +587,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest
     // Large transaction rate to ensure high contention
     Workload workload(500, txn_types);
 
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
     ASSERT_EQ(abort_rates.size(), 1);
@@ -654,7 +654,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, IterativeAbortRatesTest
     EXPECT_DOUBLE_EQ(rate_ptr->GetRate(100), rate_ptr->GetAttemptRates().back());
 }
 
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrentCountsTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetDiscountedConcurrentCountsTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -664,7 +664,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrent
     std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
     Workload workload(10, txn_types);
 
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     // Verify GetDiscountedConcurrentCounts helper via CallGetDiscountedConcurrentCounts
     // scaling: type 0 by 0.3, type 1 by 0.6
@@ -689,7 +689,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetDiscountedConcurrent
     EXPECT_DOUBLE_EQ(discounted[1].no_locks_2_concurrent_txn_count, 240.0);
 }
 
-TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {
+TEST_F(SpannerWithCCLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {
     auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
@@ -699,7 +699,7 @@ TEST_F(SpannerWithStallTimeLatencyAndAbortEstimatorTest, GetOverallLatencyForTra
     std::vector<TxnTypeAndData> txn_types = { {txn_type, 1.0} };
     Workload workload(10, txn_types);
 
-    SpannerWithStallTimeLatencyAndAbortEstimator estimator(db_size, workload);
+    SpannerWithCCLatencyAndAbortEstimator estimator(db_size, workload);
 
     auto overall_latencies = estimator.GetOverallLatencyForTransactionTypes();
     ASSERT_EQ(overall_latencies.size(), 1);

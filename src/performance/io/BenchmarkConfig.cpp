@@ -105,7 +105,7 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
         static const std::set<std::string> kSupportedModels = {
             "DSQL",
             "SpannerNetworkingOnly",
-            "SpannerWithStallTime",
+            "SpannerWithCC",
             "SingleRegionAuroraDB",
             "SingleRegionAuroraDBWithInternalRetry",
             "SingleRegionSpanner",
