@@ -85,6 +85,11 @@ public:
 
         auto& lock_of_key = GetLocksOfKey(key);
 
+        // Pop all aborted transactions from top of waiting_queue
+        while (!lock_of_key.waiting_queue.empty() && lock_of_key.waiting_queue.top().txn->is_aborted) {
+            lock_of_key.waiting_queue.pop();
+        }
+
         if (!lock_of_key.waiting_queue.empty()) {
             const auto& top_req = lock_of_key.waiting_queue.top();
 
@@ -93,9 +98,6 @@ public:
                 auto writer = top_req.txn;
                 lock_of_key.current_writer = writer;
                 lock_of_key.waiting_queue.pop();
-                if (lock_of_key.num_waiting_writers > 0) {
-                    --lock_of_key.num_waiting_writers;
-                }
 
                 if (writer->write_keys_to_acquire_count_ <= 0) {
                     throw std::runtime_error("Transaction " + std::to_string(writer->txn_id) +
@@ -109,8 +111,16 @@ public:
                 }
             } else if (lock_of_key.state == LockState::None || lock_of_key.state == LockState::Read) {
                 lock_of_key.state = LockState::Read;
-                while (!lock_of_key.waiting_queue.empty() &&
-                       lock_of_key.waiting_queue.top().type == LockAccessType::Read) {
+                while (!lock_of_key.waiting_queue.empty()) {
+                    if (lock_of_key.waiting_queue.top().txn->is_aborted) {
+                        lock_of_key.waiting_queue.pop();
+                        continue;
+                    }
+
+                    if (lock_of_key.waiting_queue.top().type != LockAccessType::Read) {
+                        break;
+                    }
+
                     auto reader_txn = lock_of_key.waiting_queue.top().txn;
                     lock_of_key.waiting_queue.pop();
                     lock_of_key.current_readers.insert(reader_txn);
@@ -170,7 +180,6 @@ public:
         // After the aborts, place the new txn in the PQ
         if (is_write) {
             lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Write});
-            ++lock_of_key.num_waiting_writers;
         } else {
             lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Read});
         }

@@ -43,7 +43,6 @@ struct LockRequestPriorityCompare {
 class LocksOfKey {
 public:
     LockState state{LockState::None};
-    size_t num_waiting_writers{0};
 
     std::shared_ptr<Transaction> current_writer{nullptr};
     std::set<std::shared_ptr<Transaction>, TxnPtrCompare> current_readers;
