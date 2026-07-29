@@ -82,7 +82,7 @@ public:
         if (lock_of_key.state == LockState::None) {
             if (!lock_of_key.waiting_for_write_queue.empty()) {
                 lock_of_key.state = LockState::Write;
-                auto writer = lock_of_key.waiting_for_write_queue.front();
+                auto writer = lock_of_key.waiting_for_write_queue.top();
                 if (writer->write_keys_to_acquire_count_ <= 0) {
                     throw std::runtime_error("Transaction " + std::to_string(writer->txn_id) +
                                              " write_keys_to_acquire_count_ is <= 0 (" +
@@ -147,7 +147,7 @@ public:
         for (const auto& key : txn.write_keys) {
             const auto& lock_of_key = GetLocksOfKey(key);
             if (lock_of_key.waiting_for_write_queue.empty() ||
-                lock_of_key.waiting_for_write_queue.front()->txn_id != txn.txn_id) {
+                lock_of_key.waiting_for_write_queue.top()->txn_id != txn.txn_id) {
                 throw std::runtime_error("Transaction " + std::to_string(txn.txn_id) +
                                          " is not at the head of the write queue for table '" +
                                          key.table_name + "', region " + std::to_string(key.region) +

@@ -22,21 +22,20 @@ int main(int argc, char* argv[]) {
 
     Key key1{"users", 0, 42};
 
-    auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 100.5);
+    // txn1 requested earlier in physical time, but has later start_timestamp = 200.0
+    auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{}, std::vector<Key>{key1}, 200.0);
+    // txn2 requested later in physical time, but has earlier start_timestamp = 100.0
+    auto txn2 = std::make_shared<Transaction>(102, TxnCategory(10.0, 20.0), std::vector<Key>{}, std::vector<Key>{key1}, 100.0);
 
-    std::cout << "Txn 101 initial state:" << std::endl;
-    std::cout << "  Start timestamp: " << txn1->start_timestamp << std::endl;
-    std::cout << "  End timestamp has value: " << (txn1->end_timestamp.has_value() ? "YES" : "NO") << std::endl;
-    std::cout << "  Is aborted: " << (txn1->is_aborted ? "YES" : "NO") << std::endl;
+    // Push txn1 first, then txn2
+    locking_system.RequestLock(txn1, key1, true);
+    locking_system.RequestLock(txn2, key1, true);
 
-    // Mutate end_timestamp and is_aborted on const reference/pointer
-    txn1->end_timestamp = 125.0;
-    txn1->is_aborted = true;
-
-    std::cout << "\nTxn 101 updated state:" << std::endl;
-    std::cout << "  Start timestamp: " << txn1->start_timestamp << std::endl;
-    std::cout << "  End timestamp: " << txn1->end_timestamp.value() << std::endl;
-    std::cout << "  Is aborted: " << (txn1->is_aborted ? "YES" : "NO") << std::endl;
+    const auto& key_locks = locking_system.GetLocksOfKey(key1);
+    std::cout << "Priority Queue size for write lock: " << key_locks.waiting_for_write_queue.size() << std::endl;
+    std::cout << "Top Transaction ID (should be Txn 102 with timestamp 100.0): "
+              << key_locks.waiting_for_write_queue.top()->txn_id
+              << " (start_timestamp: " << key_locks.waiting_for_write_queue.top()->start_timestamp << ")" << std::endl;
 
     return 0;
 }
