@@ -78,9 +78,9 @@ public:
     }
 
     void ReleaseLocks(const Transaction& txn) {
-        // Pass 1: Verify write locks
+        // Pass 1: Verify write locks. Release them
         for (const auto& key : txn.write_keys) {
-            const auto& lock_of_key = GetLocksOfKey(key);
+            auto& lock_of_key = GetLocksOfKey(key);
             if (lock_of_key.waiting_for_write_queue.empty() ||
                 lock_of_key.waiting_for_write_queue.front()->txn_id != txn.txn_id) {
                 throw std::runtime_error("Transaction " + std::to_string(txn.txn_id) +
@@ -88,6 +88,7 @@ public:
                                          key.table_name + "', region " + std::to_string(key.region) +
                                          ", key " + std::to_string(key.key_id));
             }
+            lock_of_key.waiting_for_write_queue.pop();
         }
 
         // Pass 2: Release read locks
@@ -96,30 +97,6 @@ public:
             std::erase_if(lock_of_key.waiting_for_read_set, [&](const auto& ptr) {
                 return ptr->txn_id == txn.txn_id;
             });
-
-            if (lock_of_key.waiting_for_read_set.empty()) {
-                if (!lock_of_key.waiting_for_write_queue.empty()) {
-                    lock_of_key.state = LockState::Write;
-                } else {
-                    lock_of_key.state = LockState::None;
-                }
-            } else {
-                lock_of_key.state = LockState::Read;
-            }
-        }
-
-        // Pass 2 (cont): Release write locks
-        for (const auto& key : txn.write_keys) {
-            auto& lock_of_key = GetLocksOfKey(key);
-            lock_of_key.waiting_for_write_queue.pop();
-
-            if (!lock_of_key.waiting_for_read_set.empty()) {
-                lock_of_key.state = LockState::Read;
-            } else if (!lock_of_key.waiting_for_write_queue.empty()) {
-                lock_of_key.state = LockState::Write;
-            } else {
-                lock_of_key.state = LockState::None;
-            }
         }
     }
 
