@@ -1,6 +1,6 @@
 {
-  "simulation_duration_ms": 500000.0,
-  "txn_per_second": 1000.0,
+  "simulation_duration_ms": 100000.0,
+  "txn_per_second": 10000.0,
   "num_regions": 2,
   "tables": [
     {

@@ -137,7 +137,8 @@ add_executable(2pl_main
         2pl_simulator/Key.h
         2pl_simulator/Transaction.h
         2pl_simulator/Workload.h
-        2pl_simulator/Simulator.h)
+        2pl_simulator/Simulator.h
+        2pl_simulator/SimulationResult.h)
 
 target_link_libraries(2pl_main PRIVATE PkgConfig::JSONCPP)
 

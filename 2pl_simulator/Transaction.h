@@ -11,6 +11,7 @@ using TxnId = uint64_t;
 
 struct Transaction {
     TxnId txn_id{0};
+    size_t category_index{0};
     const double start_timestamp{0.0};
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
@@ -27,8 +28,10 @@ struct Transaction {
                 TxnCategory cat,
                 std::vector<Key> r_keys = {},
                 std::vector<Key> w_keys = {},
-                double start_time = 0.0)
+                double start_time = 0.0,
+                size_t cat_idx = 0)
         : txn_id(id),
+          category_index(cat_idx),
           start_timestamp(start_time),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),

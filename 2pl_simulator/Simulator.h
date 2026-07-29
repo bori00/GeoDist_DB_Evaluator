@@ -6,6 +6,7 @@
 #include <queue>
 #include <vector>
 #include "LockingSystem.h"
+#include "SimulationResult.h"
 #include "Transaction.h"
 #include "Workload.h"
 
@@ -38,8 +39,8 @@ public:
     double GetCurrentTime() const { return current_time_; }
     const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const { return transactions_; }
 
-    void RunFor(double duration_ms) {
-        double end_simulation_time = current_time_ + duration_ms;
+    SimulationResult Run() {
+        double end_simulation_time = workload.simulation_duration_ms;
 
         if (events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
@@ -113,6 +114,8 @@ public:
                 }
             }
         }
+
+        return ComputeResult();
     }
 
 private:
@@ -142,5 +145,42 @@ private:
                 });
             }
         }
+    }
+
+    SimulationResult ComputeResult() const {
+        SimulationResult result;
+        result.total_simulation_time_ms = current_time_;
+        result.total_generated_txns = transactions_.size();
+
+        result.category_metrics.resize(workload.categories.size());
+        for (size_t i = 0; i < workload.categories.size(); ++i) {
+            result.category_metrics[i].category_index = i;
+            result.category_metrics[i].category = workload.categories[i].first;
+            result.category_metrics[i].weight = workload.categories[i].second;
+        }
+
+        for (const auto& txn : transactions_) {
+            size_t cat_idx = txn->category_index;
+            if (cat_idx >= result.category_metrics.size()) {
+                continue;
+            }
+            auto& m = result.category_metrics[cat_idx];
+            m.total_count++;
+
+            if (txn->is_aborted) {
+                m.aborted_count++;
+                result.total_aborted_txns++;
+            } else if (txn->end_timestamp.has_value()) {
+                m.completed_count++;
+                result.total_completed_txns++;
+                double latency = txn->end_timestamp.value() - txn->start_timestamp;
+                m.latencies_ms.push_back(latency);
+            } else {
+                m.in_flight_count++;
+                result.total_in_flight_txns++;
+            }
+        }
+
+        return result;
     }
 };

@@ -121,7 +121,7 @@ public:
         size_t cat_idx = dist_(rng_);
         const auto& category = categories[cat_idx].first;
 
-        Transaction txn(next_txn_id_++, category, {}, {}, start_time);
+        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx);
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);
