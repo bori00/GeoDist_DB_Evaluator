@@ -139,6 +139,8 @@ add_executable(2pl_main
         2pl_simulator/Workload.h
         2pl_simulator/Simulator.h)
 
+target_link_libraries(2pl_main PRIVATE PkgConfig::JSONCPP)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(

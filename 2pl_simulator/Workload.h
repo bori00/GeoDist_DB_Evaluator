@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <fstream>
+#include <json/json.h>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 #include "Database.h"
@@ -13,19 +16,101 @@
 
 class Workload {
 public:
-    double kTxnPerSecond;
+    double kTxnPerSecond{1.0};
+    double simulation_duration_ms{1000.0};
     std::vector<std::pair<TxnCategory, double>> categories;
-    const Database& db;
+    Database db;
 
     Workload(double txn_per_second,
              std::vector<std::pair<TxnCategory, double>> categories,
-             const Database& database,
+             Database database,
+             double duration_ms = 1000.0,
              uint32_t seed = std::random_device{}())
         : kTxnPerSecond(txn_per_second),
+          simulation_duration_ms(duration_ms),
           categories(std::move(categories)),
-          db(database),
+          db(std::move(database)),
           rng_(seed) {
         init_distribution();
+    }
+
+    static Workload FromJson(const Json::Value& root, uint32_t seed = std::random_device{}()) {
+        if (!root.isObject()) {
+            throw std::runtime_error("Root JSON must be an object");
+        }
+
+        double txn_per_second = root.get("txn_per_second", 1.0).asDouble();
+        double duration_ms = root.get("simulation_duration_ms", 1000.0).asDouble();
+        uint32_t num_regions = root.get("num_regions", 1).asUInt();
+
+        std::map<std::string, Table> tables_map;
+        if (root.isMember("tables") && root["tables"].isArray()) {
+            for (const auto& table_val : root["tables"]) {
+                std::string name = table_val.get("name", "").asString();
+                uint32_t num_keys = table_val.get("num_keys_per_region", 100).asUInt();
+                if (!name.empty()) {
+                    tables_map.emplace(name, Table(num_keys));
+                }
+            }
+        }
+        Database database(num_regions, std::move(tables_map));
+
+        std::vector<std::pair<TxnCategory, double>> cat_list;
+        if (root.isMember("categories") && root["categories"].isArray()) {
+            for (const auto& cat_val : root["categories"]) {
+                double weight = cat_val.get("weight", 1.0).asDouble();
+                double read_lat = cat_val.get("read_only_locks_latency_ms", 0.0).asDouble();
+                double write_lat = cat_val.get("read_write_locks_latency_ms", 0.0).asDouble();
+
+                std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
+                if (cat_val.isMember("access_patterns") && cat_val["access_patterns"].isArray()) {
+                    for (const auto& pat_val : cat_val["access_patterns"]) {
+                        std::string type = pat_val.get("type", "global").asString();
+                        std::string table_name = pat_val.get("table_name", "").asString();
+
+                        if (type == "global") {
+                            uint32_t num_read = pat_val.get("num_keys_to_read", 0).asUInt();
+                            uint32_t num_write = pat_val.get("num_keys_to_write", 0).asUInt();
+                            patterns.push_back(std::make_shared<GlobalTxnTableDataAccessPattern>(
+                                table_name, num_read, num_write
+                            ));
+                        } else if (type == "regional") {
+                            std::map<uint32_t, RegionAccessPattern> reg_patterns;
+                            if (pat_val.isMember("regions") && pat_val["regions"].isArray()) {
+                                for (const auto& reg_val : pat_val["regions"]) {
+                                    uint32_t r_id = reg_val.get("region_id", 0).asUInt();
+                                    uint32_t num_read = reg_val.get("num_keys_to_read", 0).asUInt();
+                                    uint32_t num_write = reg_val.get("num_keys_to_write", 0).asUInt();
+                                    reg_patterns[r_id] = RegionAccessPattern{num_read, num_write};
+                                }
+                            }
+                            patterns.push_back(std::make_shared<RegionalTxnTableDataAccessPattern>(
+                                table_name, std::move(reg_patterns)
+                            ));
+                        }
+                    }
+                }
+
+                TxnCategory category(read_lat, write_lat, std::move(patterns));
+                cat_list.push_back({category, weight});
+            }
+        }
+
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), duration_ms, seed);
+    }
+
+    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
+        std::ifstream file(filepath);
+        if (!file.is_open()) {
+            throw std::runtime_error("Could not open workload JSON file: " + filepath);
+        }
+        Json::Value root;
+        Json::CharReaderBuilder builder;
+        std::string errs;
+        if (!Json::parseFromStream(builder, file, &root, &errs)) {
+            throw std::runtime_error("Failed to parse workload JSON file '" + filepath + "': " + errs);
+        }
+        return FromJson(root, seed);
     }
 
     Transaction GetNextTxn(double start_time = 0.0) const {
