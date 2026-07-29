@@ -136,9 +136,18 @@ public:
         auto& lock_of_key = GetLocksOfKey(key);
         std::vector<std::shared_ptr<Transaction>> aborted_txns;
 
+        // If requesting a write lock and txn currently holds a read lock on this key, drop the read lock first
+        if (is_write && lock_of_key.state == LockState::Read) {
+            lock_of_key.current_readers.erase(txn);
+            if (lock_of_key.current_readers.empty()) {
+                lock_of_key.state = LockState::None;
+            }
+        }
+
         // Check if currently running txns have a later start_timestamp than requesting txn
         if (lock_of_key.state == LockState::Write) {
-            if (lock_of_key.current_writer && lock_of_key.current_writer->start_timestamp > txn->start_timestamp) {
+            if (lock_of_key.current_writer && lock_of_key.current_writer->txn_id != txn->txn_id &&
+                lock_of_key.current_writer->start_timestamp > txn->start_timestamp) {
                 auto aborted = lock_of_key.current_writer;
                 aborted->is_aborted = true;
                 aborted_txns.push_back(aborted);
@@ -146,20 +155,15 @@ public:
             }
         } else if (lock_of_key.state == LockState::Read) {
             std::vector<std::shared_ptr<Transaction>> readers_to_abort;
-            bool at_least_one_older_txn = false;
             for (const auto& reader : lock_of_key.current_readers) {
-                if (reader->start_timestamp > txn->start_timestamp) {
+                if (reader->txn_id != txn->txn_id && reader->start_timestamp > txn->start_timestamp) {
                     readers_to_abort.push_back(reader);
-                } else {
-                    at_least_one_older_txn = true;
                 }
             }
-            if (!at_least_one_older_txn) {
-                for (const auto& aborted : readers_to_abort) {
-                    aborted->is_aborted = true;
-                    aborted_txns.push_back(aborted);
-                    ReleaseLocksInternal(*aborted);
-                }
+            for (const auto& aborted : readers_to_abort) {
+                aborted->is_aborted = true;
+                aborted_txns.push_back(aborted);
+                ReleaseLocksInternal(*aborted);
             }
         }
 
@@ -212,11 +216,10 @@ private:
         // Pass 1: Release read locks
         for (const auto& key : txn.read_keys) {
             auto& lock_of_key = GetLocksOfKey(key);
-            assert(lock_of_key.state == LockState::Read);
             std::erase_if(lock_of_key.current_readers, [&](const auto& ptr) {
                 return ptr->txn_id == txn.txn_id;
             });
-            if (lock_of_key.current_readers.empty()) {
+            if (lock_of_key.current_readers.empty() && lock_of_key.state == LockState::Read) {
                 lock_of_key.state = LockState::None;
             }
             updated_keys.insert(key);
@@ -225,9 +228,10 @@ private:
         // Pass 2: Release write locks
         for (const auto& key : txn.write_keys) {
             auto& lock_of_key = GetLocksOfKey(key);
-            assert(lock_of_key.current_writer && lock_of_key.current_writer->txn_id == txn.txn_id);
-            lock_of_key.current_writer = nullptr;
-            lock_of_key.state = LockState::None;
+            if (lock_of_key.current_writer && lock_of_key.current_writer->txn_id == txn.txn_id) {
+                lock_of_key.current_writer = nullptr;
+                lock_of_key.state = LockState::None;
+            }
             updated_keys.insert(key);
         }
     }
