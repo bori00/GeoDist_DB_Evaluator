@@ -19,37 +19,21 @@ int main(int argc, char* argv[]) {
 
     LockingSystem locking_system(db);
 
-    auto global_user_pattern = std::make_shared<GlobalTxnTableDataAccessPattern>("users", 2, 1);
-    TxnCategory cat_read_heavy(5.0, 15.0, {global_user_pattern});
+    Key key1{"users", 0, 42};
+    Key key2{"users", 0, 42};
 
-    std::map<uint32_t, RegionAccessPattern> order_region_patterns = {
-        {0, RegionAccessPattern(3, 1)},
-        {1, RegionAccessPattern(2, 0)}
-    };
-    auto regional_order_pattern = std::make_shared<RegionalTxnTableDataAccessPattern>("orders", order_region_patterns);
-    TxnCategory cat_write_heavy(10.0, 30.0, {regional_order_pattern});
+    TxnId txn1 = 101;
+    TxnId txn2 = 102;
 
-    Workload workload(100.0, {
-        {cat_read_heavy, 0.8},
-        {cat_write_heavy, 0.2}
-    }, db, 42); // fixed seed for reproducible test
+    bool granted1 = locking_system.RequestLock(txn1, key1);
+    bool granted2 = locking_system.RequestLock(txn2, key2);
 
-    std::cout << "2PL Simulator initialized." << std::endl;
-    std::cout << "Target throughput: " << workload.kTxnPerSecond << " txn/s" << std::endl;
+    std::cout << "Requesting lock on " << key1.table_name << ", region " << key1.region << ", key " << key1.key_id << ":" << std::endl;
+    std::cout << "  Txn " << txn1 << " lock granted immediately: " << (granted1 ? "YES" : "NO") << std::endl;
+    std::cout << "  Txn " << txn2 << " lock granted immediately: " << (granted2 ? "YES" : "NO") << std::endl;
 
-    std::cout << "\nGenerating 5 sample transactions from Workload:" << std::endl;
-    for (int i = 1; i <= 5; ++i) {
-        Transaction txn = workload.GetNextTxn();
-        std::cout << "Txn #" << i << ":" << std::endl;
-        std::cout << "  Read Keys (" << txn.read_keys.size() << "):" << std::endl;
-        for (const auto& k : txn.read_keys) {
-            std::cout << "    Table=" << k.table_name << ", Region=" << k.region << ", KeyID=" << k.key_id << std::endl;
-        }
-        std::cout << "  Write Keys (" << txn.write_keys.size() << "):" << std::endl;
-        for (const auto& k : txn.write_keys) {
-            std::cout << "    Table=" << k.table_name << ", Region=" << k.region << ", KeyID=" << k.key_id << std::endl;
-        }
-    }
+    auto& q = locking_system.waiting_queues["users"][0][42];
+    std::cout << "  Queue length for key: " << q.size() << std::endl;
 
     return 0;
 }
