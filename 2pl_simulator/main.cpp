@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -29,6 +30,19 @@ int main(int argc, char* argv[]) {
     SimulationResult result = simulator.Run();
 
     result.PrintSummary();
+
+    // Export per-category per-bucket average latencies to CSV and plot
+    std::string csv_filepath = "2pl_simulation_results.csv";
+    std::string png_filepath = "2pl_latency_plot.png";
+    if (result.ExportCsv(csv_filepath)) {
+        std::cout << "\nGenerating latency plot via Python script..." << std::endl;
+        std::string python_cmd = "../.venv/bin/python ../2pl_simulator/plot_simulation_results.py " + csv_filepath + " " + png_filepath;
+        int ret = std::system(python_cmd.c_str());
+        if (ret != 0) {
+            std::string fallback_cmd = "python3 ../2pl_simulator/plot_simulation_results.py " + csv_filepath + " " + png_filepath;
+            std::system(fallback_cmd.c_str());
+        }
+    }
 
     return 0;
 }

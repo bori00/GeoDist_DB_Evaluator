@@ -54,8 +54,8 @@ public:
             slowest_no_lock = 20.0;
         }
 
-        double X = 5.0 * slowest_no_lock;
-        double end_simulation_time = 10.0 * X;
+        double X = 25.0 * slowest_no_lock;
+        double end_simulation_time = std::max(workload.simulation_duration_ms, 10.0 * X);
 
         if (events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
@@ -168,7 +168,8 @@ private:
         result.X_bucket_duration_ms = X;
 
         size_t num_cats = workload.categories.size();
-        size_t num_buckets = workload.simulation_duration_ms / X;
+        size_t num_buckets = static_cast<size_t>(std::ceil(current_time_ / X));
+        if (num_buckets == 0) num_buckets = 1;
 
         result.buckets.resize(num_buckets);
         for (size_t k = 0; k < num_buckets; ++k) {
@@ -200,7 +201,8 @@ private:
 
         // Convergence check: 3 consecutive buckets with <= 1% change in AVERAGE LATENCY for all categories
         result.is_converged = false;
-        for (size_t k = 2; k < num_buckets; ++k) {
+        size_t max_check = std::min<size_t>(10, num_buckets);
+        for (size_t k = 2; k < max_check; ++k) {
             bool k_converged = true;
             for (size_t c = 0; c < num_cats; ++c) {
                 const auto& bm0 = result.buckets[k - 2].category_metrics[c];

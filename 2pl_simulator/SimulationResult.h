@@ -2,7 +2,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <iostream>
+#include <string>
 #include <vector>
 #include "TxnCategory.h"
 
@@ -42,6 +44,33 @@ public:
 
     // Aggregated metrics of the 3 consecutive converged buckets (if converged)
     std::vector<BucketCategoryMetrics> aggregated_last_3_buckets;
+
+    bool ExportCsv(const std::string& csv_filepath) const {
+        std::ofstream file(csv_filepath);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        file << "bucket_index,category_index,bucket_start_ms,bucket_end_ms,completed_count,aborted_count,avg_latency_ms\n";
+
+        for (const auto& bucket : buckets) {
+            for (size_t c = 0; c < bucket.category_metrics.size(); ++c) {
+                const auto& m = bucket.category_metrics[c];
+                file << bucket.bucket_index << ","
+                     << c << ","
+                     << bucket.start_time_ms << ","
+                     << bucket.end_time_ms << ","
+                     << m.completed_count << ","
+                     << m.aborted_count << ","
+                     << m.GetAverageLatencyMs() << "\n";
+            }
+        }
+
+        file.close();
+        std::cout << "Exported per-category per-bucket average latencies to CSV: " << csv_filepath << std::endl;
+        return true;
+    }
 
     void PrintSummary() const {
         std::cout << "\n====================================================\n";
