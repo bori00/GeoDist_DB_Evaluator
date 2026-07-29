@@ -126,6 +126,8 @@ add_executable(latency_benchmark src/performance/latency_main.cpp
         src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h)
 target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
+add_executable(2pl_main 2pl_simulator/main.cpp)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(
