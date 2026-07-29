@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 #include "Key.h"
 #include "TxnCategory.h"
@@ -9,6 +11,10 @@ using TxnId = uint64_t;
 
 struct Transaction {
     TxnId txn_id{0};
+    const double start_timestamp{0.0};
+    mutable std::optional<double> end_timestamp;
+    mutable bool is_aborted{false};
+
     TxnCategory category;
     std::vector<Key> read_keys;
     std::vector<Key> write_keys;
@@ -17,8 +23,13 @@ struct Transaction {
     int write_keys_to_acquire_count_{0};
 
     Transaction() = default;
-    Transaction(TxnId id, TxnCategory cat, std::vector<Key> r_keys = {}, std::vector<Key> w_keys = {})
+    Transaction(TxnId id,
+                TxnCategory cat,
+                std::vector<Key> r_keys = {},
+                std::vector<Key> w_keys = {},
+                double start_time = 0.0)
         : txn_id(id),
+          start_timestamp(start_time),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),

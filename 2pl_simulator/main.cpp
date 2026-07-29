@@ -22,27 +22,21 @@ int main(int argc, char* argv[]) {
 
     Key key1{"users", 0, 42};
 
-    auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{});
-    auto txn2 = std::make_shared<Transaction>(102, TxnCategory(10.0, 20.0), std::vector<Key>{}, std::vector<Key>{key1});
+    auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 100.5);
 
-    // Request Read lock on key1 for txn1
-    auto [read_ready1, write_ready1] = locking_system.RequestLock(txn1, key1, false);
-    std::cout << "Txn 101 RequestLock ready count: read=" << read_ready1.size() << ", write=" << write_ready1.size() << std::endl;
-    if (!read_ready1.empty()) {
-        std::cout << "  Txn " << read_ready1[0]->txn_id << " acquired all locks!" << std::endl;
-    }
+    std::cout << "Txn 101 initial state:" << std::endl;
+    std::cout << "  Start timestamp: " << txn1->start_timestamp << std::endl;
+    std::cout << "  End timestamp has value: " << (txn1->end_timestamp.has_value() ? "YES" : "NO") << std::endl;
+    std::cout << "  Is aborted: " << (txn1->is_aborted ? "YES" : "NO") << std::endl;
 
-    // Request Write lock on key1 for txn2
-    auto [read_ready2, write_ready2] = locking_system.RequestLock(txn2, key1, true);
-    std::cout << "Txn 102 RequestLock ready count: read=" << read_ready2.size() << ", write=" << write_ready2.size() << std::endl;
+    // Mutate end_timestamp and is_aborted on const reference/pointer
+    txn1->end_timestamp = 125.0;
+    txn1->is_aborted = true;
 
-    // Release locks for Txn 101 (automatically triggers GrantLocksWherePossibleUpdatedKeys)
-    std::cout << "\nReleasing locks for Txn 101 (automatically grants locks)..." << std::endl;
-    auto [read_rel, write_rel] = locking_system.ReleaseLocks(txn1);
-    std::cout << "ReleaseLocks returned ready count: read=" << read_rel.size() << ", write=" << write_rel.size() << std::endl;
-    if (!write_rel.empty()) {
-        std::cout << "  Txn " << write_rel[0]->txn_id << " acquired all locks automatically!" << std::endl;
-    }
+    std::cout << "\nTxn 101 updated state:" << std::endl;
+    std::cout << "  Start timestamp: " << txn1->start_timestamp << std::endl;
+    std::cout << "  End timestamp: " << txn1->end_timestamp.value() << std::endl;
+    std::cout << "  Is aborted: " << (txn1->is_aborted ? "YES" : "NO") << std::endl;
 
     return 0;
 }

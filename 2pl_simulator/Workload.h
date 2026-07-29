@@ -28,7 +28,7 @@ public:
         init_distribution();
     }
 
-    Transaction GetNextTxn() const {
+    Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
@@ -36,9 +36,7 @@ public:
         size_t cat_idx = dist_(rng_);
         const auto& category = categories[cat_idx].first;
 
-        Transaction txn;
-        txn.txn_id = next_txn_id_++;
-        txn.category = category;
+        Transaction txn(next_txn_id_++, category, {}, {}, start_time);
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);
