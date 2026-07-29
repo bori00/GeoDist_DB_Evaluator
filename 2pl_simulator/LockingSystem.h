@@ -23,7 +23,11 @@ struct KeyCompare {
     }
 };
 
-using GrantedTxnsResult = std::pair<std::vector<std::shared_ptr<Transaction>>, std::vector<std::shared_ptr<Transaction>>>;
+struct LockGrantResult {
+    std::vector<std::shared_ptr<Transaction>> read_ready_txns;
+    std::vector<std::shared_ptr<Transaction>> write_ready_txns;
+    std::vector<std::shared_ptr<Transaction>> aborted_txns;
+};
 
 class LockingSystem {
 public:
@@ -74,9 +78,10 @@ public:
         return GetLocksOfKey(key).state;
     }
 
-    GrantedTxnsResult GrantLocksIfPossible(const Key& key) {
+    LockGrantResult GrantLocksIfPossible(const Key& key) {
         std::vector<std::shared_ptr<Transaction>> read_ready_txns;
         std::vector<std::shared_ptr<Transaction>> write_ready_txns;
+        std::vector<std::shared_ptr<Transaction>> aborted_txns;
 
         auto& lock_of_key = GetLocksOfKey(key);
 
@@ -86,7 +91,11 @@ public:
             if (lock_of_key.state == LockState::None && top_req.type == LockAccessType::Write) {
                 lock_of_key.state = LockState::Write;
                 auto writer = top_req.txn;
+                lock_of_key.current_writer = writer;
                 lock_of_key.waiting_queue.pop();
+                if (lock_of_key.num_waiting_writers > 0) {
+                    --lock_of_key.num_waiting_writers;
+                }
 
                 if (writer->write_keys_to_acquire_count_ <= 0) {
                     throw std::runtime_error("Transaction " + std::to_string(writer->txn_id) +
@@ -104,7 +113,7 @@ public:
                        lock_of_key.waiting_queue.top().type == LockAccessType::Read) {
                     auto reader_txn = lock_of_key.waiting_queue.top().txn;
                     lock_of_key.waiting_queue.pop();
-                    ++lock_of_key.num_active_readers;
+                    lock_of_key.current_readers.insert(reader_txn);
 
                     if (reader_txn->read_keys_to_acquire_count_ <= 0) {
                         throw std::runtime_error("Transaction " + std::to_string(reader_txn->txn_id) +
@@ -116,51 +125,98 @@ public:
                     if (reader_txn->read_keys_to_acquire_count_ == 0) {
                         read_ready_txns.push_back(reader_txn);
                     }
-                       }
+                }
             }
         }
 
-        return {read_ready_txns, write_ready_txns};
+        return {read_ready_txns, write_ready_txns, aborted_txns};
     }
 
-    GrantedTxnsResult RequestLock(std::shared_ptr<Transaction> txn, const Key& key, bool is_write) {
+    LockGrantResult RequestLock(std::shared_ptr<Transaction> txn, const Key& key, bool is_write) {
         auto& lock_of_key = GetLocksOfKey(key);
+        std::vector<std::shared_ptr<Transaction>> aborted_txns;
 
+        // Check if currently running txns have a later start_timestamp than requesting txn
+        if (lock_of_key.state == LockState::Write) {
+            if (lock_of_key.current_writer && lock_of_key.current_writer->start_timestamp > txn->start_timestamp) {
+                auto aborted = lock_of_key.current_writer;
+                aborted->is_aborted = true;
+                aborted_txns.push_back(aborted);
+                ReleaseLocksInternal(*aborted);
+            }
+        } else if (lock_of_key.state == LockState::Read) {
+            std::vector<std::shared_ptr<Transaction>> readers_to_abort;
+            bool at_least_one_older_txn = false;
+            for (const auto& reader : lock_of_key.current_readers) {
+                if (reader->start_timestamp > txn->start_timestamp) {
+                    readers_to_abort.push_back(reader);
+                } else {
+                    at_least_one_older_txn = true;
+                }
+            }
+            if (!at_least_one_older_txn) {
+                for (const auto& aborted : readers_to_abort) {
+                    aborted->is_aborted = true;
+                    aborted_txns.push_back(aborted);
+                    ReleaseLocksInternal(*aborted);
+                }
+            }
+        }
+
+        // After the aborts, place the new txn in the PQ
         if (is_write) {
             lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Write});
-            updated_keys.insert(key);
-            return GrantLocksIfPossible(key);
+            ++lock_of_key.num_waiting_writers;
         } else {
             lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Read});
-            updated_keys.insert(key);
-            return GrantLocksIfPossible(key);
         }
+        updated_keys.insert(key);
+
+        auto grant_res = GrantLocksWherePossibleUpdatedKeys();
+        grant_res.aborted_txns.insert(grant_res.aborted_txns.end(), aborted_txns.begin(), aborted_txns.end());
+        return grant_res;
     }
 
-    GrantedTxnsResult GrantLocksWherePossibleUpdatedKeys() {
+    LockGrantResult GrantLocksWherePossibleUpdatedKeys() {
         std::vector<std::shared_ptr<Transaction>> all_read_ready;
         std::vector<std::shared_ptr<Transaction>> all_write_ready;
+        std::vector<std::shared_ptr<Transaction>> all_aborted;
 
         auto keys_to_process = std::move(updated_keys);
         updated_keys.clear();
 
         for (const auto& key : keys_to_process) {
-            auto [read_ready, write_ready] = GrantLocksIfPossible(key);
-            all_read_ready.insert(all_read_ready.end(), read_ready.begin(), read_ready.end());
-            all_write_ready.insert(all_write_ready.end(), write_ready.begin(), write_ready.end());
+            auto result = GrantLocksIfPossible(key);
+            all_read_ready.insert(all_read_ready.end(), result.read_ready_txns.begin(), result.read_ready_txns.end());
+            all_write_ready.insert(all_write_ready.end(), result.write_ready_txns.begin(), result.write_ready_txns.end());
+            all_aborted.insert(all_aborted.end(), result.aborted_txns.begin(), result.aborted_txns.end());
         }
 
-        return {all_read_ready, all_write_ready};
+        return {all_read_ready, all_write_ready, all_aborted};
     }
 
-    GrantedTxnsResult ReleaseLocks(const Transaction& txn) {
+    LockGrantResult ReleaseLocks(const Transaction& txn) {
+        ReleaseLocksInternal(txn);
+        return GrantLocksWherePossibleUpdatedKeys();
+    }
+
+    LockGrantResult ReleaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (txn) {
+            return ReleaseLocks(*txn);
+        }
+        return {};
+    }
+
+private:
+    void ReleaseLocksInternal(const Transaction& txn) {
         // Pass 1: Release read locks
         for (const auto& key : txn.read_keys) {
             auto& lock_of_key = GetLocksOfKey(key);
             assert(lock_of_key.state == LockState::Read);
-            assert(lock_of_key.num_active_readers > 0);
-            --lock_of_key.num_active_readers;
-            if (lock_of_key.num_active_readers == 0) {
+            std::erase_if(lock_of_key.current_readers, [&](const auto& ptr) {
+                return ptr->txn_id == txn.txn_id;
+            });
+            if (lock_of_key.current_readers.empty()) {
                 lock_of_key.state = LockState::None;
             }
             updated_keys.insert(key);
@@ -169,18 +225,10 @@ public:
         // Pass 2: Release write locks
         for (const auto& key : txn.write_keys) {
             auto& lock_of_key = GetLocksOfKey(key);
-            assert(lock_of_key.state == LockState::Write);
+            assert(lock_of_key.current_writer && lock_of_key.current_writer->txn_id == txn.txn_id);
+            lock_of_key.current_writer = nullptr;
             lock_of_key.state = LockState::None;
             updated_keys.insert(key);
         }
-
-        return GrantLocksWherePossibleUpdatedKeys();
-    }
-
-    GrantedTxnsResult ReleaseLocks(const std::shared_ptr<Transaction>& txn) {
-        if (txn) {
-            return ReleaseLocks(*txn);
-        }
-        return {};
     }
 };

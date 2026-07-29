@@ -25,46 +25,41 @@ int main(int argc, char* argv[]) {
 
     Key key1{"users", 0, 42};
 
-    // Create transactions with different start_timestamps
-    auto reader1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 100.0);
-    auto reader2 = std::make_shared<Transaction>(102, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 105.0);
-    auto writer1 = std::make_shared<Transaction>(103, TxnCategory(5.0, 15.0), std::vector<Key>{}, std::vector<Key>{key1}, 110.0);
-    auto reader3 = std::make_shared<Transaction>(104, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 120.0);
+    // Test Case 1: Younger writer aborted by older request
+    std::cout << "--- Test Case 1: Younger writer aborted by older request ---" << std::endl;
+    auto writer_younger = std::make_shared<Transaction>(103, TxnCategory(5.0, 15.0), std::vector<Key>{}, std::vector<Key>{key1}, 200.0);
+    auto txn_older1 = std::make_shared<Transaction>(100, TxnCategory(5.0, 15.0), std::vector<Key>{}, std::vector<Key>{key1}, 50.0);
 
-    // 1. Request read lock for reader1 -> should be granted immediately (top is Read)
-    auto [r1_read, r1_write] = locking_system.RequestLock(reader1, key1, false);
-    std::cout << "Reader 101 granted: " << (!r1_read.empty() ? "YES" : "NO") << std::endl;
-    std::cout << "Lock state: " << StateToString(locking_system.GetLockState(key1)) << std::endl;
+    locking_system.RequestLock(writer_younger, key1, true);
+    std::cout << "Writer 103 (timestamp 200.0) current writer ID: " << locking_system.GetLocksOfKey(key1).current_writer->txn_id << std::endl;
 
-    // 2. Request write lock for writer1 -> should be queued because lock is held for Read
-    auto [w1_read, w1_write] = locking_system.RequestLock(writer1, key1, true);
-    std::cout << "Writer 103 granted: " << (!w1_write.empty() ? "YES" : "NO") << std::endl;
-    std::cout << "Waiting writers count: " << locking_system.GetLocksOfKey(key1).num_waiting_writers << std::endl;
-
-    // 3. Request read lock for reader3 while lock is held for Read AND writer1 is waiting
-    //    -> should NOT be granted immediately because num_waiting_writers > 0!
-    auto [r3_read, r3_write] = locking_system.RequestLock(reader3, key1, false);
-    std::cout << "Reader 104 granted immediately while writer waiting: " << (!r3_read.empty() ? "YES" : "NO") << std::endl;
-    std::cout << "PQ size: " << locking_system.GetLocksOfKey(key1).waiting_queue.size() << std::endl;
-    std::cout << "Top of PQ is Txn: " << locking_system.GetLocksOfKey(key1).waiting_queue.top().txn->txn_id << " (type: "
-              << (locking_system.GetLocksOfKey(key1).waiting_queue.top().type == LockAccessType::Write ? "Write" : "Read") << ")" << std::endl;
-
-    // 4. Release reader1 -> lock becomes None -> GrantLocksWherePossible grants write lock to top of PQ (writer1)
-    std::cout << "\nReleasing Reader 101..." << std::endl;
-    auto [rel_read, rel_write] = locking_system.ReleaseLocks(reader1);
-    std::cout << "Newly ready write txns count: " << rel_write.size() << std::endl;
-    if (!rel_write.empty()) {
-        std::cout << "  Granted Write lock to Txn: " << rel_write[0]->txn_id << std::endl;
+    auto res1 = locking_system.RequestLock(txn_older1, key1, true);
+    std::cout << "Aborted txns count: " << res1.aborted_txns.size() << std::endl;
+    if (!res1.aborted_txns.empty()) {
+        std::cout << "  Aborted Txn ID: " << res1.aborted_txns[0]->txn_id
+                  << " (is_aborted: " << (res1.aborted_txns[0]->is_aborted ? "YES" : "NO") << ")" << std::endl;
     }
-    std::cout << "Lock state now: " << StateToString(locking_system.GetLockState(key1)) << std::endl;
+    std::cout << "New writer ID: " << locking_system.GetLocksOfKey(key1).current_writer->txn_id << std::endl;
 
-    // 5. Release writer1 -> lock becomes None -> GrantLocksWherePossible grants read lock to reader3
-    std::cout << "\nReleasing Writer 103..." << std::endl;
-    auto [rel_read2, rel_write2] = locking_system.ReleaseLocks(writer1);
-    std::cout << "Newly ready read txns count: " << rel_read2.size() << std::endl;
-    if (!rel_read2.empty()) {
-        std::cout << "  Granted Read lock to Txn: " << rel_read2[0]->txn_id << std::endl;
+    locking_system.ReleaseLocks(txn_older1);
+
+    // Test Case 2: Younger readers aborted by older request
+    std::cout << "\n--- Test Case 2: Younger readers aborted by older request ---" << std::endl;
+    auto reader1_younger = std::make_shared<Transaction>(201, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 180.0);
+    auto reader2_younger = std::make_shared<Transaction>(202, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{}, 220.0);
+    auto txn_older2 = std::make_shared<Transaction>(200, TxnCategory(5.0, 15.0), std::vector<Key>{}, std::vector<Key>{key1}, 30.0);
+
+    locking_system.RequestLock(reader1_younger, key1, false);
+    locking_system.RequestLock(reader2_younger, key1, false);
+    std::cout << "Current active readers count: " << locking_system.GetLocksOfKey(key1).current_readers.size() << std::endl;
+
+    auto res2 = locking_system.RequestLock(txn_older2, key1, true);
+    std::cout << "Aborted readers count: " << res2.aborted_txns.size() << std::endl;
+    for (const auto& ab : res2.aborted_txns) {
+        std::cout << "  Aborted Reader ID: " << ab->txn_id
+                  << " (is_aborted: " << (ab->is_aborted ? "YES" : "NO") << ")" << std::endl;
     }
+    std::cout << "Txn 200 granted Write lock: " << (!res2.write_ready_txns.empty() ? "YES" : "NO") << std::endl;
     std::cout << "Lock state now: " << StateToString(locking_system.GetLockState(key1)) << std::endl;
 
     return 0;
