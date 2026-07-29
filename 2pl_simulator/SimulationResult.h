@@ -8,42 +8,101 @@
 #include <vector>
 #include "TxnCategory.h"
 
-struct BucketCategoryMetrics {
-    size_t completed_count{0};
-    size_t aborted_count{0};
-    std::vector<double> latencies_ms;
-
-    double GetAverageLatencyMs() const {
-        if (latencies_ms.empty()) return 0.0;
-        double sum = 0.0;
-        for (double l : latencies_ms) {
-            sum += l;
-        }
-        return sum / latencies_ms.size();
-    }
+struct DataPoint {
+    double timestamp; // transaction start_timestamp
+    double value;     // transaction latency (end_timestamp - start_timestamp)
 };
 
-struct Bucket {
-    size_t bucket_index{0};
-    double start_time_ms{0.0};
-    double end_time_ms{0.0};
+inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>& data, double alpha = 0.05) {
+    size_t n = data.size();
+    if (n < 3) return false;
 
-    // Metrics for each category in this bucket
-    std::vector<BucketCategoryMetrics> category_metrics;
+    // 1. Calculate means
+    double sum_t = 0.0, sum_x = 0.0;
+    for (const auto& pt : data) {
+        sum_t += pt.timestamp;
+        sum_x += pt.value;
+    }
+    double mean_t = sum_t / n;
+    double mean_x = sum_x / n;
+
+    // 2. Compute slope (beta1) and intercept (beta0)
+    double num = 0.0, den = 0.0;
+    for (const auto& pt : data) {
+        num += (pt.timestamp - mean_t) * (pt.value - mean_x);
+        den += (pt.timestamp - mean_t) * (pt.timestamp - mean_t);
+    }
+
+    if (den == 0.0) return false; // Avoid division by zero if all timestamps are identical
+
+    double beta1 = num / den;
+
+    // If slope is flat or negative, it's not increasing
+    if (beta1 <= 0.0) return false;
+
+    // 3. Compute Residual Standard Error
+    double rss = 0.0; // Residual sum of squares
+    for (const auto& pt : data) {
+        double pred = mean_x + beta1 * (pt.timestamp - mean_t);
+        double res = pt.value - pred;
+        rss += res * res;
+    }
+
+    double df = static_cast<double>(n - 2); // Degrees of freedom
+    if (df <= 0.0) return false;
+    double residual_variance = rss / df;
+    double se_beta1 = std::sqrt(residual_variance / den); // Standard Error of Slope
+
+    if (se_beta1 == 0.0) return true; // Perfect line fit with positive slope
+
+    // 4. Compute t-statistic
+    double t_stat = beta1 / se_beta1;
+
+    // Critical value approximation for one-tailed test at alpha = 0.05
+    double t_critical = (df > 10.0 ? 1.73 : 2.0);
+
+    return t_stat >= t_critical;
+}
+
+struct CategoryAnalysisResult {
+    size_t category_index{0};
+    TxnCategory category;
+    double weight{0.0};
+
+    size_t total_count{0};
+    size_t completed_count{0};
+    size_t aborted_count{0};
+    size_t in_flight_count{0};
+
+    std::vector<DataPoint> completed_datapoints;
+    bool is_increasing_trend{false};
+
+    double GetAbortRate() const {
+        if (total_count == 0) return 0.0;
+        return static_cast<double>(aborted_count) / static_cast<double>(total_count);
+    }
+
+    double GetAverageLatencyMs() const {
+        if (completed_datapoints.empty()) return 0.0;
+        double sum = 0.0;
+        for (const auto& pt : completed_datapoints) {
+            sum += pt.value;
+        }
+        return sum / completed_datapoints.size();
+    }
 };
 
 class SimulationResult {
 public:
-    double X_bucket_duration_ms{0.0};
-    double slowest_no_lock_latency_ms{0.0};
+    double total_simulation_time_ms{0.0};
+    size_t total_generated_txns{0};
+    size_t total_completed_txns{0};
+    size_t total_aborted_txns{0};
+    size_t total_in_flight_txns{0};
 
-    bool is_converged{false};
-    size_t convergence_bucket_index{0};
+    bool is_converged{false}; // True if no category exhibits a statistically significant upward latency trend
 
-    std::vector<Bucket> buckets;
-
-    // Aggregated metrics of the 3 consecutive converged buckets (if converged)
-    std::vector<BucketCategoryMetrics> aggregated_last_3_buckets;
+    std::vector<CategoryAnalysisResult> category_results;
 
     bool ExportCsv(const std::string& csv_filepath) const {
         std::ofstream file(csv_filepath);
@@ -52,23 +111,18 @@ public:
             return false;
         }
 
-        file << "bucket_index,category_index,bucket_start_ms,bucket_end_ms,completed_count,aborted_count,avg_latency_ms\n";
+        file << "category_index,start_timestamp_ms,latency_ms\n";
 
-        for (const auto& bucket : buckets) {
-            for (size_t c = 0; c < bucket.category_metrics.size(); ++c) {
-                const auto& m = bucket.category_metrics[c];
-                file << bucket.bucket_index << ","
-                     << c << ","
-                     << bucket.start_time_ms << ","
-                     << bucket.end_time_ms << ","
-                     << m.completed_count << ","
-                     << m.aborted_count << ","
-                     << m.GetAverageLatencyMs() << "\n";
+        for (const auto& cat_res : category_results) {
+            for (const auto& pt : cat_res.completed_datapoints) {
+                file << cat_res.category_index << ","
+                     << pt.timestamp << ","
+                     << pt.value << "\n";
             }
         }
 
         file.close();
-        std::cout << "Exported per-category per-bucket average latencies to CSV: " << csv_filepath << std::endl;
+        std::cout << "Exported completed transaction data points to CSV: " << csv_filepath << std::endl;
         return true;
     }
 
@@ -76,31 +130,24 @@ public:
         std::cout << "\n====================================================\n";
         std::cout << "               2PL SIMULATION RESULTS               \n";
         std::cout << "====================================================\n";
-        std::cout << "Slowest No-Lock Txn Latency : " << slowest_no_lock_latency_ms << " ms\n";
-        std::cout << "Bucket Duration (X = 5 * Latency): " << X_bucket_duration_ms << " ms\n";
-        std::cout << "Status                       : " << (is_converged ? "CONVERGED" : "DIVERGING") << "\n";
+        std::cout << "Simulation Duration : " << total_simulation_time_ms << " ms\n";
+        std::cout << "Total Generated Txns: " << total_generated_txns << "\n";
+        std::cout << "Total Completed Txns: " << total_completed_txns << "\n";
+        std::cout << "Total Aborted Txns  : " << total_aborted_txns << "\n";
+        std::cout << "Total In-Flight Txns: " << total_in_flight_txns << "\n";
+        std::cout << "Performance Status  : " << (is_converged ? "CONVERGED (Stable Latency)" : "DIVERGING (Upward Latency Trend)") << "\n";
 
-        if (is_converged) {
-            std::cout << "Convergence Bucket Index    : Bucket " << convergence_bucket_index
-                      << " (Covering Buckets " << (convergence_bucket_index - 2) << ", "
-                      << (convergence_bucket_index - 1) << ", " << convergence_bucket_index << ")\n";
-
-            std::cout << "\n--- Aggregated Results of Last 3 Buckets ---\n";
-            for (size_t c = 0; c < aggregated_last_3_buckets.size(); ++c) {
-                const auto& m = aggregated_last_3_buckets[c];
-                double total = static_cast<double>(m.completed_count + m.aborted_count);
-                double abort_rate = total > 0 ? (static_cast<double>(m.aborted_count) / total * 100.0) : 0.0;
-
-                std::cout << "  Category #" << c << ":\n";
-                std::cout << "    Completed Txns : " << m.completed_count << "\n";
-                std::cout << "    Aborted Txns   : " << m.aborted_count << "\n";
-                std::cout << "    Abort Rate     : " << abort_rate << " %\n";
-                std::cout << "    Avg Latency    : " << m.GetAverageLatencyMs() << " ms\n";
-                std::cout << "    Latency Samples: " << m.latencies_ms.size() << " samples\n";
-            }
-        } else {
-            std::cout << "Report: No latency convergence (+-1% latency change across 3 consecutive buckets) observed in 10 buckets.\n";
-            std::cout << "        The workload performance is DIVERGING.\n";
+        for (size_t i = 0; i < category_results.size(); ++i) {
+            const auto& m = category_results[i];
+            std::cout << "\n--- Category #" << i << " (Weight: " << m.weight << ") ---\n";
+            std::cout << "  Read Latency Spec : " << m.category.read_only_locks_latency_ms << " ms\n";
+            std::cout << "  Write Latency Spec: " << m.category.read_write_locks_latency_ms << " ms\n";
+            std::cout << "  Total Txns        : " << m.total_count << "\n";
+            std::cout << "  Completed Txns    : " << m.completed_count << "\n";
+            std::cout << "  Aborted Txns      : " << m.aborted_count << "\n";
+            std::cout << "  Abort Rate        : " << (m.GetAbortRate() * 100.0) << " %\n";
+            std::cout << "  Avg Latency       : " << m.GetAverageLatencyMs() << " ms\n";
+            std::cout << "  Trend Status      : " << (m.is_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
         }
         std::cout << "====================================================\n";
     }
