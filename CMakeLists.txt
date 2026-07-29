@@ -128,7 +128,9 @@ target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfi
 
 add_executable(2pl_main
         2pl_simulator/main.cpp
-        2pl_simulator/TxnCategory.h)
+        2pl_simulator/TxnCategory.h
+        2pl_simulator/Table.h
+        2pl_simulator/Database.h)
 
 # Google Test Integration
 include(FetchContent)
