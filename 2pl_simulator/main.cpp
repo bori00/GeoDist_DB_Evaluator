@@ -21,7 +21,6 @@ int main(int argc, char* argv[]) {
     LockingSystem locking_system(db);
 
     Key key1{"users", 0, 42};
-    Key key2{"orders", 1, 100};
 
     auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{});
     auto txn2 = std::make_shared<Transaction>(102, TxnCategory(10.0, 20.0), std::vector<Key>{}, std::vector<Key>{key1});
@@ -37,15 +36,12 @@ int main(int argc, char* argv[]) {
     auto [read_ready2, write_ready2] = locking_system.RequestLock(txn2, key1, true);
     std::cout << "Txn 102 RequestLock ready count: read=" << read_ready2.size() << ", write=" << write_ready2.size() << std::endl;
 
-    // Release locks for Txn 101
-    std::cout << "\nReleasing locks for Txn 101..." << std::endl;
-    locking_system.ReleaseLocks(txn1);
-
-    // Call GrantLocksWherePossibleUpdatedKeys
-    auto [read_updated, write_updated] = locking_system.GrantLocksWherePossibleUpdatedKeys();
-    std::cout << "GrantLocksWherePossibleUpdatedKeys ready count: read=" << read_updated.size() << ", write=" << write_updated.size() << std::endl;
-    if (!write_updated.empty()) {
-        std::cout << "  Txn " << write_updated[0]->txn_id << " acquired all locks!" << std::endl;
+    // Release locks for Txn 101 (automatically triggers GrantLocksWherePossibleUpdatedKeys)
+    std::cout << "\nReleasing locks for Txn 101 (automatically grants locks)..." << std::endl;
+    auto [read_rel, write_rel] = locking_system.ReleaseLocks(txn1);
+    std::cout << "ReleaseLocks returned ready count: read=" << read_rel.size() << ", write=" << write_rel.size() << std::endl;
+    if (!write_rel.empty()) {
+        std::cout << "  Txn " << write_rel[0]->txn_id << " acquired all locks automatically!" << std::endl;
     }
 
     return 0;

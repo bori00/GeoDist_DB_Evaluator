@@ -126,47 +126,6 @@ public:
         return GrantLocksIfPossible(key);
     }
 
-    void ReleaseLocks(const Transaction& txn) {
-        // Pass 1: Verify write locks
-        for (const auto& key : txn.write_keys) {
-            const auto& lock_of_key = GetLocksOfKey(key);
-            if (lock_of_key.waiting_for_write_queue.empty() ||
-                lock_of_key.waiting_for_write_queue.front()->txn_id != txn.txn_id) {
-                throw std::runtime_error("Transaction " + std::to_string(txn.txn_id) +
-                                         " is not at the head of the write queue for table '" +
-                                         key.table_name + "', region " + std::to_string(key.region) +
-                                         ", key " + std::to_string(key.key_id));
-            }
-        }
-
-        // Pass 2: Release read locks (do not grant to anyone else)
-        for (const auto& key : txn.read_keys) {
-            auto& lock_of_key = GetLocksOfKey(key);
-            std::erase_if(lock_of_key.waiting_for_read_set, [&](const auto& ptr) {
-                return ptr->txn_id == txn.txn_id;
-            });
-
-            if (lock_of_key.waiting_for_read_set.empty()) {
-                lock_of_key.state = LockState::None;
-            }
-            updated_keys.insert(key);
-        }
-
-        // Pass 2 (cont): Release write locks (do not grant to anyone else)
-        for (const auto& key : txn.write_keys) {
-            auto& lock_of_key = GetLocksOfKey(key);
-            lock_of_key.waiting_for_write_queue.pop();
-            lock_of_key.state = LockState::None;
-            updated_keys.insert(key);
-        }
-    }
-
-    void ReleaseLocks(const std::shared_ptr<Transaction>& txn) {
-        if (txn) {
-            ReleaseLocks(*txn);
-        }
-    }
-
     GrantedTxnsResult GrantLocksWherePossibleUpdatedKeys() {
         std::vector<std::shared_ptr<Transaction>> all_read_ready;
         std::vector<std::shared_ptr<Transaction>> all_write_ready;
@@ -181,5 +140,49 @@ public:
         }
 
         return {all_read_ready, all_write_ready};
+    }
+
+    GrantedTxnsResult ReleaseLocks(const Transaction& txn) {
+        // Pass 1: Verify write locks
+        for (const auto& key : txn.write_keys) {
+            const auto& lock_of_key = GetLocksOfKey(key);
+            if (lock_of_key.waiting_for_write_queue.empty() ||
+                lock_of_key.waiting_for_write_queue.front()->txn_id != txn.txn_id) {
+                throw std::runtime_error("Transaction " + std::to_string(txn.txn_id) +
+                                         " is not at the head of the write queue for table '" +
+                                         key.table_name + "', region " + std::to_string(key.region) +
+                                         ", key " + std::to_string(key.key_id));
+            }
+        }
+
+        // Pass 2: Release read locks
+        for (const auto& key : txn.read_keys) {
+            auto& lock_of_key = GetLocksOfKey(key);
+            std::erase_if(lock_of_key.waiting_for_read_set, [&](const auto& ptr) {
+                return ptr->txn_id == txn.txn_id;
+            });
+
+            if (lock_of_key.waiting_for_read_set.empty()) {
+                lock_of_key.state = LockState::None;
+            }
+            updated_keys.insert(key);
+        }
+
+        // Pass 2 (cont): Release write locks
+        for (const auto& key : txn.write_keys) {
+            auto& lock_of_key = GetLocksOfKey(key);
+            lock_of_key.waiting_for_write_queue.pop();
+            lock_of_key.state = LockState::None;
+            updated_keys.insert(key);
+        }
+
+        return GrantLocksWherePossibleUpdatedKeys();
+    }
+
+    GrantedTxnsResult ReleaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (txn) {
+            return ReleaseLocks(*txn);
+        }
+        return {};
     }
 };
