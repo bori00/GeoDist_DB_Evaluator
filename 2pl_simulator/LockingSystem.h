@@ -135,10 +135,25 @@ public:
             if (lock_of_key.state == LockState::None) {
                 if (!lock_of_key.waiting_for_write_queue.empty()) {
                     lock_of_key.state = LockState::Write;
-                    newly_granted_txns.push_back(lock_of_key.waiting_for_write_queue.front());
+                    auto writer = lock_of_key.waiting_for_write_queue.front();
+                    if (writer->write_keys_to_acquire_count_ <= 0) {
+                        throw std::runtime_error("Transaction " + std::to_string(writer->txn_id) +
+                                                 " write_keys_to_acquire_count_ is <= 0 (" +
+                                                 std::to_string(writer->write_keys_to_acquire_count_) +
+                                                 ") when granting write lock on table '" + key.table_name + "'");
+                    }
+                    --writer->write_keys_to_acquire_count_;
+                    newly_granted_txns.push_back(writer);
                 } else if (!lock_of_key.waiting_for_read_set.empty()) {
                     lock_of_key.state = LockState::Read;
                     for (const auto& reader_txn : lock_of_key.waiting_for_read_set) {
+                        if (reader_txn->read_keys_to_acquire_count_ <= 0) {
+                            throw std::runtime_error("Transaction " + std::to_string(reader_txn->txn_id) +
+                                                     " read_keys_to_acquire_count_ is <= 0 (" +
+                                                     std::to_string(reader_txn->read_keys_to_acquire_count_) +
+                                                     ") when granting read lock on table '" + key.table_name + "'");
+                        }
+                        --reader_txn->read_keys_to_acquire_count_;
                         newly_granted_txns.push_back(reader_txn);
                     }
                 }

@@ -76,6 +76,9 @@ public:
             }
         }
 
+        txn.read_keys_to_acquire_count_ = static_cast<int>(txn.read_keys.size());
+        txn.write_keys_to_acquire_count_ = static_cast<int>(txn.write_keys.size());
+
         return txn;
     }
 
