@@ -8,8 +8,6 @@
 #include "TxnTableDataAccessPattern.h"
 
 int main(int argc, char* argv[]) {
-    TxnCategory category(10.5, 25.0);
-
     Table user_table(1000);
     Table order_table(5000);
 
@@ -20,27 +18,23 @@ int main(int argc, char* argv[]) {
 
     LockingSystem locking_system(db);
 
-    std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
-    patterns.push_back(std::make_shared<GlobalTxnTableDataAccessPattern>("users", 5, 2));
+    auto global_user_pattern = std::make_shared<GlobalTxnTableDataAccessPattern>("users", 5, 2);
 
     std::map<uint32_t, RegionAccessPattern> order_region_patterns = {
         {0, RegionAccessPattern(10, 2)},
         {1, RegionAccessPattern(5, 0)},
         {2, RegionAccessPattern(0, 1)}
     };
-    patterns.push_back(std::make_shared<RegionalTxnTableDataAccessPattern>("orders", order_region_patterns));
+    auto regional_order_pattern = std::make_shared<RegionalTxnTableDataAccessPattern>("orders", order_region_patterns);
+
+    TxnCategory category(10.5, 25.0, {global_user_pattern, regional_order_pattern});
 
     std::cout << "2PL Simulator initialized." << std::endl;
     std::cout << "Read-only locks latency: " << category.read_only_locks_latency_ms << " ms" << std::endl;
     std::cout << "Read-write locks latency: " << category.read_write_locks_latency_ms << " ms" << std::endl;
-    std::cout << "Database regions: " << db.kNumRegions << std::endl;
+    std::cout << "Number of access patterns in category: " << category.table_data_access_patterns.size() << std::endl;
 
-    for (const auto& [name, table] : db.kTables) {
-        std::cout << "  Table '" << name << "' keys per region: " << table.kNumKeysPerRegion << std::endl;
-    }
-
-    std::cout << "Access Patterns:" << std::endl;
-    for (const auto& pattern : patterns) {
+    for (const auto& pattern : category.table_data_access_patterns) {
         if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pattern)) {
             std::cout << "  [Global] Table: " << global->kTableName
                       << ", Reads: " << global->kNumKeysToRead
