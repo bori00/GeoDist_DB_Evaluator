@@ -37,6 +37,7 @@ public:
         const auto& category = categories[cat_idx].first;
 
         Transaction txn;
+        txn.txn_id = next_txn_id_++;
         txn.category = category;
 
         for (const auto& pattern : category.table_data_access_patterns) {
@@ -81,6 +82,7 @@ public:
 private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
+    mutable TxnId next_txn_id_{1};
 
     void init_distribution() {
         std::vector<double> weights;

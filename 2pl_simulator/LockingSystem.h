@@ -2,30 +2,30 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <queue>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include "Database.h"
 #include "Key.h"
-
-using TxnId = uint64_t;
+#include "Transaction.h"
 
 class LockingSystem {
 public:
     // waiting_queues[table_name][region_id][key_id]
-    std::map<std::string, std::vector<std::vector<std::queue<TxnId>>>> waiting_queues;
+    std::map<std::string, std::vector<std::vector<std::queue<std::shared_ptr<Transaction>>>>> waiting_queues;
 
     explicit LockingSystem(const Database& db) {
         for (const auto& [table_name, table] : db.kTables) {
-            waiting_queues[table_name] = std::vector<std::vector<std::queue<TxnId>>>(
+            waiting_queues[table_name] = std::vector<std::vector<std::queue<std::shared_ptr<Transaction>>>>(
                 db.kNumRegions,
-                std::vector<std::queue<TxnId>>(table.kNumKeysPerRegion)
+                std::vector<std::queue<std::shared_ptr<Transaction>>>(table.kNumKeysPerRegion)
             );
         }
     }
 
-    bool RequestLock(TxnId txn_id, const Key& key) {
+    bool RequestLock(std::shared_ptr<Transaction> txn, const Key& key) {
         auto table_it = waiting_queues.find(key.table_name);
         if (table_it == waiting_queues.end()) {
             throw std::out_of_range("Table '" + key.table_name + "' not found in LockingSystem");
@@ -39,7 +39,7 @@ public:
 
         auto& q = table_it->second[key.region][key.key_id];
         bool lock_granted = q.empty();
-        q.push(txn_id);
+        q.push(txn);
         return lock_granted;
     }
 };
