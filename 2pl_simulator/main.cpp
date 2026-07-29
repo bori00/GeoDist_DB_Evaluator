@@ -20,21 +20,27 @@ int main(int argc, char* argv[]) {
     LockingSystem locking_system(db);
 
     Key key1{"users", 0, 42};
-    Key key2{"users", 0, 42};
+    Key key2{"orders", 1, 100};
 
-    auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0));
-    auto txn2 = std::make_shared<Transaction>(102, TxnCategory(10.0, 20.0));
+    auto txn1 = std::make_shared<Transaction>(101, TxnCategory(5.0, 15.0), std::vector<Key>{key1}, std::vector<Key>{key2});
+    auto txn2 = std::make_shared<Transaction>(102, TxnCategory(10.0, 20.0), std::vector<Key>{key1}, std::vector<Key>{});
 
-    bool granted1 = locking_system.RequestLock(txn1, key1);
-    bool granted2 = locking_system.RequestLock(txn2, key2);
+    // Both request lock on key1
+    locking_system.RequestLock(txn1, key1);
+    locking_system.RequestLock(txn1, key2);
+    locking_system.RequestLock(txn2, key1);
 
-    std::cout << "Requesting lock on " << key1.table_name << ", region " << key1.region << ", key " << key1.key_id << ":" << std::endl;
-    std::cout << "  Txn " << txn1->txn_id << " lock granted immediately: " << (granted1 ? "YES" : "NO") << std::endl;
-    std::cout << "  Txn " << txn2->txn_id << " lock granted immediately: " << (granted2 ? "YES" : "NO") << std::endl;
+    std::cout << "Initial Queue Length for (users, 0, 42): "
+              << locking_system.waiting_queues["users"][0][42].size() << std::endl;
+    std::cout << "Front Txn ID: " << locking_system.waiting_queues["users"][0][42].front()->txn_id << std::endl;
 
-    auto& q = locking_system.waiting_queues["users"][0][42];
-    std::cout << "  Queue length for key: " << q.size() << std::endl;
-    std::cout << "  Front transaction ID in queue: " << q.front()->txn_id << std::endl;
+    // Release locks for txn1
+    std::cout << "\nReleasing locks for Txn 101..." << std::endl;
+    locking_system.ReleaseLocks(txn1);
+
+    std::cout << "Queue Length after release: "
+              << locking_system.waiting_queues["users"][0][42].size() << std::endl;
+    std::cout << "New Front Txn ID: " << locking_system.waiting_queues["users"][0][42].front()->txn_id << std::endl;
 
     return 0;
 }
