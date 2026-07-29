@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <assert.h>
 #include "Database.h"
 #include "Key.h"
 #include "LocksOfKey.h"
@@ -79,10 +80,14 @@ public:
 
         auto& lock_of_key = GetLocksOfKey(key);
 
-        if (lock_of_key.state == LockState::None) {
-            if (!lock_of_key.waiting_for_write_queue.empty()) {
+        if (!lock_of_key.waiting_queue.empty()) {
+            const auto& top_req = lock_of_key.waiting_queue.top();
+
+            if (lock_of_key.state == LockState::None && top_req.type == LockAccessType::Write) {
                 lock_of_key.state = LockState::Write;
-                auto writer = lock_of_key.waiting_for_write_queue.top();
+                auto writer = top_req.txn;
+                lock_of_key.waiting_queue.pop();
+
                 if (writer->write_keys_to_acquire_count_ <= 0) {
                     throw std::runtime_error("Transaction " + std::to_string(writer->txn_id) +
                                              " write_keys_to_acquire_count_ is <= 0 (" +
@@ -93,9 +98,14 @@ public:
                 if (writer->write_keys_to_acquire_count_ == 0) {
                     write_ready_txns.push_back(writer);
                 }
-            } else if (!lock_of_key.waiting_for_read_set.empty()) {
+            } else if (lock_of_key.state == LockState::None || lock_of_key.state == LockState::Read) {
                 lock_of_key.state = LockState::Read;
-                for (const auto& reader_txn : lock_of_key.waiting_for_read_set) {
+                while (!lock_of_key.waiting_queue.empty() &&
+                       lock_of_key.waiting_queue.top().type == LockAccessType::Read) {
+                    auto reader_txn = lock_of_key.waiting_queue.top().txn;
+                    lock_of_key.waiting_queue.pop();
+                    ++lock_of_key.num_active_readers;
+
                     if (reader_txn->read_keys_to_acquire_count_ <= 0) {
                         throw std::runtime_error("Transaction " + std::to_string(reader_txn->txn_id) +
                                                  " read_keys_to_acquire_count_ is <= 0 (" +
@@ -106,7 +116,7 @@ public:
                     if (reader_txn->read_keys_to_acquire_count_ == 0) {
                         read_ready_txns.push_back(reader_txn);
                     }
-                }
+                       }
             }
         }
 
@@ -117,13 +127,14 @@ public:
         auto& lock_of_key = GetLocksOfKey(key);
 
         if (is_write) {
-            lock_of_key.waiting_for_write_queue.push(txn);
+            lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Write});
+            updated_keys.insert(key);
+            return GrantLocksIfPossible(key);
         } else {
-            lock_of_key.waiting_for_read_set.insert(txn);
+            lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Read});
+            updated_keys.insert(key);
+            return GrantLocksIfPossible(key);
         }
-
-        updated_keys.insert(key);
-        return GrantLocksIfPossible(key);
     }
 
     GrantedTxnsResult GrantLocksWherePossibleUpdatedKeys() {
@@ -143,35 +154,22 @@ public:
     }
 
     GrantedTxnsResult ReleaseLocks(const Transaction& txn) {
-        // Pass 1: Verify write locks
-        for (const auto& key : txn.write_keys) {
-            const auto& lock_of_key = GetLocksOfKey(key);
-            if (lock_of_key.waiting_for_write_queue.empty() ||
-                lock_of_key.waiting_for_write_queue.top()->txn_id != txn.txn_id) {
-                throw std::runtime_error("Transaction " + std::to_string(txn.txn_id) +
-                                         " is not at the head of the write queue for table '" +
-                                         key.table_name + "', region " + std::to_string(key.region) +
-                                         ", key " + std::to_string(key.key_id));
-            }
-        }
-
-        // Pass 2: Release read locks
+        // Pass 1: Release read locks
         for (const auto& key : txn.read_keys) {
             auto& lock_of_key = GetLocksOfKey(key);
-            std::erase_if(lock_of_key.waiting_for_read_set, [&](const auto& ptr) {
-                return ptr->txn_id == txn.txn_id;
-            });
-
-            if (lock_of_key.waiting_for_read_set.empty()) {
+            assert(lock_of_key.state == LockState::Read);
+            assert(lock_of_key.num_active_readers > 0);
+            --lock_of_key.num_active_readers;
+            if (lock_of_key.num_active_readers == 0) {
                 lock_of_key.state = LockState::None;
             }
             updated_keys.insert(key);
         }
 
-        // Pass 2 (cont): Release write locks
+        // Pass 2: Release write locks
         for (const auto& key : txn.write_keys) {
             auto& lock_of_key = GetLocksOfKey(key);
-            lock_of_key.waiting_for_write_queue.pop();
+            assert(lock_of_key.state == LockState::Write);
             lock_of_key.state = LockState::None;
             updated_keys.insert(key);
         }
