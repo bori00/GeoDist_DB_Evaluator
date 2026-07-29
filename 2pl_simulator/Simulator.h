@@ -1,0 +1,146 @@
+#pragma once
+
+#include <cstdint>
+#include <iostream>
+#include <memory>
+#include <queue>
+#include <vector>
+#include "LockingSystem.h"
+#include "Transaction.h"
+#include "Workload.h"
+
+enum class EventType {
+    TxnArrival,
+    ReadPhaseDone,
+    WritePhaseDone
+};
+
+struct Event {
+    double timestamp{0.0};
+    EventType type{EventType::TxnArrival};
+    std::shared_ptr<Transaction> txn{nullptr};
+};
+
+struct EventPriorityCompare {
+    bool operator()(const Event& a, const Event& b) const {
+        return a.timestamp > b.timestamp; // min-heap by event timestamp
+    }
+};
+
+class Simulator {
+public:
+    const Workload& workload;
+    LockingSystem locking_system;
+
+    Simulator(const Workload& wl)
+        : workload(wl), locking_system(wl.db) {}
+
+    double GetCurrentTime() const { return current_time_; }
+    const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const { return transactions_; }
+
+    void RunFor(double duration_ms) {
+        double end_simulation_time = current_time_ + duration_ms;
+
+        if (events_.empty() && current_time_ == 0.0) {
+            events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
+        }
+
+        while (!events_.empty() && events_.top().timestamp <= end_simulation_time) {
+            Event event = events_.top();
+            events_.pop();
+
+            current_time_ = event.timestamp;
+
+            if (event.txn && event.txn->is_aborted) {
+                continue;
+            }
+
+            switch (event.type) {
+                case EventType::TxnArrival: {
+                    auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
+                    transactions_.push_back(txn);
+
+                    // Schedule next transaction arrival based on TxnPerSecond
+                    double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
+                    events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
+
+                    // Request all read locks of the new transaction
+                    if (txn->read_keys.empty()) {
+                        events_.push(Event{
+                            current_time_ + txn->category.read_only_locks_latency_ms,
+                            EventType::ReadPhaseDone,
+                            txn
+                        });
+                    } else {
+                        for (const auto& key : txn->read_keys) {
+                            if (txn->is_aborted) break;
+                            auto res = locking_system.RequestLock(txn, key, false);
+                            ProcessGrantResult(res);
+                        }
+                    }
+                    break;
+                }
+
+                case EventType::ReadPhaseDone: {
+                    auto txn = event.txn;
+                    if (!txn || txn->is_aborted) break;
+
+                    // Request all write locks of the transaction
+                    if (txn->write_keys.empty()) {
+                        events_.push(Event{
+                            current_time_ + txn->category.read_write_locks_latency_ms,
+                            EventType::WritePhaseDone,
+                            txn
+                        });
+                    } else {
+                        for (const auto& key : txn->write_keys) {
+                            if (txn->is_aborted) break;
+                            auto res = locking_system.RequestLock(txn, key, true);
+                            ProcessGrantResult(res);
+                        }
+                    }
+                    break;
+                }
+
+                case EventType::WritePhaseDone: {
+                    auto txn = event.txn;
+                    if (!txn || txn->is_aborted) break;
+
+                    txn->end_timestamp = current_time_;
+                    auto res = locking_system.ReleaseLocks(txn);
+                    ProcessGrantResult(res);
+                    break;
+                }
+            }
+        }
+    }
+
+private:
+    double current_time_{0.0};
+    std::vector<std::shared_ptr<Transaction>> transactions_;
+    std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
+
+    void ProcessGrantResult(const LockGrantResult& result) {
+        for (const auto& ab : result.aborted_txns) {
+            ab->is_aborted = true;
+        }
+        for (const auto& r_txn : result.read_ready_txns) {
+            if (!r_txn->is_aborted) {
+                events_.push(Event{
+                    current_time_ + r_txn->category.read_only_locks_latency_ms,
+                    EventType::ReadPhaseDone,
+                    r_txn
+                });
+            }
+        }
+        for (const auto& w_txn : result.write_ready_txns) {
+            if (!w_txn->is_aborted) {
+                events_.push(Event{
+                    current_time_ + w_txn->category.read_write_locks_latency_ms,
+                    EventType::WritePhaseDone,
+                    w_txn
+                });
+            }
+        }
+    }
+};

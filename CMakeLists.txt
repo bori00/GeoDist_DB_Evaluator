@@ -136,7 +136,8 @@ add_executable(2pl_main
         2pl_simulator/TxnTableDataAccessPattern.h
         2pl_simulator/Key.h
         2pl_simulator/Transaction.h
-        2pl_simulator/Workload.h)
+        2pl_simulator/Workload.h
+        2pl_simulator/Simulator.h)
 
 # Google Test Integration
 include(FetchContent)
