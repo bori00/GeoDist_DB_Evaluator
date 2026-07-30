@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <queue>
 #include <vector>
@@ -164,6 +165,9 @@ private:
             result.category_results[i].weight = workload.categories[i].second;
         }
 
+        double earliest_in_flight_start_time = std::numeric_limits<double>::infinity();
+        bool has_in_flight = false;
+
         for (const auto& txn : transactions_) {
             size_t cat_idx = txn->category_index;
             if (cat_idx >= num_cats) continue;
@@ -182,13 +186,28 @@ private:
             } else {
                 res.in_flight_count++;
                 result.total_in_flight_txns++;
+                has_in_flight = true;
+                if (txn->start_timestamp < earliest_in_flight_start_time) {
+                    earliest_in_flight_start_time = txn->start_timestamp;
+                }
             }
         }
+
+        double t_end = has_in_flight ? (earliest_in_flight_start_time - 1.0) : current_time_;
 
         bool any_increasing_trend = false;
         for (size_t i = 0; i < num_cats; ++i) {
             auto& res = result.category_results[i];
-            auto bucketed_datapoints = aggregate_into_time_buckets(res.completed_datapoints, 100.0);
+
+            std::vector<DataPoint> filtered_datapoints;
+            filtered_datapoints.reserve(res.completed_datapoints.size());
+            for (const auto& pt : res.completed_datapoints) {
+                if (pt.timestamp <= t_end) {
+                    filtered_datapoints.push_back(pt);
+                }
+            }
+
+            auto bucketed_datapoints = aggregate_into_time_buckets(filtered_datapoints, 100.0);
             res.is_increasing_trend = is_significantly_increasing_time_aware(bucketed_datapoints);
             if (res.is_increasing_trend) {
                 any_increasing_trend = true;
