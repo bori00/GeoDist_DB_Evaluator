@@ -9,6 +9,7 @@ pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 
 # Add include directories for the new structure
 include_directories(
+    .
     src/reliability/config
     src/reliability/mttr_success_prob
     src/reliability/api
@@ -138,7 +139,8 @@ add_executable(2pl_main
         2pl_simulator/Transaction.h
         2pl_simulator/Workload.h
         2pl_simulator/Simulator.h
-        2pl_simulator/SimulationResult.h)
+        2pl_simulator/SimulationResult.h
+        2pl_simulator/LockUtilisationCalculator.h)
 
 target_link_libraries(2pl_main PRIVATE PkgConfig::JSONCPP)
 
@@ -178,7 +180,8 @@ add_executable(reliability_tests
         tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
-        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
+        tests/performance/LockUtilisationCalculatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
