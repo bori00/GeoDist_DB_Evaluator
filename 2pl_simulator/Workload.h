@@ -62,64 +62,119 @@ public:
             throw std::runtime_error("Root JSON must be an object");
         }
 
-        std::string name = root.get("name", "").asString();
-        double txn_per_second = root.get("txn_per_second", 1.0).asDouble();
-        double duration_ms = root.get("simulation_duration_ms", 1000.0).asDouble();
-        uint32_t num_regions = root.get("num_regions", 1).asUInt();
-        bool restart_aborted = root.get("restart_aborted_txns", false).asBool();
+        auto check_field = [](const Json::Value& obj, const std::string& field, const std::string& ctx) {
+            if (!obj.isMember(field)) {
+                throw std::runtime_error("Missing required field '" + field + "' in " + ctx);
+            }
+        };
+
+        check_field(root, "name", "workload root JSON");
+        check_field(root, "txn_per_second", "workload root JSON");
+        check_field(root, "simulation_duration_ms", "workload root JSON");
+        check_field(root, "num_regions", "workload root JSON");
+        check_field(root, "restart_aborted_txns", "workload root JSON");
+        check_field(root, "tables", "workload root JSON");
+        check_field(root, "categories", "workload root JSON");
+
+        if (!root["tables"].isArray()) {
+            throw std::runtime_error("Field 'tables' in workload JSON must be an array");
+        }
+        if (!root["categories"].isArray()) {
+            throw std::runtime_error("Field 'categories' in workload JSON must be an array");
+        }
+
+        std::string name = root["name"].asString();
+        double txn_per_second = root["txn_per_second"].asDouble();
+        double duration_ms = root["simulation_duration_ms"].asDouble();
+        uint32_t num_regions = root["num_regions"].asUInt();
+        bool restart_aborted = root["restart_aborted_txns"].asBool();
 
         std::map<std::string, Table> tables_map;
-        if (root.isMember("tables") && root["tables"].isArray()) {
-            for (const auto& table_val : root["tables"]) {
-                std::string name = table_val.get("name", "").asString();
-                uint32_t num_keys = table_val.get("num_keys_per_region", 100).asUInt();
-                if (!name.empty()) {
-                    tables_map.emplace(name, Table(num_keys));
-                }
+        for (const auto& table_val : root["tables"]) {
+            if (!table_val.isObject()) {
+                throw std::runtime_error("Element in 'tables' array must be an object");
+            }
+            check_field(table_val, "name", "table object");
+            check_field(table_val, "num_keys_per_region", "table object");
+
+            std::string t_name = table_val["name"].asString();
+            uint32_t num_keys = table_val["num_keys_per_region"].asUInt();
+            if (!t_name.empty()) {
+                tables_map.emplace(t_name, Table(num_keys));
             }
         }
         Database database(num_regions, std::move(tables_map));
 
         std::vector<std::pair<TxnCategory, double>> cat_list;
-        if (root.isMember("categories") && root["categories"].isArray()) {
-            for (const auto& cat_val : root["categories"]) {
-                double weight = cat_val.get("weight", 1.0).asDouble();
-                double no_locks_1_lat = cat_val.get("no_locks_1_latency_ms", 0.0).asDouble();
-                double read_lat = cat_val.get("read_only_locks_latency_ms", 0.0).asDouble();
-                double write_lat = cat_val.get("read_write_locks_latency_ms", 0.0).asDouble();
-
-                std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
-                if (cat_val.isMember("access_patterns") && cat_val["access_patterns"].isArray()) {
-                    for (const auto& pat_val : cat_val["access_patterns"]) {
-                        std::string type = pat_val.get("type", "global").asString();
-                        std::string table_name = pat_val.get("table_name", "").asString();
-
-                        if (type == "global") {
-                            uint32_t num_read = pat_val.get("num_keys_to_read", 0).asUInt();
-                            uint32_t num_write = pat_val.get("num_keys_to_write", 0).asUInt();
-                            patterns.push_back(std::make_shared<GlobalTxnTableDataAccessPattern>(
-                                table_name, num_read, num_write
-                            ));
-                        } else if (type == "regional") {
-                            std::map<uint32_t, RegionAccessPattern> reg_patterns;
-                            if (pat_val.isMember("regions") && pat_val["regions"].isArray()) {
-                                for (const auto& reg_val : pat_val["regions"]) {
-                                    uint32_t r_id = reg_val.get("region_id", 0).asUInt();
-                                    uint32_t num_read = reg_val.get("num_keys_to_read", 0).asUInt();
-                                    uint32_t num_write = reg_val.get("num_keys_to_write", 0).asUInt();
-                                    reg_patterns[r_id] = RegionAccessPattern{num_read, num_write};
-                                }
-                            }
-                            patterns.push_back(std::make_shared<RegionalTxnTableDataAccessPattern>(
-                                table_name, std::move(reg_patterns)
-                            ));
-                        }
-                    }
-                }
-
-                TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns));
-                cat_list.push_back({category, weight});
+        for (const auto& cat_val : root["categories"]) {
+            if (!cat_val.isObject()) {
+                throw std::runtime_error("Element in 'categories' array must be an object");
             }
+            check_field(cat_val, "weight", "category object");
+            check_field(cat_val, "no_locks_1_latency_ms", "category object");
+            check_field(cat_val, "read_only_locks_latency_ms", "category object");
+            check_field(cat_val, "read_write_locks_latency_ms", "category object");
+            check_field(cat_val, "access_patterns", "category object");
+
+            if (!cat_val["access_patterns"].isArray()) {
+                throw std::runtime_error("Field 'access_patterns' in category object must be an array");
+            }
+
+            double weight = cat_val["weight"].asDouble();
+            double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
+            double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
+            double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
+
+            std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
+            for (const auto& pat_val : cat_val["access_patterns"]) {
+                if (!pat_val.isObject()) {
+                    throw std::runtime_error("Element in 'access_patterns' array must be an object");
+                }
+                check_field(pat_val, "type", "access pattern object");
+                check_field(pat_val, "table_name", "access pattern object");
+
+                std::string type = pat_val["type"].asString();
+                std::string table_name = pat_val["table_name"].asString();
+
+                if (type == "global") {
+                    check_field(pat_val, "num_keys_to_read", "global access pattern object");
+                    check_field(pat_val, "num_keys_to_write", "global access pattern object");
+
+                    uint32_t num_read = pat_val["num_keys_to_read"].asUInt();
+                    uint32_t num_write = pat_val["num_keys_to_write"].asUInt();
+                    patterns.push_back(std::make_shared<GlobalTxnTableDataAccessPattern>(
+                        table_name, num_read, num_write
+                    ));
+                } else if (type == "regional") {
+                    check_field(pat_val, "regions", "regional access pattern object");
+                    if (!pat_val["regions"].isArray()) {
+                        throw std::runtime_error("Field 'regions' in regional access pattern must be an array");
+                    }
+
+                    std::map<uint32_t, RegionAccessPattern> reg_patterns;
+                    for (const auto& reg_val : pat_val["regions"]) {
+                        if (!reg_val.isObject()) {
+                            throw std::runtime_error("Element in 'regions' array must be an object");
+                        }
+                        check_field(reg_val, "region_id", "region access pattern object");
+                        check_field(reg_val, "num_keys_to_read", "region access pattern object");
+                        check_field(reg_val, "num_keys_to_write", "region access pattern object");
+
+                        uint32_t r_id = reg_val["region_id"].asUInt();
+                        uint32_t num_read = reg_val["num_keys_to_read"].asUInt();
+                        uint32_t num_write = reg_val["num_keys_to_write"].asUInt();
+                        reg_patterns[r_id] = RegionAccessPattern{num_read, num_write};
+                    }
+                    patterns.push_back(std::make_shared<RegionalTxnTableDataAccessPattern>(
+                        table_name, std::move(reg_patterns)
+                    ));
+                } else {
+                    throw std::runtime_error("Unknown access pattern type '" + type + "'");
+                }
+            }
+
+            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns));
+            cat_list.push_back({category, weight});
         }
 
         return Workload(txn_per_second, std::move(cat_list), std::move(database), duration_ms, seed, name, restart_aborted);
