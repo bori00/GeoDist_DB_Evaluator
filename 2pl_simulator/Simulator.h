@@ -204,6 +204,9 @@ private:
         }
         double t_start = 3.0 * max_avg_latency;
 
+        result.t_start = t_start;
+        result.t_end = t_end;
+
         bool any_increasing_trend = false;
         for (size_t i = 0; i < num_cats; ++i) {
             auto& res = result.category_results[i];

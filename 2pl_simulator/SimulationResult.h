@@ -131,6 +131,9 @@ public:
     size_t total_aborted_txns{0};
     size_t total_in_flight_txns{0};
 
+    double t_start{0.0};
+    double t_end{0.0};
+
     bool is_converged{false}; // True if no category exhibits a statistically significant upward latency trend
 
     std::vector<CategoryAnalysisResult> category_results;
@@ -142,18 +145,21 @@ public:
             return false;
         }
 
-        file << "category_index,start_timestamp_ms,latency_ms\n";
+        file << "category_index,bucket_timestamp_ms,avg_latency_ms,t_start_ms,t_end_ms\n";
 
         for (const auto& cat_res : category_results) {
-            for (const auto& pt : cat_res.completed_datapoints) {
+            auto bucketed = aggregate_into_time_buckets(cat_res.completed_datapoints, 100.0);
+            for (const auto& pt : bucketed) {
                 file << cat_res.category_index << ","
                      << pt.timestamp << ","
-                     << pt.value << "\n";
+                     << pt.value << ","
+                     << t_start << ","
+                     << t_end << "\n";
             }
         }
 
         file.close();
-        std::cout << "Exported completed transaction data points to CSV: " << csv_filepath << std::endl;
+        std::cout << "Exported 100ms bucket averages to CSV: " << csv_filepath << std::endl;
         return true;
     }
 
