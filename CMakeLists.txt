@@ -144,6 +144,23 @@ add_executable(2pl_main
 
 target_link_libraries(2pl_main PRIVATE PkgConfig::JSONCPP)
 
+add_executable(2pl_eval_batch
+        2pl_simulator/main_eval_batch.cpp
+        2pl_simulator/TxnCategory.h
+        2pl_simulator/Table.h
+        2pl_simulator/Database.h
+        2pl_simulator/LockingSystem.h
+        2pl_simulator/LocksOfKey.h
+        2pl_simulator/TxnTableDataAccessPattern.h
+        2pl_simulator/Key.h
+        2pl_simulator/Transaction.h
+        2pl_simulator/Workload.h
+        2pl_simulator/Simulator.h
+        2pl_simulator/SimulationResult.h
+        2pl_simulator/LockUtilisationCalculator.h)
+
+target_link_libraries(2pl_eval_batch PRIVATE PkgConfig::JSONCPP)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(

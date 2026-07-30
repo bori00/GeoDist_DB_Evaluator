@@ -1,0 +1,52 @@
+{
+  "name": "Batch Workload 3",
+  "simulation_duration_ms": 3000.0,
+  "txn_per_second": 50.0,
+  "num_regions": 2,
+  "tables": [
+    {
+      "name": "users",
+      "num_keys_per_region": 2000
+    }
+  ],
+  "categories": [
+    {
+      "weight": 0.5,
+      "no_locks_1_latency_ms": 5.0,
+      "read_only_locks_latency_ms": 10.0,
+      "read_write_locks_latency_ms": 15.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "users",
+          "regions": [
+            {
+              "region_id": 0,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "weight": 0.5,
+      "no_locks_1_latency_ms": 5.0,
+      "read_only_locks_latency_ms": 10.0,
+      "read_write_locks_latency_ms": 15.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "users",
+          "regions": [
+            {
+              "region_id": 1,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
