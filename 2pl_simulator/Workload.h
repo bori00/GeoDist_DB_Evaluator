@@ -16,6 +16,7 @@
 
 class Workload {
 public:
+    std::string name{""};
     double kTxnPerSecond{1.0};
     double simulation_duration_ms{1000.0};
     std::vector<std::pair<TxnCategory, double>> categories;
@@ -25,8 +26,25 @@ public:
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
              double duration_ms = 1000.0,
+             uint32_t seed = std::random_device{}(),
+             std::string wl_name = "")
+        : name(std::move(wl_name)),
+          kTxnPerSecond(txn_per_second),
+          simulation_duration_ms(duration_ms),
+          categories(std::move(categories)),
+          db(std::move(database)),
+          rng_(seed) {
+        init_distribution();
+    }
+
+    Workload(std::string wl_name,
+             double txn_per_second,
+             std::vector<std::pair<TxnCategory, double>> categories,
+             Database database,
+             double duration_ms = 1000.0,
              uint32_t seed = std::random_device{}())
-        : kTxnPerSecond(txn_per_second),
+        : name(std::move(wl_name)),
+          kTxnPerSecond(txn_per_second),
           simulation_duration_ms(duration_ms),
           categories(std::move(categories)),
           db(std::move(database)),
@@ -39,6 +57,7 @@ public:
             throw std::runtime_error("Root JSON must be an object");
         }
 
+        std::string name = root.get("name", "").asString();
         double txn_per_second = root.get("txn_per_second", 1.0).asDouble();
         double duration_ms = root.get("simulation_duration_ms", 1000.0).asDouble();
         uint32_t num_regions = root.get("num_regions", 1).asUInt();
@@ -96,7 +115,7 @@ public:
             }
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), duration_ms, seed);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), duration_ms, seed, name);
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
