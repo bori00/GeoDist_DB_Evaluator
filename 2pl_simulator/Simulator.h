@@ -178,11 +178,13 @@ private:
             if (txn->is_aborted) {
                 res.aborted_count++;
                 result.total_aborted_txns++;
+                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
             } else if (txn->end_timestamp.has_value()) {
                 res.completed_count++;
                 result.total_completed_txns++;
                 double latency = txn->end_timestamp.value() - txn->start_timestamp;
                 res.completed_datapoints.push_back(DataPoint{txn->start_timestamp, latency});
+                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 0.0});
             } else {
                 res.in_flight_count++;
                 result.total_in_flight_txns++;
@@ -211,17 +213,29 @@ private:
         for (size_t i = 0; i < num_cats; ++i) {
             auto& res = result.category_results[i];
 
-            std::vector<DataPoint> filtered_datapoints;
-            filtered_datapoints.reserve(res.completed_datapoints.size());
+            std::vector<DataPoint> filtered_latency;
+            filtered_latency.reserve(res.completed_datapoints.size());
             for (const auto& pt : res.completed_datapoints) {
                 if (pt.timestamp >= t_start && pt.timestamp <= t_end) {
-                    filtered_datapoints.push_back(pt);
+                    filtered_latency.push_back(pt);
                 }
             }
 
-            auto bucketed_datapoints = aggregate_into_time_buckets(filtered_datapoints, 100.0);
-            res.is_increasing_trend = is_significantly_increasing_time_aware(bucketed_datapoints);
-            if (res.is_increasing_trend) {
+            std::vector<DataPoint> filtered_abort;
+            filtered_abort.reserve(res.all_txn_abort_datapoints.size());
+            for (const auto& pt : res.all_txn_abort_datapoints) {
+                if (pt.timestamp >= t_start && pt.timestamp <= t_end) {
+                    filtered_abort.push_back(pt);
+                }
+            }
+
+            auto bucketed_latency = aggregate_into_time_buckets(filtered_latency, 100.0);
+            res.is_increasing_trend = is_significantly_increasing_time_aware(bucketed_latency);
+
+            auto bucketed_abort = aggregate_into_time_buckets(filtered_abort, 100.0);
+            res.is_abort_rate_increasing_trend = is_significantly_increasing_time_aware(bucketed_abort);
+
+            if (res.is_increasing_trend || res.is_abort_rate_increasing_trend) {
                 any_increasing_trend = true;
             }
         }
