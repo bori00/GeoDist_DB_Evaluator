@@ -13,12 +13,11 @@
 namespace fs = std::filesystem;
 
 std::set<std::string> LoadExistingEvaluatedWorkloads(const fs::path& dir_path) {
-    std::set<std::string> evaluated;
-
-    auto read_csv = [&](const fs::path& csv_path) {
-        if (!fs::exists(csv_path)) return;
+    auto read_csv_workloads = [&](const fs::path& csv_path) -> std::set<std::string> {
+        std::set<std::string> workloads;
+        if (!fs::exists(csv_path)) return workloads;
         std::ifstream file(csv_path);
-        if (!file.is_open()) return;
+        if (!file.is_open()) return workloads;
 
         std::string line;
         bool is_header = true;
@@ -32,16 +31,61 @@ std::set<std::string> LoadExistingEvaluatedWorkloads(const fs::path& dir_path) {
             std::string workload_name;
             if (std::getline(ss, workload_name, ',')) {
                 if (!workload_name.empty()) {
-                    evaluated.insert(workload_name);
+                    workloads.insert(workload_name);
                 }
             }
         }
+        return workloads;
     };
 
-    read_csv(dir_path / "latency_results.csv");
-    read_csv(dir_path / "abort_results.csv");
+    std::set<std::string> lat_workloads = read_csv_workloads(dir_path / "latency_results.csv");
+    std::set<std::string> abort_workloads = read_csv_workloads(dir_path / "abort_results.csv");
+
+    std::set<std::string> evaluated;
+    for (const auto& wl : lat_workloads) {
+        if (abort_workloads.count(wl) > 0) {
+            evaluated.insert(wl);
+        }
+    }
 
     return evaluated;
+}
+
+void FilterCSVToValidWorkloads(const fs::path& csv_path, const std::set<std::string>& valid_workloads, const std::string& header) {
+    if (!fs::exists(csv_path)) {
+        std::ofstream file(csv_path);
+        file << header << "\n";
+        return;
+    }
+
+    std::ifstream file(csv_path);
+    if (!file.is_open()) return;
+
+    std::vector<std::string> kept_lines;
+    std::string line;
+    bool is_header = true;
+
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            kept_lines.push_back(line);
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name;
+        if (std::getline(ss, workload_name, ',')) {
+            if (valid_workloads.count(workload_name) > 0) {
+                kept_lines.push_back(line);
+            }
+        }
+    }
+    file.close();
+
+    std::ofstream out_file(csv_path, std::ios::trunc);
+    for (const auto& l : kept_lines) {
+        out_file << l << "\n";
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -63,16 +107,9 @@ int main(int argc, char* argv[]) {
     fs::path latency_csv_path = dir_path / "latency_results.csv";
     fs::path abort_csv_path = dir_path / "abort_results.csv";
 
-    // Ensure CSV headers exist if files are newly created
-    if (!fs::exists(latency_csv_path)) {
-        std::ofstream lat_file(latency_csv_path);
-        lat_file << "workload,txn_index,avg_latency\n";
-    }
-
-    if (!fs::exists(abort_csv_path)) {
-        std::ofstream abort_file(abort_csv_path);
-        abort_file << "workload,txn_index,abort_probability\n";
-    }
+    // Sanitize CSV files: remove partial entries for workloads that do not exist in both files
+    FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency");
+    FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,abort_probability");
 
     // Discover all JSON workload files
     std::vector<fs::path> json_files;
