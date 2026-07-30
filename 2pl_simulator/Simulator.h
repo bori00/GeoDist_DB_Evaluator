@@ -188,7 +188,8 @@ private:
         bool any_increasing_trend = false;
         for (size_t i = 0; i < num_cats; ++i) {
             auto& res = result.category_results[i];
-            res.is_increasing_trend = is_significantly_increasing_time_aware(res.completed_datapoints);
+            auto bucketed_datapoints = aggregate_into_time_buckets(res.completed_datapoints, 100.0);
+            res.is_increasing_trend = is_significantly_increasing_time_aware(bucketed_datapoints);
             if (res.is_increasing_trend) {
                 any_increasing_trend = true;
             }

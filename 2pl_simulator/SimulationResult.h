@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 #include "TxnCategory.h"
@@ -12,6 +13,36 @@ struct DataPoint {
     double timestamp; // transaction start_timestamp
     double value;     // transaction latency (end_timestamp - start_timestamp)
 };
+
+inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<DataPoint>& data, double bucket_size_ms = 100.0) {
+    if (data.empty() || bucket_size_ms <= 0.0) {
+        return {};
+    }
+
+    struct BucketStat {
+        double sum_values{0.0};
+        size_t count{0};
+    };
+
+    std::map<uint64_t, BucketStat> buckets;
+    for (const auto& pt : data) {
+        uint64_t b_idx = static_cast<uint64_t>(std::floor(pt.timestamp / bucket_size_ms));
+        buckets[b_idx].sum_values += pt.value;
+        buckets[b_idx].count++;
+    }
+
+    std::vector<DataPoint> aggregated;
+    aggregated.reserve(buckets.size());
+    for (const auto& [b_idx, stat] : buckets) {
+        if (stat.count > 0) {
+            double bucket_timestamp = (static_cast<double>(b_idx) + 0.5) * bucket_size_ms;
+            double avg_value = stat.sum_values / static_cast<double>(stat.count);
+            aggregated.push_back(DataPoint{bucket_timestamp, avg_value});
+        }
+    }
+
+    return aggregated;
+}
 
 inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>& data, double alpha = 0.05) {
     size_t n = data.size();
