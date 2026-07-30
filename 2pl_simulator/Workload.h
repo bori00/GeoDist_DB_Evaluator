@@ -78,6 +78,7 @@ public:
         if (root.isMember("categories") && root["categories"].isArray()) {
             for (const auto& cat_val : root["categories"]) {
                 double weight = cat_val.get("weight", 1.0).asDouble();
+                double no_locks_1_lat = cat_val.get("no_locks_1_latency_ms", 0.0).asDouble();
                 double read_lat = cat_val.get("read_only_locks_latency_ms", 0.0).asDouble();
                 double write_lat = cat_val.get("read_write_locks_latency_ms", 0.0).asDouble();
 
@@ -110,7 +111,7 @@ public:
                     }
                 }
 
-                TxnCategory category(read_lat, write_lat, std::move(patterns));
+                TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns));
                 cat_list.push_back({category, weight});
             }
         }

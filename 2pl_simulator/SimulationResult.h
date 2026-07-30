@@ -240,8 +240,9 @@ public:
         for (size_t i = 0; i < category_results.size(); ++i) {
             const auto& m = category_results[i];
             std::cout << "\n--- Category #" << i << " (Weight: " << m.weight << ") ---\n";
-            std::cout << "  Read Latency Spec : " << m.category.read_only_locks_latency_ms << " ms\n";
-            std::cout << "  Write Latency Spec: " << m.category.read_write_locks_latency_ms << " ms\n";
+            std::cout << "  No Locks 1 Lat Spec: " << m.category.no_locks_1_latency_ms << " ms\n";
+            std::cout << "  Read Latency Spec  : " << m.category.read_only_locks_latency_ms << " ms\n";
+            std::cout << "  Write Latency Spec : " << m.category.read_write_locks_latency_ms << " ms\n";
             std::cout << "  Total Txns        : " << m.total_count << "\n";
             std::cout << "  Completed Txns    : " << m.completed_count << "\n";
             std::cout << "  Aborted Txns      : " << m.aborted_count << "\n";

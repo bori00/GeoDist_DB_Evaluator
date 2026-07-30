@@ -1,5 +1,5 @@
 {
-  "simulation_duration_ms": 500000.0,
+  "simulation_duration_ms": 100000.0,
   "name": "Sample Workload",
   "txn_per_second": 10000.0,
   "num_regions": 2,
@@ -12,6 +12,7 @@
   "categories": [
     {
       "weight": 0.2,
+      "no_locks_1_latency_ms": 50.0,
       "read_only_locks_latency_ms": 200.0,
       "read_write_locks_latency_ms": 400.0,
       "access_patterns": [
@@ -25,6 +26,7 @@
     },
     {
       "weight": 0.4,
+      "no_locks_1_latency_ms": 10.0,
       "read_only_locks_latency_ms": 50.0,
       "read_write_locks_latency_ms": 50.0,
       "access_patterns": [
@@ -43,6 +45,7 @@
     },
     {
       "weight": 0.4,
+      "no_locks_1_latency_ms": 10.0,
       "read_only_locks_latency_ms": 50.0,
       "read_write_locks_latency_ms": 50.0,
       "access_patterns": [

@@ -15,6 +15,7 @@
 
 enum class EventType {
     TxnArrival,
+    NoLocksPhase1Done,
     ReadPhaseDone,
     WritePhaseDone
 };
@@ -68,7 +69,20 @@ public:
                     double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                     events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
 
-                    // Request all read locks of the new transaction
+                    // First phase: put transaction into NoLocks Phase 1
+                    events_.push(Event{
+                        current_time_ + txn->category.no_locks_1_latency_ms,
+                        EventType::NoLocksPhase1Done,
+                        txn
+                    });
+                    break;
+                }
+
+                case EventType::NoLocksPhase1Done: {
+                    auto txn = event.txn;
+                    if (!txn || txn->is_aborted) break;
+
+                    // Request all read locks of the transaction
                     if (txn->read_keys.empty()) {
                         events_.push(Event{
                             current_time_ + txn->category.read_only_locks_latency_ms,
