@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <fstream>
@@ -170,19 +171,75 @@ struct CategoryAnalysisResult {
     bool is_increasing_trend{false};
     bool is_abort_rate_increasing_trend{false};
 
+    mutable double avg_latency{-1.0};
+    mutable double p25{-1.0};
+    mutable double p50{-1.0};
+    mutable double p75{-1.0};
+    mutable double p90{-1.0};
+    mutable double p99{-1.0};
+    mutable double p100{-1.0};
+
     double GetAbortRate() const {
         if (total_count == 0) return 0.0;
         return static_cast<double>(aborted_count) / static_cast<double>(total_count);
     }
 
     double GetAverageLatencyMs() const {
-        if (completed_datapoints.empty()) return 0.0;
+        if (avg_latency != -1.0) return avg_latency;
+
+        if (completed_datapoints.empty()) {
+            avg_latency = 0.0;
+            return avg_latency;
+        }
+
         double sum = 0.0;
         for (const auto& pt : completed_datapoints) {
             sum += pt.value;
         }
-        return sum / completed_datapoints.size();
+        avg_latency = sum / static_cast<double>(completed_datapoints.size());
+        return avg_latency;
     }
+
+    void ComputePercentiles() const {
+        if (p25 != -1.0) return; // Cached
+
+        if (completed_datapoints.empty()) {
+            p25 = p50 = p75 = p90 = p99 = p100 = -1.0;
+            return;
+        }
+
+        std::vector<double> latencies;
+        latencies.reserve(completed_datapoints.size());
+        for (const auto& pt : completed_datapoints) {
+            latencies.push_back(pt.value);
+        }
+        std::sort(latencies.begin(), latencies.end());
+
+        auto calc_percentile = [&](double pct) -> double {
+            if (latencies.empty()) return -1.0;
+            if (pct <= 0.0) return latencies.front();
+            if (pct >= 100.0) return latencies.back();
+            double rank = (pct / 100.0) * (latencies.size() - 1);
+            size_t lower = static_cast<size_t>(std::floor(rank));
+            size_t upper = static_cast<size_t>(std::ceil(rank));
+            double weight = rank - lower;
+            return latencies[lower] * (1.0 - weight) + latencies[upper] * weight;
+        };
+
+        p25 = calc_percentile(25.0);
+        p50 = calc_percentile(50.0);
+        p75 = calc_percentile(75.0);
+        p90 = calc_percentile(90.0);
+        p99 = calc_percentile(99.0);
+        p100 = calc_percentile(100.0);
+    }
+
+    double GetP25() const { ComputePercentiles(); return p25; }
+    double GetP50() const { ComputePercentiles(); return p50; }
+    double GetP75() const { ComputePercentiles(); return p75; }
+    double GetP90() const { ComputePercentiles(); return p90; }
+    double GetP99() const { ComputePercentiles(); return p99; }
+    double GetP100() const { ComputePercentiles(); return p100; }
 };
 
 class SimulationResult {
@@ -239,6 +296,7 @@ public:
 
         for (size_t i = 0; i < category_results.size(); ++i) {
             const auto& m = category_results[i];
+            m.ComputePercentiles();
             std::cout << "\n--- Category #" << i << " (Weight: " << m.weight << ") ---\n";
             std::cout << "  No Locks 1 Lat Spec: " << m.category.no_locks_1_latency_ms << " ms\n";
             std::cout << "  Read Latency Spec  : " << m.category.read_only_locks_latency_ms << " ms\n";
@@ -248,6 +306,12 @@ public:
             std::cout << "  Aborted Txns      : " << m.aborted_count << "\n";
             std::cout << "  Abort Rate        : " << (m.GetAbortRate() * 100.0) << " %\n";
             std::cout << "  Avg Latency       : " << m.GetAverageLatencyMs() << " ms\n";
+            std::cout << "  p25 Latency       : " << m.p25 << " ms\n";
+            std::cout << "  p50 Latency       : " << m.p50 << " ms\n";
+            std::cout << "  p75 Latency       : " << m.p75 << " ms\n";
+            std::cout << "  p90 Latency       : " << m.p90 << " ms\n";
+            std::cout << "  p99 Latency       : " << m.p99 << " ms\n";
+            std::cout << "  p100 Latency      : " << m.p100 << " ms\n";
             std::cout << "  Latency Trend     : " << (m.is_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
             std::cout << "  Abort Rate Trend  : " << (m.is_abort_rate_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
         }

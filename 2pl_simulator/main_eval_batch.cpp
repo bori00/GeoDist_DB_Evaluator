@@ -108,7 +108,7 @@ int main(int argc, char* argv[]) {
     fs::path abort_csv_path = dir_path / "abort_results.csv";
 
     // Sanitize CSV files: remove partial entries for workloads that do not exist in both files
-    FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency");
+    FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
     FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,abort_probability");
 
     // Discover all JSON workload files
@@ -142,9 +142,16 @@ int main(int argc, char* argv[]) {
             std::ofstream abort_file(abort_csv_path, std::ios::app);
 
             for (const auto& cat_res : result.category_results) {
+                cat_res.ComputePercentiles();
                 lat_file << workload_key << ","
                          << cat_res.category_index << ","
-                         << cat_res.GetAverageLatencyMs() << "\n";
+                         << cat_res.GetAverageLatencyMs() << ","
+                         << cat_res.p25 << ","
+                         << cat_res.p50 << ","
+                         << cat_res.p75 << ","
+                         << cat_res.p90 << ","
+                         << cat_res.p99 << ","
+                         << cat_res.p100 << "\n";
 
                 abort_file << workload_key << ","
                            << cat_res.category_index << ","
