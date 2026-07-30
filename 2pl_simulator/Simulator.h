@@ -143,8 +143,28 @@ private:
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
 
     void ProcessGrantResult(const LockGrantResult& result) {
+        std::set<std::shared_ptr<Transaction>> processed_aborts;
         for (const auto& ab : result.aborted_txns) {
+            if (!ab || processed_aborts.count(ab) > 0) continue;
+            processed_aborts.insert(ab);
+
             ab->is_aborted = true;
+            if (workload.restart_aborted_txns) {
+                auto restarted_txn = std::make_shared<Transaction>(
+                    ab->txn_id,
+                    ab->category,
+                    ab->read_keys,
+                    ab->write_keys,
+                    current_time_,
+                    ab->category_index
+                );
+                transactions_.push_back(restarted_txn);
+                events_.push(Event{
+                    current_time_ + restarted_txn->category.no_locks_1_latency_ms,
+                    EventType::NoLocksPhase1Done,
+                    restarted_txn
+                });
+            }
         }
         for (const auto& r_txn : result.read_ready_txns) {
             if (!r_txn->is_aborted) {
@@ -170,6 +190,7 @@ private:
         SimulationResult result;
         result.total_simulation_time_ms = current_time_;
         result.total_generated_txns = transactions_.size();
+        result.restart_aborted_txns = workload.restart_aborted_txns;
 
         size_t num_cats = workload.categories.size();
         result.category_results.resize(num_cats);

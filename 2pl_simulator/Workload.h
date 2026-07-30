@@ -19,6 +19,7 @@ public:
     std::string name{""};
     double kTxnPerSecond{1.0};
     double simulation_duration_ms{1000.0};
+    bool restart_aborted_txns{false};
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
 
@@ -27,10 +28,12 @@ public:
              Database database,
              double duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
-             std::string wl_name = "")
+             std::string wl_name = "",
+             bool restart_aborted = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           simulation_duration_ms(duration_ms),
+          restart_aborted_txns(restart_aborted),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -42,10 +45,12 @@ public:
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
              double duration_ms = 1000.0,
-             uint32_t seed = std::random_device{}())
+             uint32_t seed = std::random_device{}(),
+             bool restart_aborted = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           simulation_duration_ms(duration_ms),
+          restart_aborted_txns(restart_aborted),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -61,6 +66,7 @@ public:
         double txn_per_second = root.get("txn_per_second", 1.0).asDouble();
         double duration_ms = root.get("simulation_duration_ms", 1000.0).asDouble();
         uint32_t num_regions = root.get("num_regions", 1).asUInt();
+        bool restart_aborted = root.get("restart_aborted_txns", false).asBool();
 
         std::map<std::string, Table> tables_map;
         if (root.isMember("tables") && root["tables"].isArray()) {
@@ -116,7 +122,7 @@ public:
             }
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), duration_ms, seed, name);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), duration_ms, seed, name, restart_aborted);
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {

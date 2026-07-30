@@ -249,6 +249,7 @@ public:
     size_t total_completed_txns{0};
     size_t total_aborted_txns{0};
     size_t total_in_flight_txns{0};
+    bool restart_aborted_txns{false};
 
     double t_start{0.0};
     double t_end{0.0};
@@ -288,6 +289,7 @@ public:
         std::cout << "               2PL SIMULATION RESULTS               \n";
         std::cout << "====================================================\n";
         std::cout << "Simulation Duration : " << total_simulation_time_ms << " ms\n";
+        std::cout << "Restart Aborted Txns: " << (restart_aborted_txns ? "TRUE" : "FALSE") << "\n";
         std::cout << "Total Generated Txns: " << total_generated_txns << "\n";
         std::cout << "Total Completed Txns: " << total_completed_txns << "\n";
         std::cout << "Total Aborted Txns  : " << total_aborted_txns << "\n";
