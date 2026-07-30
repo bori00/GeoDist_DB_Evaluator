@@ -195,6 +195,15 @@ private:
 
         double t_end = has_in_flight ? (earliest_in_flight_start_time - 1.0) : current_time_;
 
+        double max_avg_latency = 0.0;
+        for (const auto& cat_res : result.category_results) {
+            double cat_avg = cat_res.GetAverageLatencyMs();
+            if (cat_avg > max_avg_latency) {
+                max_avg_latency = cat_avg;
+            }
+        }
+        double t_start = 3.0 * max_avg_latency;
+
         bool any_increasing_trend = false;
         for (size_t i = 0; i < num_cats; ++i) {
             auto& res = result.category_results[i];
@@ -202,7 +211,7 @@ private:
             std::vector<DataPoint> filtered_datapoints;
             filtered_datapoints.reserve(res.completed_datapoints.size());
             for (const auto& pt : res.completed_datapoints) {
-                if (pt.timestamp <= t_end) {
+                if (pt.timestamp >= t_start && pt.timestamp <= t_end) {
                     filtered_datapoints.push_back(pt);
                 }
             }
