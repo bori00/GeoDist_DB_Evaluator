@@ -347,9 +347,9 @@ private:
 
             // 1st attempt abort data point for trend test (1.0 if 1st attempt aborted, 0.0 if completed on 1st attempt)
             if (txn->attempt_count > 1 || txn->is_aborted) {
-                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
+                res.attempt_1_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
             } else if (txn->end_timestamp.has_value()) {
-                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 0.0});
+                res.attempt_1_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 0.0});
             }
         }
 
@@ -380,20 +380,20 @@ private:
             }
 
             std::vector<DataPoint> filtered_abort;
-            filtered_abort.reserve(res.all_txn_abort_datapoints.size());
-            for (const auto& pt : res.all_txn_abort_datapoints) {
+            filtered_abort.reserve(res.attempt_1_txn_abort_datapoints.size());
+            for (const auto& pt : res.attempt_1_txn_abort_datapoints) {
                 if (pt.timestamp >= t_start && pt.timestamp <= t_end) {
                     filtered_abort.push_back(pt);
                 }
             }
 
             auto bucketed_latency = aggregate_into_time_buckets(filtered_latency, 100.0);
-            res.is_increasing_trend = is_significantly_increasing_time_aware(bucketed_latency);
+            res.is_latency_increasing_trend = is_significantly_increasing_time_aware(bucketed_latency);
 
             auto bucketed_abort = aggregate_into_time_buckets(filtered_abort, 100.0);
             res.is_abort_rate_increasing_trend = is_significantly_increasing_time_aware(bucketed_abort);
 
-            if (res.is_increasing_trend || res.is_abort_rate_increasing_trend) {
+            if (res.is_latency_increasing_trend || res.is_abort_rate_increasing_trend) {
                 any_increasing_trend = true;
             }
         }

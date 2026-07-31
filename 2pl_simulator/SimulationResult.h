@@ -105,7 +105,6 @@ struct CategoryAnalysisResult {
 
     size_t total_count{0};
     size_t completed_count{0};
-    size_t aborted_count{0};
     size_t in_flight_count{0};
 
     struct AttemptStats {
@@ -121,8 +120,8 @@ struct CategoryAnalysisResult {
     std::map<int, AttemptStats> attempt_stats;
 
     std::vector<DataPoint> completed_datapoints;
-    std::vector<DataPoint> all_txn_abort_datapoints;
-    bool is_increasing_trend{false};
+    std::vector<DataPoint> attempt_1_txn_abort_datapoints;
+    bool is_latency_increasing_trend{false};
     bool is_abort_rate_increasing_trend{false};
 
     mutable double avg_latency{-1.0};
@@ -132,11 +131,6 @@ struct CategoryAnalysisResult {
     mutable double p90{-1.0};
     mutable double p99{-1.0};
     mutable double p100{-1.0};
-
-    double GetAbortRate() const {
-        if (total_count == 0) return 0.0;
-        return static_cast<double>(aborted_count) / static_cast<double>(total_count);
-    }
 
     double GetAverageLatencyMs() const {
         if (avg_latency != -1.0) return avg_latency;
@@ -223,7 +217,7 @@ public:
 
         for (const auto& cat_res : category_results) {
             auto bucketed_lat = aggregate_into_time_buckets(cat_res.completed_datapoints, 100.0);
-            auto bucketed_abort = aggregate_into_time_buckets(cat_res.all_txn_abort_datapoints, 100.0);
+            auto bucketed_abort = aggregate_into_time_buckets(cat_res.attempt_1_txn_abort_datapoints, 100.0);
 
             std::map<double, std::pair<double, double>> bucket_map;
             for (const auto& pt : bucketed_lat) {
@@ -330,8 +324,6 @@ public:
             std::cout << "  Write Latency Spec : " << m.category.read_write_locks_latency_ms << " ms\n";
             std::cout << "  Total Txns        : " << m.total_count << "\n";
             std::cout << "  Completed Txns    : " << m.completed_count << "\n";
-            std::cout << "  Aborted Txns      : " << m.aborted_count << "\n";
-            std::cout << "  Abort Rate        : " << (m.GetAbortRate() * 100.0) << " %\n";
             std::cout << "  Avg Latency       : " << m.GetAverageLatencyMs() << " ms\n";
             std::cout << "  p25 Latency       : " << m.p25 << " ms\n";
             std::cout << "  p50 Latency       : " << m.p50 << " ms\n";
@@ -339,7 +331,7 @@ public:
             std::cout << "  p90 Latency       : " << m.p90 << " ms\n";
             std::cout << "  p99 Latency       : " << m.p99 << " ms\n";
             std::cout << "  p100 Latency      : " << m.p100 << " ms\n";
-            std::cout << "  Latency Trend     : " << (m.is_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
+            std::cout << "  Latency Trend     : " << (m.is_latency_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
             std::cout << "  Abort Rate Trend  : " << (m.is_abort_rate_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
         }
         std::cout << "====================================================\n";
