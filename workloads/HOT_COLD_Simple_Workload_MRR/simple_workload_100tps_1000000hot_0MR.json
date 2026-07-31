@@ -4,7 +4,7 @@
     "region_count": 3,
     "tables": {
       "Hot": {
-        "keys_per_region_count": 33333
+        "keys_per_region_count": 333333
       },
       "Cold": {
         "keys_per_region_count": 333333
