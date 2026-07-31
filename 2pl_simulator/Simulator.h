@@ -26,11 +26,13 @@ enum class EventType {
 /**
  * @brief Event structure stored in the simulation priority queue.
  */
+/**
+ * @brief Event structure stored in the simulation priority queue.
+ */
 struct Event {
     double timestamp{0.0};
     EventType type{EventType::TxnArrival};
     std::shared_ptr<Transaction> txn{nullptr};
-    int attempt_count{1};
 };
 
 /**
@@ -101,7 +103,7 @@ public:
         double end_simulation_time = std::max(workload.min_simulation_duration_ms, kMinTargetDispatchedDurationMs);
 
         if (events_.empty() && current_time_ == 0.0) {
-            events_.push(Event{current_time_, EventType::TxnArrival, nullptr, 1});
+            events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
         }
 
         while (!events_.empty()) {
@@ -135,7 +137,7 @@ public:
 
             current_time_ = event.timestamp;
 
-            if (event.txn && (event.txn->is_aborted || event.attempt_count != event.txn->attempt_count)) {
+            if (event.txn && event.txn->is_aborted) {
                 continue;
             }
 
@@ -145,33 +147,27 @@ public:
                     transactions_.push_back(txn);
                     // Schedule next transaction arrival based on TxnPerSecond
                     double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
-                    events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr, 1});
+                    events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
 
                     // First phase: put transaction into NoLocks Phase 1
                     events_.push(Event{
                         current_time_ + txn->category.no_locks_1_latency_ms,
                         EventType::NoLocksPhase1Done,
-                        txn,
-                        txn->attempt_count
+                        txn
                     });
                     break;
                 }
 
                 case EventType::NoLocksPhase1Done: {
                     auto txn = event.txn;
-                    if (!txn) break;
-
-                    txn->is_aborted = false;
-                    txn->read_keys_to_acquire_count_ = static_cast<int>(txn->read_keys.size());
-                    txn->write_keys_to_acquire_count_ = static_cast<int>(txn->write_keys.size());
+                    if (!txn || txn->is_aborted) break;
 
                     // Request all read locks of the transaction
                     if (txn->read_keys.empty()) {
                         events_.push(Event{
                             current_time_ + txn->category.read_only_locks_latency_ms,
                             EventType::ReadPhaseDone,
-                            txn,
-                            txn->attempt_count
+                            txn
                         });
                     } else {
                         for (const auto& key : txn->read_keys) {
@@ -192,8 +188,7 @@ public:
                         events_.push(Event{
                             current_time_ + txn->category.read_write_locks_latency_ms,
                             EventType::WritePhaseDone,
-                            txn,
-                            txn->attempt_count
+                            txn
                         });
                     } else {
                         for (const auto& key : txn->write_keys) {
@@ -243,12 +238,27 @@ private:
 
             ab->is_aborted = true;
             if (workload.restart_aborted_txns) {
-                ab->attempt_count++;
+                auto new_txn = std::make_shared<Transaction>(
+                    ab->txn_id,
+                    ab->category,
+                    ab->read_keys,
+                    ab->write_keys,
+                    ab->start_timestamp,
+                    ab->category_index
+                );
+                new_txn->attempt_count = ab->attempt_count + 1;
+
+                auto it = std::find(transactions_.begin(), transactions_.end(), ab);
+                if (it != transactions_.end()) {
+                    *it = new_txn;
+                } else {
+                    transactions_.push_back(new_txn);
+                }
+
                 events_.push(Event{
-                    current_time_ + ab->category.no_locks_1_latency_ms,
+                    current_time_ + new_txn->category.no_locks_1_latency_ms,
                     EventType::NoLocksPhase1Done,
-                    ab,
-                    ab->attempt_count
+                    new_txn
                 });
             }
         }
@@ -257,8 +267,7 @@ private:
                 events_.push(Event{
                     current_time_ + r_txn->category.read_only_locks_latency_ms,
                     EventType::ReadPhaseDone,
-                    r_txn,
-                    r_txn->attempt_count
+                    r_txn
                 });
             }
         }
@@ -267,8 +276,7 @@ private:
                 events_.push(Event{
                     current_time_ + w_txn->category.read_write_locks_latency_ms,
                     EventType::WritePhaseDone,
-                    w_txn,
-                    w_txn->attempt_count
+                    w_txn
                 });
             }
         }
