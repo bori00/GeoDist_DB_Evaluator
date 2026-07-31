@@ -304,13 +304,15 @@ public:
                      double t_start_ms,
                      double t_end_ms,
                      double arrival_rate_txns_per_sec,
-                     const std::vector<std::pair<TxnCategory, double>>& categories)
+                     const std::vector<std::pair<TxnCategory, double>>& categories,
+                     bool is_saturated = false)
         : total_simulation_time_ms_(total_sim_time_ms),
           total_generated_txns_(total_gen_txns),
           restart_aborted_txns_(restart_aborted),
           t_start_(t_start_ms),
           t_end_(t_end_ms),
-          arrival_rate_txns_per_sec_(arrival_rate_txns_per_sec) {
+          arrival_rate_txns_per_sec_(arrival_rate_txns_per_sec),
+          is_saturated_(is_saturated) {
         category_results_.reserve(categories.size());
         for (size_t i = 0; i < categories.size(); ++i) {
             category_results_.emplace_back(i, categories[i].first, categories[i].second);
@@ -329,6 +331,7 @@ public:
     double GetTStart() const { return t_start_; }
     double GetTEnd() const { return t_end_; }
     bool IsConverged() const { return is_converged_; }
+    bool IsSaturated() const { return is_saturated_; }
 
     const std::vector<CategoryAnalysisResult>& GetCategoryResults() const { return category_results_; }
     std::vector<CategoryAnalysisResult>& GetCategoryResults() { return category_results_; }
@@ -366,6 +369,10 @@ public:
      * @brief Computes overall convergence status by evaluating trends across all categories.
      */
     void FinalizeAnalysis() {
+        if (is_saturated_) {
+            is_converged_ = false;
+            return;
+        }
         bool any_increasing_trend = false;
         for (auto& res : category_results_) {
             res.AnalyzeTrends();
@@ -388,6 +395,9 @@ public:
         std::map<uint64_t, double> total_tp_bucket_map;
         std::set<uint64_t> complete_buckets;
         uint64_t max_global_bucket = 0;
+
+        double plot_t_start = is_saturated_ ? 0.0 : t_start_;
+        double plot_t_end = is_saturated_ ? total_simulation_time_ms_ : t_end_;
 
         for (const auto& cat_res : category_results_) {
             std::map<uint64_t, std::pair<double, size_t>> lat_buckets;
@@ -413,20 +423,27 @@ public:
             for (uint64_t b = 0; b <= max_b; ++b) {
                 double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
                 double bucket_end_ts = static_cast<double>(b + 1) * kPlotBucketSizeMs;
-                bool is_complete_bucket = (bucket_end_ts <= t_end_);
+                bool is_complete_bucket = (bucket_end_ts <= plot_t_end);
 
                 if (lat_buckets.count(b) > 0 && lat_buckets[b].second > 0) {
                     last_valid_lat = lat_buckets[b].first / static_cast<double>(lat_buckets[b].second);
                 }
-                double current_lat = last_valid_lat;
 
                 if (abort_buckets.count(b) > 0 && abort_buckets[b].second > 0) {
                     last_valid_abort = abort_buckets[b].first / static_cast<double>(abort_buckets[b].second);
                 }
-                double current_abort = last_valid_abort;
 
-                size_t completed_in_bucket = lat_buckets.count(b) > 0 ? lat_buckets[b].second : 0;
-                double tp = is_complete_bucket ? (static_cast<double>(completed_in_bucket) / (kPlotBucketSizeMs / 1000.0)) : -1.0;
+                double current_lat = (lat_buckets.count(b) > 0 && lat_buckets[b].second > 0)
+                    ? (lat_buckets[b].first / static_cast<double>(lat_buckets[b].second))
+                    : last_valid_lat;
+
+                double current_abort = (abort_buckets.count(b) > 0 && abort_buckets[b].second > 0)
+                    ? (abort_buckets[b].first / static_cast<double>(abort_buckets[b].second))
+                    : last_valid_abort;
+
+                double tp = (is_complete_bucket && lat_buckets.count(b) > 0)
+                    ? (static_cast<double>(lat_buckets[b].second) / (kPlotBucketSizeMs / 1000.0))
+                    : 0.0;
 
                 if (is_complete_bucket) {
                     total_tp_bucket_map[b] += tp;
@@ -439,8 +456,8 @@ public:
                      << current_abort << ","
                      << tp << ","
                      << arrival_rate_txns_per_sec_ << ","
-                     << t_start_ << ","
-                     << t_end_ << "\n";
+                     << plot_t_start << ","
+                     << plot_t_end << "\n";
             }
         }
 
@@ -451,8 +468,8 @@ public:
                  << bucket_ts << ",0,0,"
                  << tp << ","
                  << arrival_rate_txns_per_sec_ << ","
-                 << t_start_ << ","
-                 << t_end_ << "\n";
+                 << plot_t_start << ","
+                 << plot_t_end << "\n";
         }
 
         file.close();
@@ -472,16 +489,22 @@ public:
         }
 
         for (const auto& cat_res : category_results_) {
-            cat_res.ComputePercentiles();
-            file << workload_name << ","
-                 << cat_res.GetCategoryIndex() << ","
-                 << cat_res.GetAverageLatencyMs() << ","
-                 << cat_res.GetP25() << ","
-                 << cat_res.GetP50() << ","
-                 << cat_res.GetP75() << ","
-                 << cat_res.GetP90() << ","
-                 << cat_res.GetP99() << ","
-                 << cat_res.GetP100() << "\n";
+            if (is_saturated_) {
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << "inf,inf,inf,inf,inf,inf,inf\n";
+            } else {
+                cat_res.ComputePercentiles();
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << cat_res.GetAverageLatencyMs() << ","
+                     << cat_res.GetP25() << ","
+                     << cat_res.GetP50() << ","
+                     << cat_res.GetP75() << ","
+                     << cat_res.GetP90() << ","
+                     << cat_res.GetP99() << ","
+                     << cat_res.GetP100() << "\n";
+            }
         }
 
         file.close();
@@ -501,18 +524,25 @@ public:
         }
 
         for (const auto& cat_res : category_results_) {
-            const auto& attempt_map = cat_res.GetAttemptStats();
-            if (attempt_map.empty()) {
+            if (is_saturated_) {
                 file << workload_name << ","
                      << cat_res.GetCategoryIndex() << ","
                      << 1 << ","
-                     << 0.0 << "\n";
+                     << 1.0 << "\n";
             } else {
-                for (const auto& [attempt_num, stat] : attempt_map) {
+                const auto& attempt_map = cat_res.GetAttemptStats();
+                if (attempt_map.empty()) {
                     file << workload_name << ","
                          << cat_res.GetCategoryIndex() << ","
-                         << attempt_num << ","
-                         << stat.GetAbortRate() << "\n";
+                         << 1 << ","
+                         << 0.0 << "\n";
+                } else {
+                    for (const auto& [attempt_num, stat] : attempt_map) {
+                        file << workload_name << ","
+                             << cat_res.GetCategoryIndex() << ","
+                             << attempt_num << ","
+                             << stat.GetAbortRate() << "\n";
+                    }
                 }
             }
         }
@@ -531,6 +561,25 @@ public:
 
         if (needs_header) {
             file << "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate\n";
+        }
+
+        if (is_saturated_) {
+            double sum_weights = 0.0;
+            for (const auto& cat_res : category_results_) {
+                sum_weights += cat_res.GetWeight();
+            }
+            for (const auto& cat_res : category_results_) {
+                double proportion = (sum_weights > 0.0) ? (cat_res.GetWeight() / sum_weights) : 0.0;
+                double expected_throughput = arrival_rate_txns_per_sec_ * proportion;
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << 0.0 << ","
+                     << expected_throughput << ","
+                     << 0.0 << "\n";
+            }
+            file << workload_name << ",total,0.0," << arrival_rate_txns_per_sec_ << ",0.0\n";
+            file.close();
+            return true;
         }
 
         double duration_sec = (t_end_ - t_start_) / 1000.0;
@@ -592,7 +641,7 @@ public:
         std::cout << "Total Aborted Txns  : " << total_aborted_txns_ << "\n";
         std::cout << "Total In-Flight Txns: " << total_in_flight_txns_ << "\n";
         std::cout << "Total Throughput    : " << total_throughput << " txns/sec (Expected: " << total_expected_throughput << " txns/sec, Completion Rate: " << (total_completion_rate * 100.0) << "%)\n";
-        std::cout << "Performance Status  : " << (is_converged_ ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)") << "\n";
+        std::cout << "Performance Status  : " << (is_saturated_ ? "SATURATED (Abort Rate > 0.99)" : (is_converged_ ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)")) << "\n";
 
         for (size_t i = 0; i < category_results_.size(); ++i) {
             const auto& m = category_results_[i];
@@ -609,12 +658,12 @@ public:
             std::cout << "  Total Txns        : " << m.GetTotalCount() << "\n";
             std::cout << "  Completed Txns    : " << m.GetCompletedCount() << "\n";
             std::cout << "  Category Throughput: " << cat_throughput << " txns/sec (Expected: " << expected_cat_tp << " txns/sec, Completion Rate: " << (cat_comp_rate * 100.0) << "%)\n";
-            std::cout << "  Avg Latency       : " << m.GetAverageLatencyMs() << " ms\n";
+            std::cout << "  Avg Latency       : " << (is_saturated_ ? "inf" : std::to_string(m.GetAverageLatencyMs())) << " ms\n";
             std::cout << "  p25 Latency       : " << m.GetP25() << " ms\n";
-            std::cout << "  p50 Latency       : " << m.GetP50() << " ms\n";
+            std::cout << "  p50 Latency       : " << (is_saturated_ ? "inf" : std::to_string(m.GetP50())) << " ms\n";
             std::cout << "  p75 Latency       : " << m.GetP75() << " ms\n";
             std::cout << "  p90 Latency       : " << m.GetP90() << " ms\n";
-            std::cout << "  p99 Latency       : " << m.GetP99() << " ms\n";
+            std::cout << "  p99 Latency       : " << (is_saturated_ ? "inf" : std::to_string(m.GetP99())) << " ms\n";
             std::cout << "  p100 Latency      : " << m.GetP100() << " ms\n";
             std::cout << "  Latency Trend     : " << (m.IsLatencyIncreasingTrend() ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
             std::cout << "  Abort Rate Trend  : " << (m.IsAbortRateIncreasingTrend() ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
@@ -635,6 +684,7 @@ private:
     double arrival_rate_txns_per_sec_{0.0};
 
     bool is_converged_{false};
+    bool is_saturated_{false};
 
     std::vector<CategoryAnalysisResult> category_results_;
 };

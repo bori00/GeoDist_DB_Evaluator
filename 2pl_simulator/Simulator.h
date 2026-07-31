@@ -44,17 +44,14 @@ struct EventPriorityCompare {
     }
 };
 
-/// Multiplier applied to maximum average category latency to determine minimum simulation duration.
-constexpr double kMinSimulationDurationLatencyMultiplier = 50.0;
+/// Interim evaluation check interval (in ms).
+constexpr double kCheckInterimTimeMs = 1000.0;
 
-/// Multiplier applied to maximum average category latency to determine warm-up duration (t_start).
-constexpr double kWarmUpLatencyMultiplier = 3.0;
+/// Stability analysis window (in ms) to check for increasing trends.
+constexpr double kStabilityIntervalMs = 5000.0;
 
-/// Minimum required completed transactions per category before evaluating latency-based simulation extension.
-constexpr size_t kMinCompletedTxnsPerCategory = 5;
-
-/// Minimum target duration (in ms) for which dispatched transactions must all complete (5s).
-constexpr double kMinTargetDispatchedDurationMs = 5000.0;
+/// Abort rate saturation analysis window (in ms) to check if 1st-attempt abort rate exceeds 0.99.
+constexpr double kCheckAbortRateSaturationMs = 1000.0;
 
 /// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (100s).
 constexpr double kMaxSimulationTimeCutoffMs = 100000.0;
@@ -70,72 +67,182 @@ public:
     const Workload& workload;
     LockingSystem locking_system;
 
-    /**
-     * @brief Constructs a Simulator for the given workload.
-     * @param wl Workload specification containing categories, arrival rates, and database schema.
-     */
     Simulator(const Workload& wl)
         : workload(wl), locking_system(wl.db) {}
 
-    /**
-     * @brief Gets the current virtual simulation clock time.
-     * @return Current simulation timestamp in milliseconds.
-     */
     double GetCurrentTime() const { return current_time_; }
 
-    /**
-     * @brief Gets the list of all generated transactions in the simulation.
-     * @return Vector of transaction pointers.
-     */
     const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const { return transactions_; }
 
     /**
+     * @brief Computes T_completed_up_to: simulation timestamp up to which all dispatched transactions have completed.
+     */
+    double GetTCompletedUpTo() const {
+        double earliest_in_flight = current_time_;
+        for (const auto& txn : transactions_) {
+            if (!txn->end_timestamp.has_value()) {
+                if (txn->start_timestamp < earliest_in_flight) {
+                    earliest_in_flight = txn->start_timestamp;
+                }
+            }
+        }
+        return earliest_in_flight;
+    }
+
+    /**
+     * @brief Computes T_resolved_up_to: simulation timestamp up to which all transactions have completed OR their 1st attempt has aborted.
+     */
+    double GetTResolvedUpTo() const {
+        double earliest_unresolved = current_time_;
+        for (const auto& txn : transactions_) {
+            if (txn->attempt_count == 1 && !txn->is_aborted && !txn->end_timestamp.has_value()) {
+                if (txn->start_timestamp < earliest_unresolved) {
+                    earliest_unresolved = txn->start_timestamp;
+                }
+            }
+        }
+        return earliest_unresolved;
+    }
+
+    /**
+     * @brief Checks if 1st-attempt abort rate exceeds 0.99 for any category over window [window_start, window_end].
+     */
+    bool CheckAbortRateSaturation(double window_start, double window_end) const {
+        size_t num_cats = workload.categories.size();
+        if (num_cats == 0) return false;
+
+        std::vector<size_t> cat_total_attempts(num_cats, 0);
+        std::vector<size_t> cat_aborted_attempts(num_cats, 0);
+
+        for (const auto& txn : transactions_) {
+            if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+                size_t c = txn->category_index;
+                if (c < num_cats) {
+                    cat_total_attempts[c]++;
+                    if (txn->is_aborted || txn->attempt_count > 1) {
+                        cat_aborted_attempts[c]++;
+                    }
+                }
+            }
+        }
+
+        for (size_t c = 0; c < num_cats; ++c) {
+            if (cat_total_attempts[c] > 0) {
+                double rate = static_cast<double>(cat_aborted_attempts[c]) / static_cast<double>(cat_total_attempts[c]);
+                if (rate > 0.99) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Checks if any transaction category shows a significantly increasing trend in latency or abort rate over window [window_start, window_end].
+     */
+    bool CheckStabilityTrends(double window_start, double window_end) const {
+        size_t num_cats = workload.categories.size();
+        if (num_cats == 0) return false;
+
+        std::vector<std::vector<DataPoint>> cat_latencies(num_cats);
+        std::vector<std::vector<DataPoint>> cat_aborts(num_cats);
+
+        for (const auto& txn : transactions_) {
+            if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+                size_t c = txn->category_index;
+                if (c < num_cats) {
+                    if (!txn->is_aborted && txn->end_timestamp.has_value()) {
+                        double lat = txn->end_timestamp.value() - txn->start_timestamp;
+                        cat_latencies[c].push_back(DataPoint{txn->start_timestamp, lat});
+                        cat_aborts[c].push_back(DataPoint{txn->start_timestamp, txn->attempt_count > 1 ? 1.0 : 0.0});
+                    } else if (txn->is_aborted) {
+                        cat_aborts[c].push_back(DataPoint{txn->start_timestamp, 1.0});
+                    }
+                }
+            }
+        }
+
+        for (size_t c = 0; c < num_cats; ++c) {
+            auto bucketed_lat = aggregate_into_time_buckets(cat_latencies[c], 100.0);
+            if (is_significantly_increasing_time_aware(bucketed_lat)) {
+                return true;
+            }
+            auto bucketed_ab = aggregate_into_time_buckets(cat_aborts[c], 100.0);
+            if (is_significantly_increasing_time_aware(bucketed_ab)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * @brief Executes the discrete event simulation.
-     *
-     * Processes transaction arrival, lock request, and lock release events in chronological order.
-     * The simulation runs until all transactions dispatched in the first 5s (5000ms) are completed,
-     * at least kMinCompletedTxnsPerCategory transactions have completed per category, and total duration
-     * is at least 50 times the maximum category average latency (or 100s maximum cutoff).
-     *
-     * @return SimulationResult object containing comprehensive statistics and convergence status.
      */
     SimulationResult Run() {
-        double end_simulation_time = std::max(workload.min_simulation_duration_ms, kMinTargetDispatchedDurationMs);
+        double next_check_time_ms = kCheckInterimTimeMs;
+        bool is_saturated = false;
+        double t_start = 0.0;
+        double t_end = 0.0;
+        bool stopped = false;
 
         if (events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
         }
 
         while (!events_.empty()) {
-            if (current_time_ > kMaxSimulationTimeCutoffMs) {
+            if (current_time_ >= kMaxSimulationTimeCutoffMs) {
+                double t_comp = GetTCompletedUpTo();
+                t_end = t_comp;
+                t_start = std::max(0.0, t_comp - kStabilityIntervalMs);
+                stopped = true;
                 break;
-            }
-
-            if (events_.top().timestamp > end_simulation_time) {
-                current_time_ = end_simulation_time;
-
-                if (!AreFirstNSecondsTxnsCompleted(kMinTargetDispatchedDurationMs)) {
-                    end_simulation_time += 500.0;
-                    continue;
-                }
-
-                if (!HasMinCompletedTxnsPerCategory(kMinCompletedTxnsPerCategory)) {
-                    end_simulation_time += 500.0;
-                    continue;
-                }
-
-                double max_avg_latency = GetCurrentMaxAvgLatency();
-                double required_duration = std::max(kMinTargetDispatchedDurationMs, kMinSimulationDurationLatencyMultiplier * max_avg_latency);
-                if (end_simulation_time >= required_duration) {
-                    break;
-                }
-                end_simulation_time = required_duration;
             }
 
             Event event = events_.top();
             events_.pop();
 
             current_time_ = event.timestamp;
+
+            std::cout << current_time_ << std::endl;
+
+            if (current_time_ >= next_check_time_ms) {
+                // 1. Abort Rate Saturation Check (over last kCheckAbortRateSaturationMs before t_resolved)
+                double t_res = GetTResolvedUpTo();
+                if (t_res >= kCheckAbortRateSaturationMs) {
+                    double sat_start = t_res - kCheckAbortRateSaturationMs;
+                    if (CheckAbortRateSaturation(sat_start, t_res)) {
+                        is_saturated = true;
+                        t_start = 0.0;
+                        t_end = current_time_;
+                        stopped = true;
+                        std::cout << "[SATURATION] Abort rate > 0.99 over last " << kCheckAbortRateSaturationMs 
+                                  << "ms (up to t_resolved = " << t_res << "ms) at simulation time " 
+                                  << current_time_ << "ms. Stopping simulation.\n";
+                        break;
+                    }
+                }
+
+                // 2. Stability Check (over last kStabilityIntervalMs before t_completed)
+                double t_comp = GetTCompletedUpTo();
+                if (t_comp >= kStabilityIntervalMs) {
+                    double stab_start = t_comp - kStabilityIntervalMs;
+                    bool increasing = CheckStabilityTrends(stab_start, t_comp);
+                    if (increasing) {
+                        next_check_time_ms += kCheckInterimTimeMs;
+                    } else {
+                        // Reached stability
+                        is_saturated = false;
+                        t_end = t_comp;
+                        t_start = std::max(0.0, t_comp - kStabilityIntervalMs);
+                        stopped = true;
+                        std::cout << "[STABLE] Simulation reached stability at " << current_time_ 
+                                  << "ms. Window: [" << t_start << ", " << t_end << "]ms.\n";
+                        break;
+                    }
+                } else {
+                    next_check_time_ms += kCheckInterimTimeMs;
+                }
+            }
 
             if (event.txn && event.txn->is_aborted) {
                 continue;
@@ -212,9 +319,13 @@ public:
             }
         }
 
-        std::cout << "Results obtained, computing stats" << std::endl;
+        if (!stopped) {
+            double t_comp = GetTCompletedUpTo();
+            t_end = t_comp;
+            t_start = std::max(0.0, t_comp - kStabilityIntervalMs);
+        }
 
-        return ComputeResult();
+        return ComputeResult(t_start, t_end, is_saturated);
     }
 
 private:
@@ -222,14 +333,6 @@ private:
     std::vector<std::shared_ptr<Transaction>> transactions_;
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
 
-    /**
-     * @brief Processes lock grant and abort results returned by the LockingSystem.
-     *
-     * Handles aborted transactions (rescheduling immediately if restart_aborted_txns is enabled),
-     * and schedules execution of read and write phases for ready transactions.
-     *
-     * @param result Lock grant result structure containing ready and aborted transaction sets.
-     */
     void ProcessGrantResult(const LockGrantResult& result) {
         std::set<std::shared_ptr<Transaction>> processed_aborts;
         for (const auto& ab : result.aborted_txns) {
@@ -282,116 +385,15 @@ private:
         }
     }
 
-    bool AreFirstNSecondsTxnsCompleted(double duration_ms) const {
-        if (current_time_ < duration_ms) return false;
-
-        for (const auto& txn : transactions_) {
-            if (txn->start_timestamp <= duration_ms) {
-                bool is_in_flight = (!txn->is_aborted && !txn->end_timestamp.has_value());
-                if (is_in_flight) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    bool HasMinCompletedTxnsPerCategory(size_t min_count = kMinCompletedTxnsPerCategory) const {
-        size_t num_cats = workload.categories.size();
-        if (num_cats == 0) return true;
-
-        std::vector<size_t> counts(num_cats, 0);
-        for (const auto& txn : transactions_) {
-            if (!txn->is_aborted && txn->end_timestamp.has_value()) {
-                if (txn->category_index < num_cats) {
-                    counts[txn->category_index]++;
-                }
-            }
-        }
-
-        for (size_t c = 0; c < num_cats; ++c) {
-            if (counts[c] < min_count) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * @brief Calculates the maximum average latency across all transaction categories for completed transactions.
-     * @return Maximum average latency in milliseconds, or 0.0 if no transactions have completed.
-     */
-    double GetCurrentMaxAvgLatency() const {
-        size_t num_cats = workload.categories.size();
-        if (num_cats == 0) return 0.0;
-
-        std::vector<double> sum_latencies(num_cats, 0.0);
-        std::vector<size_t> counts(num_cats, 0);
-
-        for (const auto& txn : transactions_) {
-            if (!txn->is_aborted && txn->end_timestamp.has_value()) {
-                if (txn->category_index < num_cats) {
-                    sum_latencies[txn->category_index] += (txn->end_timestamp.value() - txn->start_timestamp);
-                    counts[txn->category_index]++;
-                }
-            }
-        }
-
-        double max_avg = 0.0;
-        for (size_t i = 0; i < num_cats; ++i) {
-            if (counts[i] > 0) {
-                double avg = sum_latencies[i] / static_cast<double>(counts[i]);
-                if (avg > max_avg) {
-                    max_avg = avg;
-                }
-            }
-        }
-        return max_avg;
-    }
-
-    /**
-     * @brief Computes simulation statistics, category-level analysis results, and convergence status.
-     *
-     * This function performs the following steps:
-     * 1. Summarizes high-level simulation metrics (total time, generated transactions, workload configuration).
-     * 2. Iterates over all generated transactions to compute per-category counts (completed, aborted, in-flight),
-     *    end-to-end latencies (using original start timestamps), per-attempt abort statistics, and raw data points.
-     * 3. Calculates the steady-state evaluation window [t_start, t_end]:
-     *    - t_end: Set before the earliest in-flight transaction start time to exclude incomplete transactions.
-     *    - t_start: Set after warm-up phase (kWarmUpLatencyMultiplier * maximum category average latency).
-     * 4. Filters data points within [t_start, t_end], aggregates them into 100ms time buckets, and performs
-     *    linear regression significance testing on latency and 1st-attempt abort rate trends.
-     * 5. Sets overall simulation convergence status (is_converged = true if no category exhibits an upward trend).
-     *
-     * @return SimulationResult containing detailed metrics and performance analysis.
-     */
-    SimulationResult ComputeResult() const {
-        double earliest_in_flight_start_time = std::numeric_limits<double>::infinity();
-        bool has_in_flight = false;
-
-        for (const auto& txn : transactions_) {
-            if (!txn->is_aborted && !txn->end_timestamp.has_value()) {
-                has_in_flight = true;
-                if (txn->start_timestamp < earliest_in_flight_start_time) {
-                    earliest_in_flight_start_time = txn->start_timestamp;
-                }
-            }
-        }
-
-        double t_end = has_in_flight ? (earliest_in_flight_start_time - 1.0) : current_time_;
-        double max_avg_latency = GetCurrentMaxAvgLatency();
-        double t_start = kWarmUpLatencyMultiplier * max_avg_latency;
-        if (t_start >= t_end && t_end > 0.0) {
-            t_start = 0.5 * t_end;
-        }
-
+    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated) const {
         SimulationResult result(current_time_,
                                  transactions_.size(),
                                  workload.restart_aborted_txns,
                                  t_start,
                                  t_end,
                                  workload.kTxnPerSecond,
-                                 workload.categories);
+                                 workload.categories,
+                                 is_saturated);
 
         for (const auto& txn : transactions_) {
             result.Record(txn);
