@@ -65,6 +65,12 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
         config.abort_output_filepath_ = root["output_abort_probability_csv"].asString();
     }
 
+    if (root.isMember("latency_phases_output_filepath")) {
+        config.latency_phases_output_filepath_ = root["latency_phases_output_filepath"].asString();
+    } else if (root.isMember("output_latency_phases_csv")) {
+        config.latency_phases_output_filepath_ = root["output_latency_phases_csv"].asString();
+    }
+
     std::string parent_dir = GetParentDirectory(filepath);
 
     // Resolve relative output filepaths against parent_dir
@@ -77,6 +83,9 @@ BenchmarkConfig BenchmarkConfig::ReadConfig(const std::string& filepath) {
         }
         if (!config.abort_output_filepath_.empty() && config.abort_output_filepath_[0] != '/') {
             config.abort_output_filepath_ = parent_dir + config.abort_output_filepath_;
+        }
+        if (!config.latency_phases_output_filepath_.empty() && config.latency_phases_output_filepath_[0] != '/') {
+            config.latency_phases_output_filepath_ = parent_dir + config.latency_phases_output_filepath_;
         }
     }
 

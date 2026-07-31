@@ -18,6 +18,7 @@ public:
                                     bool write_overall = true);
     static bool WriteAbortProbabilityResults(const std::string& filepath, const std::vector<BenchmarkResult>& results);
     static bool WriteConflictResults(const std::string& filepath, const std::vector<ConflictBenchmarkResult>& results);
+    static bool WritePhaseResults(const std::string& filepath, const std::vector<PhaseBenchmarkResult>& results);
 };
 
 } // namespace performance

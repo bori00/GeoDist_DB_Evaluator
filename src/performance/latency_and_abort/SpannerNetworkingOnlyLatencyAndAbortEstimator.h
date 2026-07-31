@@ -187,6 +187,7 @@ public:
     SpannerNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
     SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
+    std::vector<double> GetPhaseLatenciesForTxn(const TxnType& txn_type) const override;
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 

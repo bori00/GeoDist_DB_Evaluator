@@ -32,6 +32,12 @@ struct ConflictBenchmarkResult {
     ConflictProbability conflict_prob;
 };
 
+struct PhaseBenchmarkResult {
+    std::shared_ptr<const BenchmarkWorkload> workload;
+    std::string model_name;
+    std::vector<std::vector<double>> phase_latencies;
+};
+
 class LatencyBenchmark {
 public:
     using EstimatorCreator = std::function<std::shared_ptr<LatencyAndAbortEstimator>(std::shared_ptr<const DBSize>, const Workload&)>;
@@ -50,6 +56,7 @@ public:
 
     std::vector<BenchmarkResult> Run() const;
     std::vector<ConflictBenchmarkResult> RunConflictEvaluation() const;
+    std::vector<PhaseBenchmarkResult> RunPhaseEvaluation() const;
 
 private:
     std::vector<std::shared_ptr<const BenchmarkWorkload>> workloads_;
