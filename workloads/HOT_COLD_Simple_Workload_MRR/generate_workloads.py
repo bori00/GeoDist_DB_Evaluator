@@ -154,10 +154,25 @@ def generate():
         config_filepath = os.path.join(output_dir, f"config_WRTT{wrtt}ms.json")
         with open(config_filepath, "w") as f:
             json.dump(config_data, f, indent=2)
-            
-        config_default = os.path.join(output_dir, "config.json")
-        with open(config_default, "w") as f:
-            json.dump(config_data, f, indent=2)
+
+
+    # Generate config_for_phase_latencies.json
+    config_phase_data = {
+        "environment": {
+            "in_region_txn_read_time_ms": 6,
+            "in_region_txn_write_time_ms": 6,
+            "compute_time_ms": 6,
+            "wrtt_ms": 100
+        },
+        "latency_phases_output_filepath": "latency_phases_results.csv",
+        "workload_filepaths": filenames,
+        "models": [
+            "SpannerNetworkingOnly"
+        ]
+    }
+    config_phase_filepath = os.path.join(output_dir, "config_for_phase_latencies.json")
+    with open(config_phase_filepath, "w") as f:
+        json.dump(config_phase_data, f, indent=2)
 
 if __name__ == "__main__":
     generate()
