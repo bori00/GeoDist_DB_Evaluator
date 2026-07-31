@@ -6,6 +6,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "LockUtilisationCalculator.h"
 #include "SimulationResult.h"
 #include "Simulator.h"
 #include "Workload.h"
@@ -151,12 +152,18 @@ int main(int argc, char* argv[]) {
             Simulator simulator(workload);
             SimulationResult result = simulator.Run();
 
+            std::string stem = file_path.stem().string();
+            fs::path stats_csv_path = dir_path / (stem + "_stats.csv");
+
+            LockUtilisationCalculator lock_calculator(workload);
+            LockUtilisationResult lock_result = lock_calculator.Calculate();
+            lock_result.ExportCsv(stats_csv_path.string());
+
             result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
             result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
             result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
 
             if (create_plots) {
-                std::string stem = file_path.stem().string();
                 fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
                 fs::path plot_png_path = dir_path / (stem + "_plot.png");
 
