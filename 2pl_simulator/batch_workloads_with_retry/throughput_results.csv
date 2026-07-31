@@ -1,0 +1,11 @@
+workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate
+workload_1.json,0,54.1795,60,0.902992
+workload_1.json,1,45.6548,40,1.14137
+workload_1.json,total,99.8343,100,0.998343
+workload_2.json,0,199.993,200,0.999964
+workload_2.json,total,199.993,200,0.999964
+workload_3.json,0,23.5665,25,0.942661
+workload_3.json,1,26.35,25,1.054
+workload_3.json,total,49.9165,50,0.99833
+workload_4.json,0,149.966,150,0.999771
+workload_4.json,total,149.966,150,0.999771
