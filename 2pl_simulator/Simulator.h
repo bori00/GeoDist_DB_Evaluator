@@ -144,7 +144,11 @@ public:
 
                 case EventType::NoLocksPhase1Done: {
                     auto txn = event.txn;
-                    if (!txn || txn->is_aborted) break;
+                    if (!txn) break;
+
+                    txn->is_aborted = false;
+                    txn->read_keys_to_acquire_count_ = static_cast<int>(txn->read_keys.size());
+                    txn->write_keys_to_acquire_count_ = static_cast<int>(txn->write_keys.size());
 
                     // Request all read locks of the transaction
                     if (txn->read_keys.empty()) {
@@ -224,10 +228,7 @@ private:
 
             ab->is_aborted = true;
             if (workload.restart_aborted_txns) {
-                ab->is_aborted = false;
                 ab->attempt_count++;
-                ab->read_keys_to_acquire_count_ = static_cast<int>(ab->read_keys.size());
-                ab->write_keys_to_acquire_count_ = static_cast<int>(ab->write_keys.size());
                 events_.push(Event{
                     current_time_ + ab->category.no_locks_1_latency_ms,
                     EventType::NoLocksPhase1Done,

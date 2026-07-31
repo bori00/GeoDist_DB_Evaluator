@@ -90,9 +90,16 @@ void FilterCSVToValidWorkloads(const fs::path& csv_path, const std::set<std::str
 }
 
 int main(int argc, char* argv[]) {
+    bool create_plots = false;
     fs::path dir_path = "../2pl_simulator/batch_workloads_with_retry";
-    if (argc > 1) {
-        dir_path = argv[1];
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--plot" || arg == "-p") {
+            create_plots = true;
+        } else if (arg[0] != '-') {
+            dir_path = arg;
+        }
     }
 
     if (!fs::exists(dir_path) || !fs::is_directory(dir_path)) {
@@ -101,6 +108,9 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "Target workload directory: " << fs::absolute(dir_path) << std::endl;
+    if (create_plots) {
+        std::cout << "Plotting enabled (--plot flag provided)." << std::endl;
+    }
 
     std::set<std::string> existing_workloads = LoadExistingEvaluatedWorkloads(dir_path);
     std::cout << "Found " << existing_workloads.size() << " previously evaluated workload(s)." << std::endl;
@@ -129,7 +139,7 @@ int main(int argc, char* argv[]) {
     for (const auto& file_path : json_files) {
         std::string workload_key = file_path.filename().string();
 
-        if (existing_workloads.count(workload_key) > 0) {
+        if (existing_workloads.count(workload_key) > 0 && !create_plots) {
             std::cout << "[SKIP] Workload already evaluated: " << workload_key << std::endl;
             continue;
         }
@@ -144,6 +154,20 @@ int main(int argc, char* argv[]) {
             result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
             result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
             result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
+
+            if (create_plots) {
+                std::string stem = file_path.stem().string();
+                fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
+                fs::path plot_png_path = dir_path / (stem + "_plot.png");
+
+                result.ExportCsvForPlotting(plot_csv_path.string());
+
+                std::string python_cmd = "python3 plot_workload.py \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                int ret = std::system(python_cmd.c_str());
+                if (ret != 0) {
+                    std::cerr << "[WARNING] Plot generation failed for " << workload_key << std::endl;
+                }
+            }
 
             // Record into local memory set as well
             existing_workloads.insert(workload_key);
