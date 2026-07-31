@@ -22,6 +22,7 @@ struct Transaction {
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
+    int attempt_count{1};
 
     Transaction() = default;
     Transaction(TxnId id,
@@ -37,5 +38,6 @@ struct Transaction {
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
-          write_keys_to_acquire_count_(static_cast<int>(write_keys.size())) {}
+          write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
+          attempt_count(1) {}
 };
