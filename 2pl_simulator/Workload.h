@@ -123,6 +123,9 @@ public:
             }
 
             double weight = cat_val["weight"].asDouble();
+            if (weight <= 0.0) {
+                continue;
+            }
             double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
             double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
             double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
