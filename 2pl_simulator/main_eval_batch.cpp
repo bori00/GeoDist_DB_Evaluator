@@ -90,21 +90,88 @@ void FilterCSVToValidWorkloads(const fs::path& csv_path, const std::set<std::str
     }
 }
 
+fs::path ResolveWorkloadDir(const std::string& input_dir) {
+    if (fs::exists(input_dir) && fs::is_directory(input_dir)) {
+        return fs::canonical(input_dir);
+    }
+    fs::path p1 = fs::path("2pl_simulator") / input_dir;
+    if (fs::exists(p1) && fs::is_directory(p1)) {
+        return fs::canonical(p1);
+    }
+    fs::path p2 = fs::path("..") / "2pl_simulator" / input_dir;
+    if (fs::exists(p2) && fs::is_directory(p2)) {
+        return fs::canonical(p2);
+    }
+    fs::path p3 = fs::path("..") / input_dir;
+    if (fs::exists(p3) && fs::is_directory(p3)) {
+        return fs::canonical(p3);
+    }
+    return input_dir;
+}
+
+fs::path ResolveScriptPath(const fs::path& dir_path, const std::string& script_name) {
+    if (fs::exists(script_name)) {
+        return fs::canonical(script_name);
+    }
+    fs::path p1 = dir_path / script_name;
+    if (fs::exists(p1)) return fs::canonical(p1);
+
+    fs::path p2 = dir_path.parent_path() / script_name;
+    if (fs::exists(p2)) return fs::canonical(p2);
+
+    fs::path p3 = fs::path("..") / "2pl_simulator" / script_name;
+    if (fs::exists(p3)) return fs::canonical(p3);
+
+    fs::path p4 = fs::path("2pl_simulator") / script_name;
+    if (fs::exists(p4)) return fs::canonical(p4);
+
+    return script_name;
+}
+
+fs::path ResolvePythonExecutable(const fs::path& dir_path) {
+    const char* venv_env = std::getenv("VIRTUAL_ENV");
+    if (venv_env != nullptr) {
+        fs::path venv_py = fs::path(venv_env) / "bin" / "python3";
+        if (fs::exists(venv_py)) return fs::absolute(venv_py);
+        fs::path venv_py_plain = fs::path(venv_env) / "bin" / "python";
+        if (fs::exists(venv_py_plain)) return fs::absolute(venv_py_plain);
+    }
+
+    std::vector<fs::path> candidate_venvs = {
+        fs::path(".venv") / "bin" / "python3",
+        fs::path("..") / ".venv" / "bin" / "python3",
+        fs::path("../..") / ".venv" / "bin" / "python3",
+        dir_path / ".venv" / "bin" / "python3",
+        dir_path.parent_path() / ".venv" / "bin" / "python3",
+        dir_path.parent_path().parent_path() / ".venv" / "bin" / "python3"
+    };
+
+    for (const auto& cand : candidate_venvs) {
+        if (fs::exists(cand)) {
+            return fs::absolute(cand);
+        }
+    }
+
+    return "python3";
+}
+
 int main(int argc, char* argv[]) {
-    bool create_plots = false;
-    fs::path dir_path = "../2pl_simulator/batch_workloads_with_retry";
+    bool create_plots = true;
+    std::string raw_dir_path = "batch_workloads_no_retry";
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--plot" || arg == "-p") {
             create_plots = true;
         } else if (arg[0] != '-') {
-            dir_path = arg;
+            raw_dir_path = arg;
         }
     }
 
+    fs::path dir_path = ResolveWorkloadDir(raw_dir_path);
+
     if (!fs::exists(dir_path) || !fs::is_directory(dir_path)) {
-        std::cerr << "Error: Directory path does not exist or is not a directory: " << dir_path << std::endl;
+        std::cerr << "Error: Directory path does not exist or is not a directory: " << raw_dir_path << std::endl;
         return 1;
     }
 
@@ -169,7 +236,9 @@ int main(int argc, char* argv[]) {
 
                 result.ExportCsvForPlotting(plot_csv_path.string());
 
-                std::string python_cmd = "python3 plot_workload.py \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                fs::path python_exe = ResolvePythonExecutable(dir_path);
+                fs::path script_path = ResolveScriptPath(dir_path, "plot_workload.py");
+                std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
                 int ret = std::system(python_cmd.c_str());
                 if (ret != 0) {
                     std::cerr << "[WARNING] Plot generation failed for " << workload_key << std::endl;
