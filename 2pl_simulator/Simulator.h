@@ -237,14 +237,12 @@ private:
                 res.attempt_stats[max_attempt].total_attempts++;
                 res.attempt_stats[max_attempt].aborted_attempts++;
                 result.total_aborted_txns++;
-                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
             } else if (txn->end_timestamp.has_value()) {
                 res.attempt_stats[max_attempt].total_attempts++;
                 res.completed_count++;
                 result.total_completed_txns++;
                 double latency = txn->end_timestamp.value() - txn->start_timestamp;
                 res.completed_datapoints.push_back(DataPoint{txn->start_timestamp, latency});
-                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 0.0});
             } else {
                 res.in_flight_count++;
                 result.total_in_flight_txns++;
@@ -252,6 +250,13 @@ private:
                 if (txn->start_timestamp < earliest_in_flight_start_time) {
                     earliest_in_flight_start_time = txn->start_timestamp;
                 }
+            }
+
+            // 1st attempt abort data point for trend test (1.0 if 1st attempt aborted, 0.0 if completed on 1st attempt)
+            if (txn->attempt_count > 1 || txn->is_aborted) {
+                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
+            } else if (txn->end_timestamp.has_value()) {
+                res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 0.0});
             }
         }
 
