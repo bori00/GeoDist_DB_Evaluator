@@ -306,9 +306,21 @@ int main(int argc, char* argv[]) {
 
     for (const auto& params : workload_list) {
         std::string workload_key = params.name;
+        std::string stem = params.file_path.stem().string();
 
-        if (existing_workloads.count(workload_key) > 0 && !create_plots) {
+        if (existing_workloads.count(workload_key) > 0) {
             std::cout << "[SKIP] Workload already evaluated: " << workload_key << std::endl;
+
+            if (create_plots) {
+                fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
+                fs::path plot_png_path = dir_path / (stem + "_plot.png");
+                if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                    fs::path python_exe = ResolvePythonExecutable(dir_path);
+                    fs::path script_path = ResolveScriptPath(dir_path, "plot_workload.py");
+                    std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                    std::system(python_cmd.c_str());
+                }
+            }
             continue;
         }
 
