@@ -40,10 +40,11 @@ std::set<std::string> LoadExistingEvaluatedWorkloads(const fs::path& dir_path) {
 
     std::set<std::string> lat_workloads = read_csv_workloads(dir_path / "latency_results.csv");
     std::set<std::string> abort_workloads = read_csv_workloads(dir_path / "abort_results.csv");
+    std::set<std::string> tp_workloads = read_csv_workloads(dir_path / "throughput_results.csv");
 
     std::set<std::string> evaluated;
     for (const auto& wl : lat_workloads) {
-        if (abort_workloads.count(wl) > 0) {
+        if (abort_workloads.count(wl) > 0 && tp_workloads.count(wl) > 0) {
             evaluated.insert(wl);
         }
     }
@@ -106,10 +107,12 @@ int main(int argc, char* argv[]) {
 
     fs::path latency_csv_path = dir_path / "latency_results.csv";
     fs::path abort_csv_path = dir_path / "abort_results.csv";
+    fs::path throughput_csv_path = dir_path / "throughput_results.csv";
 
-    // Sanitize CSV files: remove partial entries for workloads that do not exist in both files
+    // Sanitize CSV files: remove partial entries for workloads that do not exist in all CSV files
     FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
     FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,attempt,abort_probability");
+    FilterCSVToValidWorkloads(throughput_csv_path, existing_workloads, "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate");
 
     // Discover all JSON workload files
     std::vector<fs::path> json_files;
@@ -140,6 +143,7 @@ int main(int argc, char* argv[]) {
 
             result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
             result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
+            result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
 
             // Record into local memory set as well
             existing_workloads.insert(workload_key);

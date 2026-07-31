@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -273,12 +274,14 @@ public:
                      bool restart_aborted,
                      double t_start_ms,
                      double t_end_ms,
+                     double arrival_rate_txns_per_sec,
                      const std::vector<std::pair<TxnCategory, double>>& categories)
         : total_simulation_time_ms_(total_sim_time_ms),
           total_generated_txns_(total_gen_txns),
           restart_aborted_txns_(restart_aborted),
           t_start_(t_start_ms),
-          t_end_(t_end_ms) {
+          t_end_(t_end_ms),
+          arrival_rate_txns_per_sec_(arrival_rate_txns_per_sec) {
         category_results_.reserve(categories.size());
         for (size_t i = 0; i < categories.size(); ++i) {
             category_results_.emplace_back(i, categories[i].first, categories[i].second);
@@ -292,6 +295,7 @@ public:
     size_t GetTotalAbortedTxns() const { return total_aborted_txns_; }
     size_t GetTotalInFlightTxns() const { return total_in_flight_txns_; }
     bool GetRestartAbortedTxns() const { return restart_aborted_txns_; }
+    double GetArrivalRateTxnsPerSec() const { return arrival_rate_txns_per_sec_; }
 
     double GetTStart() const { return t_start_; }
     double GetTEnd() const { return t_end_; }
@@ -383,14 +387,14 @@ public:
     }
 
     bool ExportLatenciesCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
-        bool file_exists = std::filesystem::exists(csv_filepath);
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
         if (!file.is_open()) {
             std::cerr << "Failed to open latencies CSV file for writing: " << csv_filepath << std::endl;
             return false;
         }
 
-        if (!file_exists || std::filesystem::file_size(csv_filepath) == 0) {
+        if (needs_header) {
             file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
         }
 
@@ -412,14 +416,14 @@ public:
     }
 
     bool ExportAbortRatesCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
-        bool file_exists = std::filesystem::exists(csv_filepath);
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
         if (!file.is_open()) {
             std::cerr << "Failed to open abort rates CSV file for writing: " << csv_filepath << std::endl;
             return false;
         }
 
-        if (!file_exists || std::filesystem::file_size(csv_filepath) == 0) {
+        if (needs_header) {
             file << "workload,txn_index,attempt,abort_probability\n";
         }
 
@@ -444,27 +448,94 @@ public:
         return true;
     }
 
+    bool ExportThroughputCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open throughput CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (needs_header) {
+            file << "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate\n";
+        }
+
+        double duration_sec = (t_end_ - t_start_) / 1000.0;
+        double sum_weights = 0.0;
+        for (const auto& cat_res : category_results_) {
+            sum_weights += cat_res.GetWeight();
+        }
+
+        for (const auto& cat_res : category_results_) {
+            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(cat_res.GetCompletedCount()) / duration_sec) : 0.0;
+            double proportion = (sum_weights > 0.0) ? (cat_res.GetWeight() / sum_weights) : 0.0;
+            double expected_throughput = arrival_rate_txns_per_sec_ * proportion;
+            double completion_rate = (expected_throughput > 0.0) ? (cat_throughput / expected_throughput) : 0.0;
+
+            assert(completion_rate <= 1.1 && "Category completion rate must not exceed 1.1");
+
+            file << workload_name << ","
+                 << cat_res.GetCategoryIndex() << ","
+                 << cat_throughput << ","
+                 << expected_throughput << ","
+                 << completion_rate << "\n";
+        }
+
+        double total_throughput = (duration_sec > 0.0) ? (static_cast<double>(total_completed_txns_) / duration_sec) : 0.0;
+        double total_expected_throughput = arrival_rate_txns_per_sec_;
+        double total_completion_rate = (total_expected_throughput > 0.0) ? (total_throughput / total_expected_throughput) : 0.0;
+
+        assert(total_completion_rate <= 1.1 && "Total completion rate must not exceed 1.1");
+
+        file << workload_name << ","
+             << "total" << ","
+             << total_throughput << ","
+             << total_expected_throughput << ","
+             << total_completion_rate << "\n";
+
+        file.close();
+        return true;
+    }
+
     void PrintSummary() const {
+        double duration_sec = (t_end_ - t_start_) / 1000.0;
+        double total_throughput = (duration_sec > 0.0) ? (static_cast<double>(total_completed_txns_) / duration_sec) : 0.0;
+        double total_expected_throughput = arrival_rate_txns_per_sec_;
+        double total_completion_rate = (total_expected_throughput > 0.0) ? (total_throughput / total_expected_throughput) : 0.0;
+
+        double sum_weights = 0.0;
+        for (const auto& cat_res : category_results_) {
+            sum_weights += cat_res.GetWeight();
+        }
+
         std::cout << "\n====================================================\n";
         std::cout << "               2PL SIMULATION RESULTS               \n";
         std::cout << "====================================================\n";
         std::cout << "Simulation Duration : " << total_simulation_time_ms_ << " ms\n";
+        std::cout << "Steady-State Window : [" << t_start_ << ", " << t_end_ << "] ms (" << duration_sec << " s)\n";
         std::cout << "Restart Aborted Txns: " << (restart_aborted_txns_ ? "TRUE" : "FALSE") << "\n";
         std::cout << "Total Generated Txns: " << total_generated_txns_ << "\n";
         std::cout << "Total Completed Txns: " << total_completed_txns_ << "\n";
         std::cout << "Total Aborted Txns  : " << total_aborted_txns_ << "\n";
         std::cout << "Total In-Flight Txns: " << total_in_flight_txns_ << "\n";
+        std::cout << "Total Throughput    : " << total_throughput << " txns/sec (Expected: " << total_expected_throughput << " txns/sec, Completion Rate: " << (total_completion_rate * 100.0) << "%)\n";
         std::cout << "Performance Status  : " << (is_converged_ ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)") << "\n";
 
         for (size_t i = 0; i < category_results_.size(); ++i) {
             const auto& m = category_results_[i];
             m.ComputePercentiles();
+            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(m.GetCompletedCount()) / duration_sec) : 0.0;
+            double proportion = (sum_weights > 0.0) ? (m.GetWeight() / sum_weights) : 0.0;
+            double expected_cat_tp = arrival_rate_txns_per_sec_ * proportion;
+            double cat_comp_rate = (expected_cat_tp > 0.0) ? (cat_throughput / expected_cat_tp) : 0.0;
+
             std::cout << "\n--- Category #" << i << " (Weight: " << m.GetWeight() << ") ---\n";
             std::cout << "  No Locks 1 Lat Spec: " << m.GetCategory().no_locks_1_latency_ms << " ms\n";
             std::cout << "  Read Latency Spec  : " << m.GetCategory().read_only_locks_latency_ms << " ms\n";
             std::cout << "  Write Latency Spec : " << m.GetCategory().read_write_locks_latency_ms << " ms\n";
             std::cout << "  Total Txns        : " << m.GetTotalCount() << "\n";
             std::cout << "  Completed Txns    : " << m.GetCompletedCount() << "\n";
+            std::cout << "  Category Throughput: " << cat_throughput << " txns/sec (Expected: " << expected_cat_tp << " txns/sec, Completion Rate: " << (cat_comp_rate * 100.0) << "%)\n";
             std::cout << "  Avg Latency       : " << m.GetAverageLatencyMs() << " ms\n";
             std::cout << "  p25 Latency       : " << m.GetP25() << " ms\n";
             std::cout << "  p50 Latency       : " << m.GetP50() << " ms\n";
@@ -488,6 +559,7 @@ private:
 
     double t_start_{0.0};
     double t_end_{0.0};
+    double arrival_rate_txns_per_sec_{0.0};
 
     bool is_converged_{false};
 

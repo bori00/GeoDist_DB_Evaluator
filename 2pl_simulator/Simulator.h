@@ -352,6 +352,7 @@ private:
                                  workload.restart_aborted_txns,
                                  t_start,
                                  t_end,
+                                 workload.kTxnPerSecond,
                                  workload.categories);
 
         for (const auto& txn : transactions_) {
