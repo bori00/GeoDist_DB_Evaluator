@@ -4,6 +4,7 @@
 #include <fstream>
 #include <json/json.h>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -221,21 +222,43 @@ public:
                 std::uniform_int_distribution<uint32_t> region_dist(0, num_regions - 1);
                 std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
 
-                for (uint32_t i = 0; i < global->kNumKeysToRead; ++i) {
-                    txn.read_keys.push_back(Key{global->kTableName, region_dist(rng_), key_dist(rng_)});
+                std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
+                size_t target_read_size = txn.read_keys.size() + global->kNumKeysToRead;
+                while (read_keys_set.size() < target_read_size) {
+                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
+                    if (read_keys_set.insert(k).second) {
+                        txn.read_keys.push_back(k);
+                    }
                 }
-                for (uint32_t i = 0; i < global->kNumKeysToWrite; ++i) {
-                    txn.write_keys.push_back(Key{global->kTableName, region_dist(rng_), key_dist(rng_)});
+
+                std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
+                size_t target_write_size = txn.write_keys.size() + global->kNumKeysToWrite;
+                while (write_keys_set.size() < target_write_size) {
+                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
+                    if (write_keys_set.insert(k).second) {
+                        txn.write_keys.push_back(k);
+                    }
                 }
             } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pattern)) {
                 std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
 
                 for (const auto& [region_id, access] : regional->kRegionAccessPatterns) {
-                    for (uint32_t i = 0; i < access.kNumKeysToRead; ++i) {
-                        txn.read_keys.push_back(Key{regional->kTableName, region_id, key_dist(rng_)});
+                    std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
+                    size_t target_read_size = txn.read_keys.size() + access.kNumKeysToRead;
+                    while (read_keys_set.size() < target_read_size) {
+                        Key k{regional->kTableName, region_id, key_dist(rng_)};
+                        if (read_keys_set.insert(k).second) {
+                            txn.read_keys.push_back(k);
+                        }
                     }
-                    for (uint32_t i = 0; i < access.kNumKeysToWrite; ++i) {
-                        txn.write_keys.push_back(Key{regional->kTableName, region_id, key_dist(rng_)});
+
+                    std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
+                    size_t target_write_size = txn.write_keys.size() + access.kNumKeysToWrite;
+                    while (write_keys_set.size() < target_write_size) {
+                        Key k{regional->kTableName, region_id, key_dist(rng_)};
+                        if (write_keys_set.insert(k).second) {
+                            txn.write_keys.push_back(k);
+                        }
                     }
                 }
             }
