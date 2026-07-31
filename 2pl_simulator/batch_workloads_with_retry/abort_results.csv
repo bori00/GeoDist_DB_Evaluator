@@ -1,11 +1,9 @@
 workload,txn_index,attempt,abort_probability
-workload_1.json,0,1,0.00549451
-workload_1.json,0,2,0
+workload_1.json,0,1,0
 workload_1.json,1,1,0
-workload_2.json,0,1,0.0521628
-workload_2.json,0,2,0.0243902
-workload_2.json,0,3,0
+workload_2.json,0,1,0.0263158
+workload_2.json,0,2,0
 workload_3.json,0,1,0
 workload_3.json,1,1,0
-workload_4.json,0,1,0.00150602
+workload_4.json,0,1,0.00320513
 workload_4.json,0,2,0

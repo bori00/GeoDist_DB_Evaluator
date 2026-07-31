@@ -48,6 +48,9 @@ constexpr double kMinSimulationDurationLatencyMultiplier = 50.0;
 /// Multiplier applied to maximum average category latency to determine warm-up duration (t_start).
 constexpr double kWarmUpLatencyMultiplier = 3.0;
 
+/// Minimum required completed transactions per category before evaluating latency-based simulation extension.
+constexpr size_t kMinCompletedTxnsPerCategory = 5;
+
 /**
  * @brief Discrete Event Simulator for Two-Phase Locking (2PL) concurrency control.
  *
@@ -82,7 +85,8 @@ public:
      * @brief Executes the discrete event simulation.
      *
      * Processes transaction arrival, lock request, and lock release events in chronological order.
-     * The simulation runs for at least workload.min_simulation_duration_ms and until the total duration
+     * The simulation runs for at least workload.min_simulation_duration_ms and until at least
+     * kMinCompletedTxnsPerCategory transactions have completed for each category and total duration
      * is at least kMinSimulationDurationLatencyMultiplier (50.0) times the maximum category average latency.
      *
      * @return SimulationResult object containing comprehensive statistics and convergence status.
@@ -97,6 +101,12 @@ public:
         while (!events_.empty()) {
             if (events_.top().timestamp > end_simulation_time) {
                 current_time_ = end_simulation_time;
+
+                if (!HasMinCompletedTxnsPerCategory(kMinCompletedTxnsPerCategory)) {
+                    end_simulation_time += 500.0;
+                    continue;
+                }
+
                 double max_avg_latency = GetCurrentMaxAvgLatency();
                 double required_duration = std::max(workload.min_simulation_duration_ms, kMinSimulationDurationLatencyMultiplier * max_avg_latency);
                 if (end_simulation_time >= required_duration) {
@@ -248,6 +258,27 @@ private:
         }
     }
 
+    bool HasMinCompletedTxnsPerCategory(size_t min_count = kMinCompletedTxnsPerCategory) const {
+        size_t num_cats = workload.categories.size();
+        if (num_cats == 0) return true;
+
+        std::vector<size_t> counts(num_cats, 0);
+        for (const auto& txn : transactions_) {
+            if (!txn->is_aborted && txn->end_timestamp.has_value()) {
+                if (txn->category_index < num_cats) {
+                    counts[txn->category_index]++;
+                }
+            }
+        }
+
+        for (size_t c = 0; c < num_cats; ++c) {
+            if (counts[c] < min_count) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * @brief Calculates the maximum average latency across all transaction categories for completed transactions.
      * @return Maximum average latency in milliseconds, or 0.0 if no transactions have completed.
@@ -312,6 +343,9 @@ private:
         double t_end = has_in_flight ? (earliest_in_flight_start_time - 1.0) : current_time_;
         double max_avg_latency = GetCurrentMaxAvgLatency();
         double t_start = kWarmUpLatencyMultiplier * max_avg_latency;
+        if (t_start >= t_end && t_end > 0.0) {
+            t_start = 0.5 * t_end;
+        }
 
         SimulationResult result(current_time_,
                                  transactions_.size(),
