@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
 
     std::cout << "Workload configuration:" << std::endl;
     std::cout << "  Txn per second: " << workload.kTxnPerSecond << std::endl;
-    std::cout << "  Simulation duration: " << workload.simulation_duration_ms << " ms" << std::endl;
+    std::cout << "  Min simulation duration: " << workload.min_simulation_duration_ms << " ms" << std::endl;
     std::cout << "  Database regions: " << workload.db.kNumRegions << std::endl;
     std::cout << "  Database tables: " << workload.db.kTables.size() << std::endl;
     std::cout << "  Categories count: " << workload.categories.size() << std::endl;

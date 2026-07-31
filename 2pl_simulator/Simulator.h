@@ -13,6 +13,9 @@
 #include "Transaction.h"
 #include "Workload.h"
 
+/**
+ * @brief Discrete simulation event types representing transaction phase transitions.
+ */
 enum class EventType {
     TxnArrival,
     NoLocksPhase1Done,
@@ -20,6 +23,9 @@ enum class EventType {
     WritePhaseDone
 };
 
+/**
+ * @brief Event structure stored in the simulation priority queue.
+ */
 struct Event {
     double timestamp{0.0};
     EventType type{EventType::TxnArrival};
@@ -27,31 +33,78 @@ struct Event {
     int attempt_count{1};
 };
 
+/**
+ * @brief Comparator for Event min-heap priority queue (earliest timestamp first).
+ */
 struct EventPriorityCompare {
     bool operator()(const Event& a, const Event& b) const {
         return a.timestamp > b.timestamp; // min-heap by event timestamp
     }
 };
 
+/// Multiplier applied to maximum average category latency to determine minimum simulation duration.
+constexpr double kMinSimulationDurationLatencyMultiplier = 50.0;
+
+/// Multiplier applied to maximum average category latency to determine warm-up duration (t_start).
+constexpr double kWarmUpLatencyMultiplier = 3.0;
+
+/**
+ * @brief Discrete Event Simulator for Two-Phase Locking (2PL) concurrency control.
+ *
+ * Simulates transaction arrivals, locking request phases, lock contention, aborts/retries,
+ * and computes overall performance, latency distributions, and stability metrics.
+ */
 class Simulator {
 public:
     const Workload& workload;
     LockingSystem locking_system;
 
+    /**
+     * @brief Constructs a Simulator for the given workload.
+     * @param wl Workload specification containing categories, arrival rates, and database schema.
+     */
     Simulator(const Workload& wl)
         : workload(wl), locking_system(wl.db) {}
 
+    /**
+     * @brief Gets the current virtual simulation clock time.
+     * @return Current simulation timestamp in milliseconds.
+     */
     double GetCurrentTime() const { return current_time_; }
+
+    /**
+     * @brief Gets the list of all generated transactions in the simulation.
+     * @return Vector of transaction pointers.
+     */
     const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const { return transactions_; }
 
+    /**
+     * @brief Executes the discrete event simulation.
+     *
+     * Processes transaction arrival, lock request, and lock release events in chronological order.
+     * The simulation runs for at least workload.min_simulation_duration_ms and until the total duration
+     * is at least kMinSimulationDurationLatencyMultiplier (50.0) times the maximum category average latency.
+     *
+     * @return SimulationResult object containing comprehensive statistics and convergence status.
+     */
     SimulationResult Run() {
-        double end_simulation_time = workload.simulation_duration_ms;
+        double end_simulation_time = workload.min_simulation_duration_ms;
 
         if (events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr, 1});
         }
 
-        while (!events_.empty() && events_.top().timestamp <= end_simulation_time) {
+        while (!events_.empty()) {
+            if (events_.top().timestamp > end_simulation_time) {
+                current_time_ = end_simulation_time;
+                double max_avg_latency = GetCurrentMaxAvgLatency();
+                double required_duration = std::max(workload.min_simulation_duration_ms, kMinSimulationDurationLatencyMultiplier * max_avg_latency);
+                if (end_simulation_time >= required_duration) {
+                    break;
+                }
+                end_simulation_time = required_duration;
+            }
+
             Event event = events_.top();
             events_.pop();
 
@@ -145,6 +198,14 @@ private:
     std::vector<std::shared_ptr<Transaction>> transactions_;
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
 
+    /**
+     * @brief Processes lock grant and abort results returned by the LockingSystem.
+     *
+     * Handles aborted transactions (rescheduling immediately if restart_aborted_txns is enabled),
+     * and schedules execution of read and write phases for ready transactions.
+     *
+     * @param result Lock grant result structure containing ready and aborted transaction sets.
+     */
     void ProcessGrantResult(const LockGrantResult& result) {
         std::set<std::shared_ptr<Transaction>> processed_aborts;
         for (const auto& ab : result.aborted_txns) {
@@ -188,6 +249,38 @@ private:
     }
 
     /**
+     * @brief Calculates the maximum average latency across all transaction categories for completed transactions.
+     * @return Maximum average latency in milliseconds, or 0.0 if no transactions have completed.
+     */
+    double GetCurrentMaxAvgLatency() const {
+        size_t num_cats = workload.categories.size();
+        if (num_cats == 0) return 0.0;
+
+        std::vector<double> sum_latencies(num_cats, 0.0);
+        std::vector<size_t> counts(num_cats, 0);
+
+        for (const auto& txn : transactions_) {
+            if (!txn->is_aborted && txn->end_timestamp.has_value()) {
+                if (txn->category_index < num_cats) {
+                    sum_latencies[txn->category_index] += (txn->end_timestamp.value() - txn->start_timestamp);
+                    counts[txn->category_index]++;
+                }
+            }
+        }
+
+        double max_avg = 0.0;
+        for (size_t i = 0; i < num_cats; ++i) {
+            if (counts[i] > 0) {
+                double avg = sum_latencies[i] / static_cast<double>(counts[i]);
+                if (avg > max_avg) {
+                    max_avg = avg;
+                }
+            }
+        }
+        return max_avg;
+    }
+
+    /**
      * @brief Computes simulation statistics, category-level analysis results, and convergence status.
      *
      * This function performs the following steps:
@@ -196,9 +289,9 @@ private:
      *    end-to-end latencies (using original start timestamps), per-attempt abort statistics, and raw data points.
      * 3. Calculates the steady-state evaluation window [t_start, t_end]:
      *    - t_end: Set before the earliest in-flight transaction start time to exclude incomplete transactions.
-     *    - t_start: Set after warm-up phase (3.0 * maximum category average latency).
+     *    - t_start: Set after warm-up phase (kWarmUpLatencyMultiplier * maximum category average latency).
      * 4. Filters data points within [t_start, t_end], aggregates them into 100ms time buckets, and performs
-     *    linear regression significance testing on latency and abort rate trends.
+     *    linear regression significance testing on latency and 1st-attempt abort rate trends.
      * 5. Sets overall simulation convergence status (is_converged = true if no category exhibits an upward trend).
      *
      * @return SimulationResult containing detailed metrics and performance analysis.
@@ -269,7 +362,7 @@ private:
                 max_avg_latency = cat_avg;
             }
         }
-        double t_start = 3.0 * max_avg_latency;
+        double t_start = kWarmUpLatencyMultiplier * max_avg_latency;
 
         result.t_start = t_start;
         result.t_end = t_end;

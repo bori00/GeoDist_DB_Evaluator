@@ -1,6 +1,6 @@
 {
   "name": "Batch Workload 3",
-  "simulation_duration_ms": 3000.0,
+  "min_simulation_duration_ms": 3000.0,
   "txn_per_second": 50.0,
   "num_regions": 2,
   "restart_aborted_txns": false,
