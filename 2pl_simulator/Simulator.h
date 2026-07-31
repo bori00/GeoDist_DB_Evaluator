@@ -203,8 +203,6 @@ public:
 
             current_time_ = event.timestamp;
 
-            std::cout << current_time_ << std::endl;
-
             if (current_time_ >= next_check_time_ms) {
                 // 1. Abort Rate Saturation Check (over last kCheckAbortRateSaturationMs before t_resolved)
                 double t_res = GetTResolvedUpTo();
