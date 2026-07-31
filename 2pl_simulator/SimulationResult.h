@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -211,7 +212,7 @@ public:
 
     std::vector<CategoryAnalysisResult> category_results;
 
-    bool ExportCsv(const std::string& csv_filepath) const {
+    bool ExportCsvForPlotting(const std::string& csv_filepath) const {
         std::ofstream file(csv_filepath);
         if (!file.is_open()) {
             std::cerr << "Failed to open CSV file for writing: " << csv_filepath << std::endl;
@@ -244,6 +245,67 @@ public:
 
         file.close();
         std::cout << "Exported 100ms bucket averages to CSV: " << csv_filepath << std::endl;
+        return true;
+    }
+
+    bool ExportLatenciesCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        bool file_exists = std::filesystem::exists(csv_filepath);
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open latencies CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (!file_exists || std::filesystem::file_size(csv_filepath) == 0) {
+            file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
+        }
+
+        for (const auto& cat_res : category_results) {
+            cat_res.ComputePercentiles();
+            file << workload_name << ","
+                 << cat_res.category_index << ","
+                 << cat_res.GetAverageLatencyMs() << ","
+                 << cat_res.p25 << ","
+                 << cat_res.p50 << ","
+                 << cat_res.p75 << ","
+                 << cat_res.p90 << ","
+                 << cat_res.p99 << ","
+                 << cat_res.p100 << "\n";
+        }
+
+        file.close();
+        return true;
+    }
+
+    bool ExportAbortRatesCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        bool file_exists = std::filesystem::exists(csv_filepath);
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open abort rates CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (!file_exists || std::filesystem::file_size(csv_filepath) == 0) {
+            file << "workload,txn_index,attempt,abort_probability\n";
+        }
+
+        for (const auto& cat_res : category_results) {
+            if (cat_res.attempt_stats.empty()) {
+                file << workload_name << ","
+                     << cat_res.category_index << ","
+                     << 1 << ","
+                     << 0.0 << "\n";
+            } else {
+                for (const auto& [attempt_num, stat] : cat_res.attempt_stats) {
+                    file << workload_name << ","
+                         << cat_res.category_index << ","
+                         << attempt_num << ","
+                         << stat.GetAbortRate() << "\n";
+                }
+            }
+        }
+
+        file.close();
         return true;
     }
 

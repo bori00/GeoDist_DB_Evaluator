@@ -138,38 +138,8 @@ int main(int argc, char* argv[]) {
             Simulator simulator(workload);
             SimulationResult result = simulator.Run();
 
-            std::ofstream lat_file(latency_csv_path, std::ios::app);
-            std::ofstream abort_file(abort_csv_path, std::ios::app);
-
-            for (const auto& cat_res : result.category_results) {
-                cat_res.ComputePercentiles();
-                lat_file << workload_key << ","
-                         << cat_res.category_index << ","
-                         << cat_res.GetAverageLatencyMs() << ","
-                         << cat_res.p25 << ","
-                         << cat_res.p50 << ","
-                         << cat_res.p75 << ","
-                         << cat_res.p90 << ","
-                         << cat_res.p99 << ","
-                         << cat_res.p100 << "\n";
-
-                if (cat_res.attempt_stats.empty()) {
-                    abort_file << workload_key << ","
-                               << cat_res.category_index << ","
-                               << 1 << ","
-                               << 0.0 << "\n";
-                } else {
-                    for (const auto& [attempt_num, stat] : cat_res.attempt_stats) {
-                        abort_file << workload_key << ","
-                                   << cat_res.category_index << ","
-                                   << attempt_num << ","
-                                   << stat.GetAbortRate() << "\n";
-                    }
-                }
-            }
-
-            lat_file.close();
-            abort_file.close();
+            result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
+            result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
 
             // Record into local memory set as well
             existing_workloads.insert(workload_key);

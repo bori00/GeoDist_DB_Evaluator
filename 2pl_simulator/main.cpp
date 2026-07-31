@@ -42,7 +42,7 @@ int main(int argc, char* argv[]) {
     // Export per-category per-transaction data points to CSV and plot
     std::string csv_filepath = "2pl_simulation_results.csv";
     std::string png_filepath = "2pl_latency_plot.png";
-    if (result.ExportCsv(csv_filepath)) {
+    if (result.ExportCsvForPlotting(csv_filepath)) {
         std::cout << "\nGenerating latency plot via Python script..." << std::endl;
         std::string python_cmd = "../.venv/bin/python ../2pl_simulator/plot_simulation_results.py " + csv_filepath + " " + png_filepath;
         int ret = std::system(python_cmd.c_str());
