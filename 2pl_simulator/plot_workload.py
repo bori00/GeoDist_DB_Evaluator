@@ -37,7 +37,10 @@ with open(csv_filepath, 'r') as f:
         if cat != 'total':
             lat_data[cat].append((ts, lat))
             abort_data[cat].append((ts, ab))
-        tp_data[cat].append((ts, tp))
+
+        # Only plot complete buckets (throughput >= 0) for throughput
+        if tp >= 0.0:
+            tp_data[cat].append((ts, tp))
 
 fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
 

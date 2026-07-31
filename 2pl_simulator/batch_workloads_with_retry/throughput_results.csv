@@ -29,3 +29,13 @@ workload_3.json,1,25.2683,25,1.01073
 workload_3.json,total,49.8442,50,0.996885
 workload_4.json,0,149.216,150,0.994774
 workload_4.json,total,149.216,150,0.994774
+workload_1.json,0,61.394,60,1.02323
+workload_1.json,1,38.6421,40,0.966053
+workload_1.json,total,100.036,100,1.00036
+workload_2.json,0,195.765,200,0.978825
+workload_2.json,total,195.765,200,0.978825
+workload_3.json,0,24.9239,25,0.996955
+workload_3.json,1,24.9239,25,0.996955
+workload_3.json,total,49.8477,50,0.996955
+workload_4.json,0,149.694,150,0.997961
+workload_4.json,total,149.694,150,0.997961

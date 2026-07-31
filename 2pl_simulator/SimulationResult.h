@@ -386,6 +386,7 @@ public:
         file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms\n";
 
         std::map<uint64_t, double> total_tp_bucket_map;
+        std::set<uint64_t> complete_buckets;
         uint64_t max_global_bucket = 0;
 
         for (const auto& cat_res : category_results_) {
@@ -411,6 +412,8 @@ public:
 
             for (uint64_t b = 0; b <= max_b; ++b) {
                 double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
+                double bucket_end_ts = static_cast<double>(b + 1) * kPlotBucketSizeMs;
+                bool is_complete_bucket = (bucket_end_ts <= t_end_);
 
                 if (lat_buckets.count(b) > 0 && lat_buckets[b].second > 0) {
                     last_valid_lat = lat_buckets[b].first / static_cast<double>(lat_buckets[b].second);
@@ -423,9 +426,12 @@ public:
                 double current_abort = last_valid_abort;
 
                 size_t completed_in_bucket = lat_buckets.count(b) > 0 ? lat_buckets[b].second : 0;
-                double tp = static_cast<double>(completed_in_bucket) / (kPlotBucketSizeMs / 1000.0);
+                double tp = is_complete_bucket ? (static_cast<double>(completed_in_bucket) / (kPlotBucketSizeMs / 1000.0)) : -1.0;
 
-                total_tp_bucket_map[b] += tp;
+                if (is_complete_bucket) {
+                    total_tp_bucket_map[b] += tp;
+                    complete_buckets.insert(b);
+                }
 
                 file << cat_res.GetCategoryIndex() << ","
                      << bucket_ts << ","
@@ -438,8 +444,9 @@ public:
             }
         }
 
-        for (const auto& [b, tp] : total_tp_bucket_map) {
+        for (uint64_t b : complete_buckets) {
             double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
+            double tp = total_tp_bucket_map[b];
             file << "total,"
                  << bucket_ts << ",0,0,"
                  << tp << ","
