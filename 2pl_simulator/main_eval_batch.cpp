@@ -89,7 +89,7 @@ void FilterCSVToValidWorkloads(const fs::path& csv_path, const std::set<std::str
 }
 
 int main(int argc, char* argv[]) {
-    fs::path dir_path = "../2pl_simulator/batch_workloads_no_retry";
+    fs::path dir_path = "../2pl_simulator/batch_workloads_with_retry";
     if (argc > 1) {
         dir_path = argv[1];
     }

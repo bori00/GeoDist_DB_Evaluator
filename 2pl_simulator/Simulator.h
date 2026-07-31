@@ -65,9 +65,6 @@ public:
                 case EventType::TxnArrival: {
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
                     transactions_.push_back(txn);
-                    attempt_stats_[txn->category_index][1].attempt = 1;
-                    attempt_stats_[txn->category_index][1].total_attempts++;
-
                     // Schedule next transaction arrival based on TxnPerSecond
                     double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                     events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr, 1});
@@ -147,7 +144,6 @@ private:
     double current_time_{0.0};
     std::vector<std::shared_ptr<Transaction>> transactions_;
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
-    std::map<size_t, std::map<int, CategoryAnalysisResult::AttemptStats>> attempt_stats_;
 
     void ProcessGrantResult(const LockGrantResult& result) {
         std::set<std::shared_ptr<Transaction>> processed_aborts;
@@ -156,14 +152,9 @@ private:
             processed_aborts.insert(ab);
 
             ab->is_aborted = true;
-            attempt_stats_[ab->category_index][ab->attempt_count].attempt = ab->attempt_count;
-            attempt_stats_[ab->category_index][ab->attempt_count].aborted_attempts++;
-
             if (workload.restart_aborted_txns) {
                 ab->is_aborted = false;
                 ab->attempt_count++;
-                attempt_stats_[ab->category_index][ab->attempt_count].attempt = ab->attempt_count;
-                attempt_stats_[ab->category_index][ab->attempt_count].total_attempts++;
                 ab->read_keys_to_acquire_count_ = static_cast<int>(ab->read_keys.size());
                 ab->write_keys_to_acquire_count_ = static_cast<int>(ab->write_keys.size());
                 events_.push(Event{
@@ -196,6 +187,22 @@ private:
         }
     }
 
+    /**
+     * @brief Computes simulation statistics, category-level analysis results, and convergence status.
+     *
+     * This function performs the following steps:
+     * 1. Summarizes high-level simulation metrics (total time, generated transactions, workload configuration).
+     * 2. Iterates over all generated transactions to compute per-category counts (completed, aborted, in-flight),
+     *    end-to-end latencies (using original start timestamps), per-attempt abort statistics, and raw data points.
+     * 3. Calculates the steady-state evaluation window [t_start, t_end]:
+     *    - t_end: Set before the earliest in-flight transaction start time to exclude incomplete transactions.
+     *    - t_start: Set after warm-up phase (3.0 * maximum category average latency).
+     * 4. Filters data points within [t_start, t_end], aggregates them into 100ms time buckets, and performs
+     *    linear regression significance testing on latency and abort rate trends.
+     * 5. Sets overall simulation convergence status (is_converged = true if no category exhibits an upward trend).
+     *
+     * @return SimulationResult containing detailed metrics and performance analysis.
+     */
     SimulationResult ComputeResult() const {
         SimulationResult result;
         result.total_simulation_time_ms = current_time_;
@@ -208,10 +215,6 @@ private:
             result.category_results[i].category_index = i;
             result.category_results[i].category = workload.categories[i].first;
             result.category_results[i].weight = workload.categories[i].second;
-            auto it = attempt_stats_.find(i);
-            if (it != attempt_stats_.end()) {
-                result.category_results[i].attempt_stats = it->second;
-            }
         }
 
         double earliest_in_flight_start_time = std::numeric_limits<double>::infinity();
@@ -224,11 +227,19 @@ private:
             auto& res = result.category_results[cat_idx];
             res.total_count++;
 
+            int max_attempt = txn->attempt_count;
+            for (int a = 1; a < max_attempt; ++a) {
+                res.attempt_stats[a].total_attempts++;
+                res.attempt_stats[a].aborted_attempts++;
+            }
+
             if (txn->is_aborted) {
-                res.aborted_count++;
+                res.attempt_stats[max_attempt].total_attempts++;
+                res.attempt_stats[max_attempt].aborted_attempts++;
                 result.total_aborted_txns++;
                 res.all_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
             } else if (txn->end_timestamp.has_value()) {
+                res.attempt_stats[max_attempt].total_attempts++;
                 res.completed_count++;
                 result.total_completed_txns++;
                 double latency = txn->end_timestamp.value() - txn->start_timestamp;

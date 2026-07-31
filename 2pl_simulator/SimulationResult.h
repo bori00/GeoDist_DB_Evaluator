@@ -108,7 +108,6 @@ struct CategoryAnalysisResult {
     size_t in_flight_count{0};
 
     struct AttemptStats {
-        int attempt{1};
         size_t total_attempts{0};
         size_t aborted_attempts{0};
 

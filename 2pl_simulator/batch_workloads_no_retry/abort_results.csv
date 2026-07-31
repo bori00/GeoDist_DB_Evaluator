@@ -1,7 +1,6 @@
-workload,txn_index,abort_probability
 workload_1.json,0,1,0
 workload_1.json,1,1,0
-workload_2.json,0,1,0.0232945
+workload_2.json,0,1,0.0341297
 workload_3.json,0,1,0
 workload_3.json,1,1,0
 workload_4.json,0,1,0
