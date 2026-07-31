@@ -89,7 +89,7 @@ void FilterCSVToValidWorkloads(const fs::path& csv_path, const std::set<std::str
 }
 
 int main(int argc, char* argv[]) {
-    fs::path dir_path = "../2pl_simulator/batch_workloads_no_re";
+    fs::path dir_path = "../2pl_simulator/batch_workloads_with_retry";
     if (argc > 1) {
         dir_path = argv[1];
     }
@@ -109,7 +109,7 @@ int main(int argc, char* argv[]) {
 
     // Sanitize CSV files: remove partial entries for workloads that do not exist in both files
     FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
-    FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,abort_probability");
+    FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,attempt,abort_probability");
 
     // Discover all JSON workload files
     std::vector<fs::path> json_files;
@@ -153,9 +153,19 @@ int main(int argc, char* argv[]) {
                          << cat_res.p99 << ","
                          << cat_res.p100 << "\n";
 
-                abort_file << workload_key << ","
-                           << cat_res.category_index << ","
-                           << cat_res.GetAbortRate() << "\n";
+                if (cat_res.attempt_stats.empty()) {
+                    abort_file << workload_key << ","
+                               << cat_res.category_index << ","
+                               << 1 << ","
+                               << 0.0 << "\n";
+                } else {
+                    for (const auto& [attempt_num, stat] : cat_res.attempt_stats) {
+                        abort_file << workload_key << ","
+                                   << cat_res.category_index << ","
+                                   << attempt_num << ","
+                                   << stat.GetAbortRate() << "\n";
+                    }
+                }
             }
 
             lat_file.close();

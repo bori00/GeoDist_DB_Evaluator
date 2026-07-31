@@ -65,6 +65,8 @@ public:
                 case EventType::TxnArrival: {
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
                     transactions_.push_back(txn);
+                    attempt_stats_[txn->category_index][1].attempt = 1;
+                    attempt_stats_[txn->category_index][1].total_attempts++;
 
                     // Schedule next transaction arrival based on TxnPerSecond
                     double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
@@ -145,6 +147,7 @@ private:
     double current_time_{0.0};
     std::vector<std::shared_ptr<Transaction>> transactions_;
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
+    std::map<size_t, std::map<int, CategoryAnalysisResult::AttemptStats>> attempt_stats_;
 
     void ProcessGrantResult(const LockGrantResult& result) {
         std::set<std::shared_ptr<Transaction>> processed_aborts;
@@ -153,9 +156,14 @@ private:
             processed_aborts.insert(ab);
 
             ab->is_aborted = true;
+            attempt_stats_[ab->category_index][ab->attempt_count].attempt = ab->attempt_count;
+            attempt_stats_[ab->category_index][ab->attempt_count].aborted_attempts++;
+
             if (workload.restart_aborted_txns) {
                 ab->is_aborted = false;
                 ab->attempt_count++;
+                attempt_stats_[ab->category_index][ab->attempt_count].attempt = ab->attempt_count;
+                attempt_stats_[ab->category_index][ab->attempt_count].total_attempts++;
                 ab->read_keys_to_acquire_count_ = static_cast<int>(ab->read_keys.size());
                 ab->write_keys_to_acquire_count_ = static_cast<int>(ab->write_keys.size());
                 events_.push(Event{
@@ -200,6 +208,10 @@ private:
             result.category_results[i].category_index = i;
             result.category_results[i].category = workload.categories[i].first;
             result.category_results[i].weight = workload.categories[i].second;
+            auto it = attempt_stats_.find(i);
+            if (it != attempt_stats_.end()) {
+                result.category_results[i].attempt_stats = it->second;
+            }
         }
 
         double earliest_in_flight_start_time = std::numeric_limits<double>::infinity();

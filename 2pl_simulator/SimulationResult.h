@@ -166,6 +166,19 @@ struct CategoryAnalysisResult {
     size_t aborted_count{0};
     size_t in_flight_count{0};
 
+    struct AttemptStats {
+        int attempt{1};
+        size_t total_attempts{0};
+        size_t aborted_attempts{0};
+
+        double GetAbortRate() const {
+            if (total_attempts == 0) return 0.0;
+            return static_cast<double>(aborted_attempts) / static_cast<double>(total_attempts);
+        }
+    };
+
+    std::map<int, AttemptStats> attempt_stats;
+
     std::vector<DataPoint> completed_datapoints;
     std::vector<DataPoint> all_txn_abort_datapoints;
     bool is_increasing_trend{false};
