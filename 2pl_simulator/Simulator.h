@@ -297,108 +297,35 @@ private:
      * @return SimulationResult containing detailed metrics and performance analysis.
      */
     SimulationResult ComputeResult() const {
-        SimulationResult result;
-        result.total_simulation_time_ms = current_time_;
-        result.total_generated_txns = transactions_.size();
-        result.restart_aborted_txns = workload.restart_aborted_txns;
-
-        size_t num_cats = workload.categories.size();
-        result.category_results.resize(num_cats);
-        for (size_t i = 0; i < num_cats; ++i) {
-            result.category_results[i].category_index = i;
-            result.category_results[i].category = workload.categories[i].first;
-            result.category_results[i].weight = workload.categories[i].second;
-        }
-
         double earliest_in_flight_start_time = std::numeric_limits<double>::infinity();
         bool has_in_flight = false;
 
         for (const auto& txn : transactions_) {
-            size_t cat_idx = txn->category_index;
-            if (cat_idx >= num_cats) continue;
-
-            auto& res = result.category_results[cat_idx];
-            res.total_count++;
-
-            int max_attempt = txn->attempt_count;
-            for (int a = 1; a < max_attempt; ++a) {
-                res.attempt_stats[a].total_attempts++;
-                res.attempt_stats[a].aborted_attempts++;
-            }
-
-            if (txn->is_aborted) {
-                res.attempt_stats[max_attempt].total_attempts++;
-                res.attempt_stats[max_attempt].aborted_attempts++;
-                result.total_aborted_txns++;
-            } else if (txn->end_timestamp.has_value()) {
-                res.attempt_stats[max_attempt].total_attempts++;
-                res.completed_count++;
-                result.total_completed_txns++;
-                double latency = txn->end_timestamp.value() - txn->start_timestamp;
-                res.completed_datapoints.push_back(DataPoint{txn->start_timestamp, latency});
-            } else {
-                res.in_flight_count++;
-                result.total_in_flight_txns++;
+            if (!txn->is_aborted && !txn->end_timestamp.has_value()) {
                 has_in_flight = true;
                 if (txn->start_timestamp < earliest_in_flight_start_time) {
                     earliest_in_flight_start_time = txn->start_timestamp;
                 }
             }
-
-            // 1st attempt abort data point for trend test (1.0 if 1st attempt aborted, 0.0 if completed on 1st attempt)
-            if (txn->attempt_count > 1 || txn->is_aborted) {
-                res.attempt_1_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 1.0});
-            } else if (txn->end_timestamp.has_value()) {
-                res.attempt_1_txn_abort_datapoints.push_back(DataPoint{txn->start_timestamp, 0.0});
-            }
         }
 
         double t_end = has_in_flight ? (earliest_in_flight_start_time - 1.0) : current_time_;
-
-        double max_avg_latency = 0.0;
-        for (const auto& cat_res : result.category_results) {
-            double cat_avg = cat_res.GetAverageLatencyMs();
-            if (cat_avg > max_avg_latency) {
-                max_avg_latency = cat_avg;
-            }
-        }
+        double max_avg_latency = GetCurrentMaxAvgLatency();
         double t_start = kWarmUpLatencyMultiplier * max_avg_latency;
 
-        result.t_start = t_start;
-        result.t_end = t_end;
+        SimulationResult result(current_time_,
+                                 transactions_.size(),
+                                 workload.restart_aborted_txns,
+                                 t_start,
+                                 t_end,
+                                 workload.categories);
 
-        bool any_increasing_trend = false;
-        for (size_t i = 0; i < num_cats; ++i) {
-            auto& res = result.category_results[i];
-
-            std::vector<DataPoint> filtered_latency;
-            filtered_latency.reserve(res.completed_datapoints.size());
-            for (const auto& pt : res.completed_datapoints) {
-                if (pt.timestamp >= t_start && pt.timestamp <= t_end) {
-                    filtered_latency.push_back(pt);
-                }
-            }
-
-            std::vector<DataPoint> filtered_abort;
-            filtered_abort.reserve(res.attempt_1_txn_abort_datapoints.size());
-            for (const auto& pt : res.attempt_1_txn_abort_datapoints) {
-                if (pt.timestamp >= t_start && pt.timestamp <= t_end) {
-                    filtered_abort.push_back(pt);
-                }
-            }
-
-            auto bucketed_latency = aggregate_into_time_buckets(filtered_latency, 100.0);
-            res.is_latency_increasing_trend = is_significantly_increasing_time_aware(bucketed_latency);
-
-            auto bucketed_abort = aggregate_into_time_buckets(filtered_abort, 100.0);
-            res.is_abort_rate_increasing_trend = is_significantly_increasing_time_aware(bucketed_abort);
-
-            if (res.is_latency_increasing_trend || res.is_abort_rate_increasing_trend) {
-                any_increasing_trend = true;
-            }
+        for (const auto& txn : transactions_) {
+            result.Record(txn);
         }
 
-        result.is_converged = !any_increasing_trend;
+        result.FinalizeAnalysis();
+
         return result;
     }
 };

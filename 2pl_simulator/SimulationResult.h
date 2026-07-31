@@ -9,7 +9,7 @@
 #include <map>
 #include <set>
 #include <string>
-#include <vector>
+#include "Transaction.h"
 #include "TxnCategory.h"
 
 struct DataPoint {
@@ -98,15 +98,8 @@ inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>&
     return t_stat >= t_critical;
 }
 
-struct CategoryAnalysisResult {
-    size_t category_index{0};
-    TxnCategory category;
-    double weight{0.0};
-
-    size_t total_count{0};
-    size_t completed_count{0};
-    size_t in_flight_count{0};
-
+class CategoryAnalysisResult {
+public:
     struct AttemptStats {
         size_t total_attempts{0};
         size_t aborted_attempts{0};
@@ -117,48 +110,86 @@ struct CategoryAnalysisResult {
         }
     };
 
-    std::map<int, AttemptStats> attempt_stats;
+    CategoryAnalysisResult() = default;
+    CategoryAnalysisResult(size_t index, TxnCategory cat, double weight)
+        : category_index_(index), category_(std::move(cat)), weight_(weight) {}
 
-    std::vector<DataPoint> completed_datapoints;
-    std::vector<DataPoint> attempt_1_txn_abort_datapoints;
-    bool is_latency_increasing_trend{false};
-    bool is_abort_rate_increasing_trend{false};
+    // Property getters
+    size_t GetCategoryIndex() const { return category_index_; }
+    const TxnCategory& GetCategory() const { return category_; }
+    double GetWeight() const { return weight_; }
 
-    mutable double avg_latency{-1.0};
-    mutable double p25{-1.0};
-    mutable double p50{-1.0};
-    mutable double p75{-1.0};
-    mutable double p90{-1.0};
-    mutable double p99{-1.0};
-    mutable double p100{-1.0};
+    size_t GetTotalCount() const { return total_count_; }
+    size_t GetCompletedCount() const { return completed_count_; }
+    size_t GetInFlightCount() const { return in_flight_count_; }
 
+    const std::map<int, AttemptStats>& GetAttemptStats() const { return attempt_stats_; }
+    const std::vector<DataPoint>& GetCompletedDatapoints() const { return completed_datapoints_; }
+    const std::vector<DataPoint>& GetAttempt1AbortDatapoints() const { return attempt_1_txn_abort_datapoints_; }
+
+    bool IsLatencyIncreasingTrend() const { return is_latency_increasing_trend_; }
+    bool IsAbortRateIncreasingTrend() const { return is_abort_rate_increasing_trend_; }
+
+    // Recording methods
+    void RecordCompleted(double start_ts, double latency, int attempt_count) {
+        total_count_++;
+        completed_count_++;
+        completed_datapoints_.push_back(DataPoint{start_ts, latency});
+
+        record_prior_aborted_attempts(attempt_count);
+        attempt_stats_[attempt_count].total_attempts++;
+
+        attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, attempt_count > 1 ? 1.0 : 0.0});
+    }
+
+    void RecordAborted(double start_ts, int attempt_count) {
+        total_count_++;
+
+        record_prior_aborted_attempts(attempt_count);
+        attempt_stats_[attempt_count].total_attempts++;
+        attempt_stats_[attempt_count].aborted_attempts++;
+
+        attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
+    }
+
+    void RecordInFlight(double start_ts, int attempt_count) {
+        total_count_++;
+        in_flight_count_++;
+
+        record_prior_aborted_attempts(attempt_count);
+        if (attempt_count > 1) {
+            attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
+        }
+    }
+
+    // Performance & trend calculation methods
     double GetAverageLatencyMs() const {
-        if (avg_latency != -1.0) return avg_latency;
+        if (avg_latency_ != -1.0) return avg_latency_;
 
-        if (completed_datapoints.empty()) {
-            avg_latency = 0.0;
-            return avg_latency;
+        if (completed_datapoints_.empty()) {
+            avg_latency_ = 0.0;
+            return avg_latency_;
         }
 
         double sum = 0.0;
-        for (const auto& pt : completed_datapoints) {
+        for (const auto& pt : completed_datapoints_) {
             sum += pt.value;
         }
-        avg_latency = sum / static_cast<double>(completed_datapoints.size());
-        return avg_latency;
+        avg_latency_ = sum / static_cast<double>(completed_datapoints_.size());
+        return avg_latency_;
     }
 
     void ComputePercentiles() const {
-        if (p25 != -1.0) return; // Cached
+        if (p25_ != -1.0) return; // Cached
 
-        if (completed_datapoints.empty()) {
-            p25 = p50 = p75 = p90 = p99 = p100 = -1.0;
+        if (completed_datapoints_.empty()) {
+            p25_ = p50_ = p75_ = p90_ = p99_ = p100_ = -1.0;
             return;
         }
 
         std::vector<double> latencies;
-        latencies.reserve(completed_datapoints.size());
-        for (const auto& pt : completed_datapoints) {
+        latencies.reserve(completed_datapoints_.size());
+        for (const auto& pt : completed_datapoints_) {
             latencies.push_back(pt.value);
         }
         std::sort(latencies.begin(), latencies.end());
@@ -174,37 +205,146 @@ struct CategoryAnalysisResult {
             return latencies[lower] * (1.0 - weight) + latencies[upper] * weight;
         };
 
-        p25 = calc_percentile(25.0);
-        p50 = calc_percentile(50.0);
-        p75 = calc_percentile(75.0);
-        p90 = calc_percentile(90.0);
-        p99 = calc_percentile(99.0);
-        p100 = calc_percentile(100.0);
+        p25_ = calc_percentile(25.0);
+        p50_ = calc_percentile(50.0);
+        p75_ = calc_percentile(75.0);
+        p90_ = calc_percentile(90.0);
+        p99_ = calc_percentile(99.0);
+        p100_ = calc_percentile(100.0);
     }
 
-    double GetP25() const { ComputePercentiles(); return p25; }
-    double GetP50() const { ComputePercentiles(); return p50; }
-    double GetP75() const { ComputePercentiles(); return p75; }
-    double GetP90() const { ComputePercentiles(); return p90; }
-    double GetP99() const { ComputePercentiles(); return p99; }
-    double GetP100() const { ComputePercentiles(); return p100; }
+    double GetP25() const { ComputePercentiles(); return p25_; }
+    double GetP50() const { ComputePercentiles(); return p50_; }
+    double GetP75() const { ComputePercentiles(); return p75_; }
+    double GetP90() const { ComputePercentiles(); return p90_; }
+    double GetP99() const { ComputePercentiles(); return p99_; }
+    double GetP100() const { ComputePercentiles(); return p100_; }
+
+    /**
+     * @brief Computes latency and 1st-attempt abort rate trends on recorded steady-state data points.
+     */
+    void AnalyzeTrends() {
+        auto bucketed_latency = aggregate_into_time_buckets(completed_datapoints_, 100.0);
+        is_latency_increasing_trend_ = is_significantly_increasing_time_aware(bucketed_latency);
+
+        auto bucketed_abort = aggregate_into_time_buckets(attempt_1_txn_abort_datapoints_, 100.0);
+        is_abort_rate_increasing_trend_ = is_significantly_increasing_time_aware(bucketed_abort);
+    }
+
+private:
+    void record_prior_aborted_attempts(int attempt_count) {
+        for (int a = 1; a < attempt_count; ++a) {
+            attempt_stats_[a].total_attempts++;
+            attempt_stats_[a].aborted_attempts++;
+        }
+    }
+
+    size_t category_index_{0};
+    TxnCategory category_;
+    double weight_{0.0};
+
+    size_t total_count_{0};
+    size_t completed_count_{0};
+    size_t in_flight_count_{0};
+
+    std::map<int, AttemptStats> attempt_stats_;
+
+    std::vector<DataPoint> completed_datapoints_;
+    std::vector<DataPoint> attempt_1_txn_abort_datapoints_;
+
+    bool is_latency_increasing_trend_{false};
+    bool is_abort_rate_increasing_trend_{false};
+
+    mutable double avg_latency_{-1.0};
+    mutable double p25_{-1.0};
+    mutable double p50_{-1.0};
+    mutable double p75_{-1.0};
+    mutable double p90_{-1.0};
+    mutable double p99_{-1.0};
+    mutable double p100_{-1.0};
 };
 
 class SimulationResult {
 public:
-    double total_simulation_time_ms{0.0};
-    size_t total_generated_txns{0};
-    size_t total_completed_txns{0};
-    size_t total_aborted_txns{0};
-    size_t total_in_flight_txns{0};
-    bool restart_aborted_txns{false};
+    SimulationResult() = default;
 
-    double t_start{0.0};
-    double t_end{0.0};
+    SimulationResult(double total_sim_time_ms,
+                     size_t total_gen_txns,
+                     bool restart_aborted,
+                     double t_start_ms,
+                     double t_end_ms,
+                     const std::vector<std::pair<TxnCategory, double>>& categories)
+        : total_simulation_time_ms_(total_sim_time_ms),
+          total_generated_txns_(total_gen_txns),
+          restart_aborted_txns_(restart_aborted),
+          t_start_(t_start_ms),
+          t_end_(t_end_ms) {
+        category_results_.reserve(categories.size());
+        for (size_t i = 0; i < categories.size(); ++i) {
+            category_results_.emplace_back(i, categories[i].first, categories[i].second);
+        }
+    }
 
-    bool is_converged{false}; // True if no category exhibits a statistically significant upward latency or abort rate trend
+    // Property getters
+    double GetTotalSimulationTimeMs() const { return total_simulation_time_ms_; }
+    size_t GetTotalGeneratedTxns() const { return total_generated_txns_; }
+    size_t GetTotalCompletedTxns() const { return total_completed_txns_; }
+    size_t GetTotalAbortedTxns() const { return total_aborted_txns_; }
+    size_t GetTotalInFlightTxns() const { return total_in_flight_txns_; }
+    bool GetRestartAbortedTxns() const { return restart_aborted_txns_; }
 
-    std::vector<CategoryAnalysisResult> category_results;
+    double GetTStart() const { return t_start_; }
+    double GetTEnd() const { return t_end_; }
+    bool IsConverged() const { return is_converged_; }
+
+    const std::vector<CategoryAnalysisResult>& GetCategoryResults() const { return category_results_; }
+    std::vector<CategoryAnalysisResult>& GetCategoryResults() { return category_results_; }
+
+    /**
+     * @brief General Record method to process a transaction.
+     *
+     * Only records the transaction if its start_timestamp falls within [t_start_, t_end_].
+     * Propagates the recording request to the corresponding CategoryAnalysisResult based on category_index.
+     *
+     * @param txn Transaction pointer to record.
+     */
+    void Record(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+        if (txn->start_timestamp < t_start_ || txn->start_timestamp > t_end_) {
+            return; // Skip transactions outside steady-state window [t_start_, t_end_]
+        }
+
+        size_t cat_idx = txn->category_index;
+        if (cat_idx >= category_results_.size()) return;
+
+        auto& res = category_results_[cat_idx];
+
+        if (txn->is_aborted) {
+            res.RecordAborted(txn->start_timestamp, txn->attempt_count);
+            total_aborted_txns_++;
+        } else if (txn->end_timestamp.has_value()) {
+            total_completed_txns_++;
+            double latency = txn->end_timestamp.value() - txn->start_timestamp;
+            res.RecordCompleted(txn->start_timestamp, latency, txn->attempt_count);
+        } else {
+            res.RecordInFlight(txn->start_timestamp, txn->attempt_count);
+            total_in_flight_txns_++;
+        }
+    }
+
+    /**
+     * @brief Computes overall convergence status by evaluating trends across all categories.
+     */
+    void FinalizeAnalysis() {
+        bool any_increasing_trend = false;
+        for (auto& res : category_results_) {
+            res.AnalyzeTrends();
+            if (res.IsLatencyIncreasingTrend() || res.IsAbortRateIncreasingTrend()) {
+                any_increasing_trend = true;
+            }
+        }
+        is_converged_ = !any_increasing_trend;
+    }
 
     bool ExportCsvForPlotting(const std::string& csv_filepath) const {
         std::ofstream file(csv_filepath);
@@ -215,9 +355,9 @@ public:
 
         file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
 
-        for (const auto& cat_res : category_results) {
-            auto bucketed_lat = aggregate_into_time_buckets(cat_res.completed_datapoints, 100.0);
-            auto bucketed_abort = aggregate_into_time_buckets(cat_res.attempt_1_txn_abort_datapoints, 100.0);
+        for (const auto& cat_res : category_results_) {
+            auto bucketed_lat = aggregate_into_time_buckets(cat_res.GetCompletedDatapoints(), 100.0);
+            auto bucketed_abort = aggregate_into_time_buckets(cat_res.GetAttempt1AbortDatapoints(), 100.0);
 
             std::map<double, std::pair<double, double>> bucket_map;
             for (const auto& pt : bucketed_lat) {
@@ -228,12 +368,12 @@ public:
             }
 
             for (const auto& [ts, stat] : bucket_map) {
-                file << cat_res.category_index << ","
+                file << cat_res.GetCategoryIndex() << ","
                      << ts << ","
                      << stat.first << ","
                      << stat.second << ","
-                     << t_start << ","
-                     << t_end << "\n";
+                     << t_start_ << ","
+                     << t_end_ << "\n";
             }
         }
 
@@ -254,17 +394,17 @@ public:
             file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
         }
 
-        for (const auto& cat_res : category_results) {
+        for (const auto& cat_res : category_results_) {
             cat_res.ComputePercentiles();
             file << workload_name << ","
-                 << cat_res.category_index << ","
+                 << cat_res.GetCategoryIndex() << ","
                  << cat_res.GetAverageLatencyMs() << ","
-                 << cat_res.p25 << ","
-                 << cat_res.p50 << ","
-                 << cat_res.p75 << ","
-                 << cat_res.p90 << ","
-                 << cat_res.p99 << ","
-                 << cat_res.p100 << "\n";
+                 << cat_res.GetP25() << ","
+                 << cat_res.GetP50() << ","
+                 << cat_res.GetP75() << ","
+                 << cat_res.GetP90() << ","
+                 << cat_res.GetP99() << ","
+                 << cat_res.GetP100() << "\n";
         }
 
         file.close();
@@ -283,16 +423,17 @@ public:
             file << "workload,txn_index,attempt,abort_probability\n";
         }
 
-        for (const auto& cat_res : category_results) {
-            if (cat_res.attempt_stats.empty()) {
+        for (const auto& cat_res : category_results_) {
+            const auto& attempt_map = cat_res.GetAttemptStats();
+            if (attempt_map.empty()) {
                 file << workload_name << ","
-                     << cat_res.category_index << ","
+                     << cat_res.GetCategoryIndex() << ","
                      << 1 << ","
                      << 0.0 << "\n";
             } else {
-                for (const auto& [attempt_num, stat] : cat_res.attempt_stats) {
+                for (const auto& [attempt_num, stat] : attempt_map) {
                     file << workload_name << ","
-                         << cat_res.category_index << ","
+                         << cat_res.GetCategoryIndex() << ","
                          << attempt_num << ","
                          << stat.GetAbortRate() << "\n";
                 }
@@ -307,33 +448,48 @@ public:
         std::cout << "\n====================================================\n";
         std::cout << "               2PL SIMULATION RESULTS               \n";
         std::cout << "====================================================\n";
-        std::cout << "Simulation Duration : " << total_simulation_time_ms << " ms\n";
-        std::cout << "Restart Aborted Txns: " << (restart_aborted_txns ? "TRUE" : "FALSE") << "\n";
-        std::cout << "Total Generated Txns: " << total_generated_txns << "\n";
-        std::cout << "Total Completed Txns: " << total_completed_txns << "\n";
-        std::cout << "Total Aborted Txns  : " << total_aborted_txns << "\n";
-        std::cout << "Total In-Flight Txns: " << total_in_flight_txns << "\n";
-        std::cout << "Performance Status  : " << (is_converged ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)") << "\n";
+        std::cout << "Simulation Duration : " << total_simulation_time_ms_ << " ms\n";
+        std::cout << "Restart Aborted Txns: " << (restart_aborted_txns_ ? "TRUE" : "FALSE") << "\n";
+        std::cout << "Total Generated Txns: " << total_generated_txns_ << "\n";
+        std::cout << "Total Completed Txns: " << total_completed_txns_ << "\n";
+        std::cout << "Total Aborted Txns  : " << total_aborted_txns_ << "\n";
+        std::cout << "Total In-Flight Txns: " << total_in_flight_txns_ << "\n";
+        std::cout << "Performance Status  : " << (is_converged_ ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)") << "\n";
 
-        for (size_t i = 0; i < category_results.size(); ++i) {
-            const auto& m = category_results[i];
+        for (size_t i = 0; i < category_results_.size(); ++i) {
+            const auto& m = category_results_[i];
             m.ComputePercentiles();
-            std::cout << "\n--- Category #" << i << " (Weight: " << m.weight << ") ---\n";
-            std::cout << "  No Locks 1 Lat Spec: " << m.category.no_locks_1_latency_ms << " ms\n";
-            std::cout << "  Read Latency Spec  : " << m.category.read_only_locks_latency_ms << " ms\n";
-            std::cout << "  Write Latency Spec : " << m.category.read_write_locks_latency_ms << " ms\n";
-            std::cout << "  Total Txns        : " << m.total_count << "\n";
-            std::cout << "  Completed Txns    : " << m.completed_count << "\n";
+            std::cout << "\n--- Category #" << i << " (Weight: " << m.GetWeight() << ") ---\n";
+            std::cout << "  No Locks 1 Lat Spec: " << m.GetCategory().no_locks_1_latency_ms << " ms\n";
+            std::cout << "  Read Latency Spec  : " << m.GetCategory().read_only_locks_latency_ms << " ms\n";
+            std::cout << "  Write Latency Spec : " << m.GetCategory().read_write_locks_latency_ms << " ms\n";
+            std::cout << "  Total Txns        : " << m.GetTotalCount() << "\n";
+            std::cout << "  Completed Txns    : " << m.GetCompletedCount() << "\n";
             std::cout << "  Avg Latency       : " << m.GetAverageLatencyMs() << " ms\n";
-            std::cout << "  p25 Latency       : " << m.p25 << " ms\n";
-            std::cout << "  p50 Latency       : " << m.p50 << " ms\n";
-            std::cout << "  p75 Latency       : " << m.p75 << " ms\n";
-            std::cout << "  p90 Latency       : " << m.p90 << " ms\n";
-            std::cout << "  p99 Latency       : " << m.p99 << " ms\n";
-            std::cout << "  p100 Latency      : " << m.p100 << " ms\n";
-            std::cout << "  Latency Trend     : " << (m.is_latency_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
-            std::cout << "  Abort Rate Trend  : " << (m.is_abort_rate_increasing_trend ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
+            std::cout << "  p25 Latency       : " << m.GetP25() << " ms\n";
+            std::cout << "  p50 Latency       : " << m.GetP50() << " ms\n";
+            std::cout << "  p75 Latency       : " << m.GetP75() << " ms\n";
+            std::cout << "  p90 Latency       : " << m.GetP90() << " ms\n";
+            std::cout << "  p99 Latency       : " << m.GetP99() << " ms\n";
+            std::cout << "  p100 Latency      : " << m.GetP100() << " ms\n";
+            std::cout << "  Latency Trend     : " << (m.IsLatencyIncreasingTrend() ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
+            std::cout << "  Abort Rate Trend  : " << (m.IsAbortRateIncreasingTrend() ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
         }
         std::cout << "====================================================\n";
     }
+
+private:
+    double total_simulation_time_ms_{0.0};
+    size_t total_generated_txns_{0};
+    size_t total_completed_txns_{0};
+    size_t total_aborted_txns_{0};
+    size_t total_in_flight_txns_{0};
+    bool restart_aborted_txns_{false};
+
+    double t_start_{0.0};
+    double t_end_{0.0};
+
+    bool is_converged_{false};
+
+    std::vector<CategoryAnalysisResult> category_results_;
 };
