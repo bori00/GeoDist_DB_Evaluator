@@ -155,6 +155,93 @@ fs::path ResolvePythonExecutable(const fs::path& dir_path) {
     return "python3";
 }
 
+struct WorkloadParams {
+    std::string name;
+    fs::path file_path;
+    double tps{0.0};
+    double mr_pct{0.0};
+    uint64_t hot_keys{0};
+    bool parsed_valid{false};
+};
+
+WorkloadParams ParseWorkloadParams(const fs::path& file_path) {
+    WorkloadParams params;
+    params.file_path = file_path;
+    std::string stem = file_path.stem().string();
+    params.name = file_path.filename().string();
+
+    size_t tps_pos = stem.find("tps_");
+    size_t hot_pos = stem.find("hot_");
+    size_t mr_pos = stem.rfind("MR");
+
+    if (tps_pos != std::string::npos && hot_pos != std::string::npos && mr_pos != std::string::npos) {
+        size_t prefix_pos = stem.rfind('_', tps_pos);
+        if (prefix_pos != std::string::npos) {
+            std::string tps_str = stem.substr(prefix_pos + 1, tps_pos - prefix_pos - 1);
+            std::string hot_str = stem.substr(tps_pos + 4, hot_pos - (tps_pos + 4));
+            std::string mr_str = stem.substr(hot_pos + 4, mr_pos - (hot_pos + 4));
+            try {
+                params.tps = std::stod(tps_str);
+                params.hot_keys = std::stoull(hot_str);
+                params.mr_pct = std::stod(mr_str);
+                params.parsed_valid = true;
+                return params;
+            } catch (...) {}
+        }
+    }
+
+    try {
+        Workload wl = Workload::LoadFromJsonFile(file_path.string());
+        params.tps = wl.kTxnPerSecond;
+        if (wl.db.kTables.count("Hot") > 0) {
+            params.hot_keys = wl.db.kTables.at("Hot").kNumKeysPerRegion * wl.db.kNumRegions;
+        }
+        params.parsed_valid = true;
+    } catch (...) {}
+
+    return params;
+}
+
+bool IsEqualOrWorse(const WorkloadParams& candidate, const WorkloadParams& failed) {
+    if (!candidate.parsed_valid || !failed.parsed_valid) return false;
+    return (candidate.tps >= failed.tps &&
+            candidate.mr_pct >= failed.mr_pct &&
+            candidate.hot_keys <= failed.hot_keys);
+}
+
+std::vector<WorkloadParams> LoadFailedWorkloadsFromCsv(const fs::path& dir_path) {
+    std::vector<WorkloadParams> failed;
+    fs::path lat_csv = dir_path / "latency_results.csv";
+    if (!fs::exists(lat_csv)) return failed;
+
+    std::ifstream file(lat_csv);
+    if (!file.is_open()) return failed;
+
+    std::string line;
+    bool is_header = true;
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name, txn_idx, avg_lat;
+        if (std::getline(ss, workload_name, ',') &&
+            std::getline(ss, txn_idx, ',') &&
+            std::getline(ss, avg_lat, ',')) {
+            if (avg_lat == "inf" || avg_lat == "INF" || avg_lat == "nan") {
+                fs::path json_path = dir_path / workload_name;
+                WorkloadParams p = ParseWorkloadParams(json_path);
+                if (p.parsed_valid) {
+                    failed.push_back(p);
+                }
+            }
+        }
+    }
+    return failed;
+}
+
 int main(int argc, char* argv[]) {
     bool create_plots = true;
     std::string raw_dir_path = "batch_workloads_no_retry";
@@ -187,39 +274,102 @@ int main(int argc, char* argv[]) {
     fs::path abort_csv_path = dir_path / "abort_results.csv";
     fs::path throughput_csv_path = dir_path / "throughput_results.csv";
 
-    // Sanitize CSV files: remove partial entries for workloads that do not exist in all CSV files
     FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
     FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,attempt,abort_probability");
     FilterCSVToValidWorkloads(throughput_csv_path, existing_workloads, "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate");
 
-    // Discover all JSON workload files
-    std::vector<fs::path> json_files;
+    std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(dir_path)) {
         if (entry.is_regular_file() && entry.path().extension() == ".json") {
-            json_files.push_back(entry.path());
+            WorkloadParams p = ParseWorkloadParams(entry.path());
+            workload_list.push_back(p);
         }
     }
 
-    std::sort(json_files.begin(), json_files.end());
+    // Sort workloads from easiest to hardest:
+    // 1. Ascending TPS
+    // 2. Ascending MR percentage
+    // 3. Descending HOT keys count
+    std::sort(workload_list.begin(), workload_list.end(),
+        [](const WorkloadParams& a, const WorkloadParams& b) {
+            if (a.tps != b.tps) return a.tps < b.tps;
+            if (a.mr_pct != b.mr_pct) return a.mr_pct < b.mr_pct;
+            return a.hot_keys > b.hot_keys;
+        });
 
-    std::cout << "Found " << json_files.size() << " JSON workload file(s) in directory." << std::endl;
+    std::cout << "Found " << workload_list.size() << " JSON workload file(s) in directory." << std::endl;
 
-    for (const auto& file_path : json_files) {
-        std::string workload_key = file_path.filename().string();
+    std::vector<WorkloadParams> failed_workloads = LoadFailedWorkloadsFromCsv(dir_path);
+    if (!failed_workloads.empty()) {
+        std::cout << "Loaded " << failed_workloads.size() << " previously failed/saturated workload parameter(s)." << std::endl;
+    }
+
+    for (const auto& params : workload_list) {
+        std::string workload_key = params.name;
 
         if (existing_workloads.count(workload_key) > 0 && !create_plots) {
             std::cout << "[SKIP] Workload already evaluated: " << workload_key << std::endl;
             continue;
         }
 
+        // Check if pruned due to any previously failed workload with equal or easier parameters
+        bool should_prune = false;
+        WorkloadParams pruning_cause;
+        for (const auto& failed : failed_workloads) {
+            if (IsEqualOrWorse(params, failed)) {
+                should_prune = true;
+                pruning_cause = failed;
+                break;
+            }
+        }
+
+        if (should_prune) {
+            std::cout << "\n[SKIP PRUNED] Workload '" << workload_key 
+                      << "' pruned because workload '" << pruning_cause.name 
+                      << "' with equal/easier parameters previously failed/saturated (TPS: " << pruning_cause.tps 
+                      << ", MR: " << pruning_cause.mr_pct 
+                      << "%, HOT: " << pruning_cause.hot_keys << ")." << std::endl;
+
+            if (existing_workloads.count(workload_key) == 0) {
+                try {
+                    Workload workload = Workload::LoadFromJsonFile(params.file_path.string());
+                    SimulationResult dummy_result(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond, workload.categories, true /* is_saturated */);
+
+                    std::string stem = params.file_path.stem().string();
+                    fs::path stats_csv_path = dir_path / (stem + "_stats.csv");
+                    LockUtilisationCalculator lock_calculator(workload);
+                    LockUtilisationResult lock_result = lock_calculator.Calculate();
+                    lock_result.ExportCsv(stats_csv_path.string());
+
+                    dummy_result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
+                    dummy_result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
+                    dummy_result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
+
+                    if (create_plots) {
+                        fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
+                        fs::path plot_png_path = dir_path / (stem + "_plot.png");
+                        dummy_result.ExportCsvForPlotting(plot_csv_path.string());
+
+                        fs::path python_exe = ResolvePythonExecutable(dir_path);
+                        fs::path script_path = ResolveScriptPath(dir_path, "plot_workload.py");
+                        std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                        std::system(python_cmd.c_str());
+                    }
+
+                    existing_workloads.insert(workload_key);
+                } catch (...) {}
+            }
+            continue;
+        }
+
         std::cout << "\n[RUN] Evaluating workload: " << workload_key << std::endl;
 
         try {
-            Workload workload = Workload::LoadFromJsonFile(file_path.string());
+            Workload workload = Workload::LoadFromJsonFile(params.file_path.string());
             Simulator simulator(workload);
             SimulationResult result = simulator.Run();
 
-            std::string stem = file_path.stem().string();
+            std::string stem = params.file_path.stem().string();
             fs::path stats_csv_path = dir_path / (stem + "_stats.csv");
 
             LockUtilisationCalculator lock_calculator(workload);
@@ -245,13 +395,18 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            // Record into local memory set as well
             existing_workloads.insert(workload_key);
 
-            std::cout << "[DONE] Successfully evaluated and recorded: " << workload_key << std::endl;
+            if (result.IsSaturated() || !result.IsConverged()) {
+                std::cout << "[SATURATED/FAILED] Workload " << workload_key << " saturated or failed to converge. Parameter pruning enabled for harder workloads." << std::endl;
+                failed_workloads.push_back(params);
+            } else {
+                std::cout << "[DONE] Successfully evaluated and recorded: " << workload_key << std::endl;
+            }
 
         } catch (const std::exception& ex) {
             std::cerr << "[ERROR] Failed to run workload " << workload_key << ": " << ex.what() << std::endl;
+            failed_workloads.push_back(params);
         }
     }
 
