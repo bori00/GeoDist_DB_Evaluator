@@ -383,7 +383,7 @@ public:
             return false;
         }
 
-        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,t_start_ms,t_end_ms\n";
+        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms\n";
 
         std::map<uint64_t, double> total_tp_bucket_map;
         uint64_t max_global_bucket = 0;
@@ -432,6 +432,7 @@ public:
                      << current_lat << ","
                      << current_abort << ","
                      << tp << ","
+                     << arrival_rate_txns_per_sec_ << ","
                      << t_start_ << ","
                      << t_end_ << "\n";
             }
@@ -442,6 +443,7 @@ public:
             file << "total,"
                  << bucket_ts << ",0,0,"
                  << tp << ","
+                 << arrival_rate_txns_per_sec_ << ","
                  << t_start_ << ","
                  << t_end_ << "\n";
         }

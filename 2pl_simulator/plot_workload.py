@@ -18,6 +18,7 @@ tp_data = defaultdict(list)
 
 t_start = None
 t_end = None
+expected_total_tp = None
 
 with open(csv_filepath, 'r') as f:
     reader = csv.DictReader(f)
@@ -27,9 +28,11 @@ with open(csv_filepath, 'r') as f:
         lat = float(row['avg_latency_ms'])
         ab = float(row['abort_rate'])
         tp = float(row['throughput_txn_per_sec'])
-        if t_start is None and row['t_start_ms'] and row['t_end_ms']:
+        if t_start is None and row.get('t_start_ms') and row.get('t_end_ms'):
             t_start = float(row['t_start_ms'])
             t_end = float(row['t_end_ms'])
+        if expected_total_tp is None and 'expected_total_throughput_txn_per_sec' in row and row['expected_total_throughput_txn_per_sec']:
+            expected_total_tp = float(row['expected_total_throughput_txn_per_sec'])
 
         if cat != 'total':
             lat_data[cat].append((ts, lat))
@@ -76,13 +79,18 @@ for cat, pts in sorted(tp_data.items()):
         color = colors[int(cat) % len(colors)] if cat.isdigit() else None
         ax3.plot(xs, ys, label=f"Category {cat}", color=color, linewidth=1.5)
 
+if expected_total_tp is not None and expected_total_tp > 0:
+    ax3.axhline(y=expected_total_tp, color='gray', linestyle=':', linewidth=1.5, label=f"Expected Total ({expected_total_tp:.1f} txns/s)")
+
 ax3.set_xlabel("Simulation Time (ms)", fontsize=11)
 ax3.set_ylabel("Throughput (txns/sec)", fontsize=11)
 ax3.grid(True, linestyle=':', alpha=0.6)
 ax3.legend(loc='upper right')
 
-# Mark t_start and t_end vertical lines
+# Set OX and OY axes limits to start from 0 and mark t_start / t_end vertical lines
 for ax in (ax1, ax2, ax3):
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0)
     if t_start is not None and t_end is not None:
         ax.axvline(x=t_start, color='red', linestyle='--', linewidth=1.5, label='t_start')
         ax.axvline(x=t_end, color='purple', linestyle='--', linewidth=1.5, label='t_end')
