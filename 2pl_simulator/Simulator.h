@@ -51,6 +51,12 @@ constexpr double kWarmUpLatencyMultiplier = 3.0;
 /// Minimum required completed transactions per category before evaluating latency-based simulation extension.
 constexpr size_t kMinCompletedTxnsPerCategory = 5;
 
+/// Minimum target duration (in ms) for which dispatched transactions must all complete (5s).
+constexpr double kMinTargetDispatchedDurationMs = 5000.0;
+
+/// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (100s).
+constexpr double kMaxSimulationTimeCutoffMs = 100000.0;
+
 /**
  * @brief Discrete Event Simulator for Two-Phase Locking (2PL) concurrency control.
  *
@@ -85,22 +91,31 @@ public:
      * @brief Executes the discrete event simulation.
      *
      * Processes transaction arrival, lock request, and lock release events in chronological order.
-     * The simulation runs for at least workload.min_simulation_duration_ms and until at least
-     * kMinCompletedTxnsPerCategory transactions have completed for each category and total duration
-     * is at least kMinSimulationDurationLatencyMultiplier (50.0) times the maximum category average latency.
+     * The simulation runs until all transactions dispatched in the first 5s (5000ms) are completed,
+     * at least kMinCompletedTxnsPerCategory transactions have completed per category, and total duration
+     * is at least 50 times the maximum category average latency (or 100s maximum cutoff).
      *
      * @return SimulationResult object containing comprehensive statistics and convergence status.
      */
     SimulationResult Run() {
-        double end_simulation_time = workload.min_simulation_duration_ms;
+        double end_simulation_time = std::max(workload.min_simulation_duration_ms, kMinTargetDispatchedDurationMs);
 
         if (events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr, 1});
         }
 
         while (!events_.empty()) {
+            if (current_time_ > kMaxSimulationTimeCutoffMs) {
+                break;
+            }
+
             if (events_.top().timestamp > end_simulation_time) {
                 current_time_ = end_simulation_time;
+
+                if (!AreFirstNSecondsTxnsCompleted(kMinTargetDispatchedDurationMs)) {
+                    end_simulation_time += 500.0;
+                    continue;
+                }
 
                 if (!HasMinCompletedTxnsPerCategory(kMinCompletedTxnsPerCategory)) {
                     end_simulation_time += 500.0;
@@ -108,7 +123,7 @@ public:
                 }
 
                 double max_avg_latency = GetCurrentMaxAvgLatency();
-                double required_duration = std::max(workload.min_simulation_duration_ms, kMinSimulationDurationLatencyMultiplier * max_avg_latency);
+                double required_duration = std::max(kMinTargetDispatchedDurationMs, kMinSimulationDurationLatencyMultiplier * max_avg_latency);
                 if (end_simulation_time >= required_duration) {
                     break;
                 }
@@ -257,6 +272,20 @@ private:
                 });
             }
         }
+    }
+
+    bool AreFirstNSecondsTxnsCompleted(double duration_ms) const {
+        if (current_time_ < duration_ms) return false;
+
+        for (const auto& txn : transactions_) {
+            if (txn->start_timestamp <= duration_ms) {
+                bool is_in_flight = (!txn->is_aborted && !txn->end_timestamp.has_value());
+                if (is_in_flight) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     bool HasMinCompletedTxnsPerCategory(size_t min_count = kMinCompletedTxnsPerCategory) const {
