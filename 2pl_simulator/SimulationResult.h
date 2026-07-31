@@ -385,56 +385,62 @@ public:
 
         file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,t_start_ms,t_end_ms\n";
 
-        std::map<double, double> total_tp_bucket_map;
+        std::map<uint64_t, double> total_tp_bucket_map;
+        uint64_t max_global_bucket = 0;
 
         for (const auto& cat_res : category_results_) {
-            auto bucketed_lat = aggregate_into_time_buckets(cat_res.GetAllCompletedDatapoints(), kPlotBucketSizeMs);
-            auto bucketed_abort = aggregate_into_time_buckets(cat_res.GetAllAttempt1AbortDatapoints(), kPlotBucketSizeMs);
-
-            std::map<double, size_t> completed_counts;
+            std::map<uint64_t, std::pair<double, size_t>> lat_buckets;
             for (const auto& pt : cat_res.GetAllCompletedDatapoints()) {
-                double bucket_ts = std::floor(pt.timestamp / kPlotBucketSizeMs) * kPlotBucketSizeMs;
-                completed_counts[bucket_ts]++;
+                uint64_t b_idx = static_cast<uint64_t>(std::floor(pt.timestamp / kPlotBucketSizeMs));
+                lat_buckets[b_idx].first += pt.value;
+                lat_buckets[b_idx].second++;
+                if (b_idx > max_global_bucket) max_global_bucket = b_idx;
             }
 
-            std::set<double> timestamps;
-            std::map<double, double> lat_map;
-            std::map<double, double> abort_map;
-            std::map<double, double> tp_map;
-
-            for (const auto& pt : bucketed_lat) {
-                timestamps.insert(pt.timestamp);
-                lat_map[pt.timestamp] = pt.value;
-            }
-            for (const auto& pt : bucketed_abort) {
-                timestamps.insert(pt.timestamp);
-                abort_map[pt.timestamp] = pt.value;
-            }
-            for (const auto& [ts, count] : completed_counts) {
-                timestamps.insert(ts);
-                double tp = static_cast<double>(count) / (kPlotBucketSizeMs / 1000.0);
-                tp_map[ts] = tp;
-                total_tp_bucket_map[ts] += tp;
+            std::map<uint64_t, std::pair<double, size_t>> abort_buckets;
+            for (const auto& pt : cat_res.GetAllAttempt1AbortDatapoints()) {
+                uint64_t b_idx = static_cast<uint64_t>(std::floor(pt.timestamp / kPlotBucketSizeMs));
+                abort_buckets[b_idx].first += pt.value;
+                abort_buckets[b_idx].second++;
+                if (b_idx > max_global_bucket) max_global_bucket = b_idx;
             }
 
-            for (double ts : timestamps) {
-                double lat = lat_map.count(ts) ? lat_map[ts] : 0.0;
-                double ab = abort_map.count(ts) ? abort_map[ts] : 0.0;
-                double tp = tp_map.count(ts) ? tp_map[ts] : 0.0;
+            uint64_t max_b = max_global_bucket;
+            double last_valid_lat = 0.0;
+            double last_valid_abort = 0.0;
+
+            for (uint64_t b = 0; b <= max_b; ++b) {
+                double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
+
+                if (lat_buckets.count(b) > 0 && lat_buckets[b].second > 0) {
+                    last_valid_lat = lat_buckets[b].first / static_cast<double>(lat_buckets[b].second);
+                }
+                double current_lat = last_valid_lat;
+
+                if (abort_buckets.count(b) > 0 && abort_buckets[b].second > 0) {
+                    last_valid_abort = abort_buckets[b].first / static_cast<double>(abort_buckets[b].second);
+                }
+                double current_abort = last_valid_abort;
+
+                size_t completed_in_bucket = lat_buckets.count(b) > 0 ? lat_buckets[b].second : 0;
+                double tp = static_cast<double>(completed_in_bucket) / (kPlotBucketSizeMs / 1000.0);
+
+                total_tp_bucket_map[b] += tp;
 
                 file << cat_res.GetCategoryIndex() << ","
-                     << ts << ","
-                     << lat << ","
-                     << ab << ","
+                     << bucket_ts << ","
+                     << current_lat << ","
+                     << current_abort << ","
                      << tp << ","
                      << t_start_ << ","
                      << t_end_ << "\n";
             }
         }
 
-        for (const auto& [ts, tp] : total_tp_bucket_map) {
+        for (const auto& [b, tp] : total_tp_bucket_map) {
+            double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
             file << "total,"
-                 << ts << ",0,0,"
+                 << bucket_ts << ",0,0,"
                  << tp << ","
                  << t_start_ << ","
                  << t_end_ << "\n";
