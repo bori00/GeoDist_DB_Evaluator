@@ -4,9 +4,9 @@
 
 This Pull Request introduces the **Two-Phase Locking (2PL) Discrete Event Simulation Framework** (`2pl_simulator`) to the repository.
 
-Note that this simulation is tailored to Spanner, in that it
+Note that this simulation is tailored to Spanner, in that it:
 * uses wound-wait in the locking system, with transactions prioritized based on their start timestamp
-* it requests all read-locks in parallel, and similarlt all write locks in parallel.
+* requests all read-locks in parallel, and similarly all write locks in parallel.
 
 ---
 
@@ -70,20 +70,26 @@ The framework is structured into five core sub-systems:
 
 ### 3. Discrete Event Simulation Engine (`Simulator.h`)
 
+#### Behavior
 * **Priority Queue Event Dispatcher**: Driven by a min-heap priority queue (`EventPriorityCompare`) processing time-stamped events:
-  - `TxnArrival`: Dispatches incoming transactions.
-  - `NoLocksPhase1Done`: Phase 1 computation complete; triggers read lock requests.
-  - `ReadPhaseDone`: Read phase complete; triggers write lock requests.
-  - `WritePhaseDone`: Write phase complete; commits transaction and releases all locks.
-* **Abort & Retry Model**: (if the flag is set in the workload) Aborted transactions release all acquired locks and reschedule arrival after backoff.
-* **Abort-Rate Saturation Detection**: Automatically detects hyper-contention state when 1st-attempt abort rate exceeds 99% ($>0.99$) over a monitoring window, aborting early to prevent infinite simulation loops.
-* **Adaptive Dynamic Stability Windowing**:
-  - Repeatedly checks if the latencies and the abort rates show a growing trend over the past `T` seconds - the "stability window"
-    - If no, the simulation is decided to have reached stability. The simulation is stopped and the results are reported based on this stability window
-    - Else, the simulation continues.
-    - `T` is set such that it contains at the very least 5 transactions per transaction category
-    - There is a threshold `T_max`: if the simulation reaches logical time `T_max` and still no convergence and no abort rate saturation is achieved, then the simulation is stopped with a `NOT_CONVERGED` status
-  - The stability window contains only transactions which have successfully completed, i.e. no aborted or in-flight transactions
+  - `TxnArrival`: Dispatches incoming transactions sampled according to workload category proportions and target arrival rate (TPS). Each transaction starts in `no_locks_phase_1`
+  - `NoLocksPhase1Done`: Phase 1 computation complete; requests all read locks in parallel across target keys. The transaction is stalled until all read locks are granted.
+  - `ReadPhaseDone`: Read phase complete; requests all write locks in parallel across target keys. The transaction is stalled until all write locks are granted.
+  - `WritePhaseDone`: Write phase complete; commits transaction, records stats, and releases all held locks.
+* **Abort & Retry Model**: If `restart_aborted_txns` is enabled in the workload, aborted transactions immediately release all acquired locks, increment their attempt counter, and reschedule arrival.
+
+#### Stopping Criterion
+The simulation periodically evaluates execution state and terminates under one of **3 finishing statuses**:
+
+1. **`CONVERGED` (Stability Reached)**:
+   - Repeatedly checks if latencies and abort rates show a growing trend over the past `T` seconds (the "stability window" `stability_interval_ms`).
+   - If no increasing trend is detected via linear regression (`is_significantly_increasing_time_aware`), the simulation reaches stability, stops early, and reports metrics based on window $[t_{\text{start}}, t_{\text{end}}]$.
+   - `T` is dynamically computed and guaranteed to contain at least 5 completed transactions per non-zero category (`kMinTxnsPerCategoryInStabilityWindow = 5`).
+2. **`ABORT_SATURATED` (Hyper-Contention Early Stop)**:
+   - Evaluated over a window $T_{\text{sat}} = T / 5.0$.
+   - Automatically stops the simulation early if the 1st-attempt transaction abort rate exceeds 99% ($>0.99$) for any transaction category, indicating severe lock saturation and preventing infinite simulation loops.
+3. **`NOT_CONVERGED` (Maximum Cutoff Reached)**:
+   - Triggered if simulation logical time reaches $T_{\text{max}}$ (`max_simulation_time_cutoff_ms`, set to at least $1000\,\text{s} = 1,000,000\,\text{ms}$) without achieving convergence or abort saturation.
 
 ---
 
@@ -97,20 +103,25 @@ calculates the lock utilisation ratio (based on queueing theory) for a given loc
 
 In general, we expect that workloads with any key with a utilisation ratio > 1 is unfeasible (i.e. will result in latencies growing to infinity).
 
-
 ---
 
 ### 5. Statistical Analysis & Export Primitives (`SimulationResult.h`)
 
-* **Metric Aggregation & Percentiles**: Calculates overall and per-category completion throughput, average latencies, and percentiles ($p_{25}, p_{50}, p_{75}, p_{90}, p_{99}, p_{100}$).
-* **Linear Regression Trend Analysis**: Uses time-aware linear regression (`is_significantly_increasing_time_aware`) over time buckets to detect statistically significant increasing trends in latency or abort rates.
-* **CSV Export Capabilities**:
-  - `ExportLatenciesCsv`: Per Transaction Category latency distribution ($p_{25} - p_{100}$).
-  - `ExportAbortRatesCsv`: Attempt-level abort probability distributions (nth attempt = nth transaction retry, meaning that the first n-1 attempts were aborted)
-  - `ExportThroughputCsv`: Expected vs actual throughput and completion rates.
-  - `ExportStatusCsv`: Workload classification (`CONVERGED`, `ABORT_SATURATED`, `NOT_CONVERGED`).
-  - `ExportStabilityTxnCountsCsv`: Per-category transaction counts in steady state (`workload,txn_index,total_txns,completed_txns`).
-  - `ExportCsvForPlotting`: Time-series timeline export for plotting.
+#### Scope of Results: Steady-State vs. All Transactions
+* **Steady-State Scope ($[t_{\text{start}}, t_{\text{end}}]$)**:
+  - Applied strictly to **successfully completed transactions** within the steady-state window $[t_{\text{start}}, t_{\text{end}}]$. 
+  - Computes category latency distributions ($p_{25} - p_{100}$ in `ExportLatenciesCsv`), average latencies, category completion throughputs (`ExportThroughputCsv`), and steady-state transaction counts (`ExportStabilityTxnCountsCsv`).
+* **All-Transactions Scope (Full Simulation History)**:
+  - Captures **all transaction attempts** dispatched throughout the entire simulation history from $t=0$ to $t_{\text{stop}}$.
+  - Computes attempt-level abort probability distributions (`ExportAbortRatesCsv`, where $n$-th attempt represents transaction retries after $n-1$ prior aborts), global timeline plotting series (`ExportCsvForPlotting`), and overall attempt totals.
+
+#### CSV Exporters
+* `ExportLatenciesCsv`: Per Transaction Category latency distribution ($p_{25} - p_{100}$), based on the transactions dispatched in the stability window only
+* `ExportAbortRatesCsv`: Attempt-level abort probability distributions across all transactions (nth attempt = nth transaction retry, meaning that the first n-1 attempts were aborted), based on the transactions dispatched in the stability window only
+* `ExportThroughputCsv`: Expected vs actual throughput and completion rates, based on the transactions dispatched in the stability window only
+* `ExportStatusCsv`: Workload classification based on the simulation end status (`CONVERGED`, `ABORT_SATURATED`, `NOT_CONVERGED`).
+* `ExportStabilityTxnCountsCsv`: Per-category transaction counts in steady state (`workload,txn_index,total_txns,completed_txns`).
+* `ExportCsvForPlotting`: Time-series timeline export for plotting across full simulation history (not just the stability window)
 
 ---
 
