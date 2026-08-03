@@ -55,6 +55,7 @@ def generate():
                                         "HomeRemoteRegionPattern": {
                                             "home_region_count": 1,
                                             "remote_region_count": 0,
+                                            "home_region_is_region_X": True,
                                             "home_region_pattern": {
                                                 "FixedUniformPattern": {
                                                     "read_key_count": 1,
@@ -67,6 +68,7 @@ def generate():
                                         "HomeRemoteRegionPattern": {
                                             "home_region_count": 1,
                                             "remote_region_count": 0,
+                                            "home_region_is_region_X": True,
                                             "home_region_pattern": {
                                                 "FixedUniformPattern": {
                                                     "read_key_count": 1,
