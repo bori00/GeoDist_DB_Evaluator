@@ -3,6 +3,11 @@
 ## Summary
 
 This Pull Request introduces the **Two-Phase Locking (2PL) Discrete Event Simulation Framework** (`2pl_simulator`) to the repository.
+
+Note that this simulation is tailored to Spanner, in that it
+* uses wound-wait in the locking system, with transactions prioritized based on their start timestamp
+* it requests all read-locks in parallel, and similarlt all write locks in parallel.
+
 ---
 
 ## Architectural Overview
@@ -34,16 +39,16 @@ The framework is structured into five core sub-systems:
 
 ### 1. Domain Data Models & Workload Processing
 
-* **[`Database.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/Database.h), [`Table.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/Table.h), [`Key.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/Key.h)**: Defines database topology, region partition counts, tables, and unique key representations (`table_id`, `region_id`, `key_index`).
-* **[`TxnTableDataAccessPattern.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/TxnTableDataAccessPattern.h), [`TxnCategory.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/TxnCategory.h)**: Defines per-table key access patterns (regional vs. global sampling) and multi-phase transaction categories (weight distributions and latency specifications for computation, read phase, and write phase).
-* **[`Transaction.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/Transaction.h)**: Encapsulates transaction state, arrival timestamps, acquired lock sets, attempt counts, abort flags, and completion timestamps.
-* **[`Workload.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/Workload.h)**: Loads workload specifications from JSON, models arrival Poisson process at specified transactions-per-second (TPS), samples categories according to workload proportions, and generates target read/write key sets.
+* **`Database.h`, `Table.h`, `Key.h`**: Defines database topology, region partition counts, tables, and unique key representations (`table_id`, `region_id`, `key_index`).
+* **`TxnTableDataAccessPattern.h`, `TxnCategory.h`**: Defines per-table key access patterns (regional vs. global sampling) and multi-phase transaction categories (weight distributions and latency specifications for computation, read phase, and write phase).
+* **`Transaction.h`**: Encapsulates transaction state, arrival timestamps, acquired lock sets, attempt counts, abort flags, and completion timestamps.
+* **`Workload.h`**: Loads workload specifications from JSON, models arrival Poisson process at specified transactions-per-second (TPS), samples categories according to workload proportions, and generates target read/write key sets.
 
 ---
 
 ### 2. Strict Two-Phase Locking (SS2PL) & Wound-Wait Subsystem
 
-* **[`LocksOfKey.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/LocksOfKey.h)**: Fine-grained lock metadata structure per key, tracking active shared read lock holders (`current_readers`), exclusive write lock holder (`current_writer`), lock state (`None`, `Read`, `Write`), and a priority-ordered wait queue (`waiting_queue`).
+* **`LocksOfKey.h`**: Fine-grained lock metadata structure per key, tracking active shared read lock holders (`current_readers`), exclusive write lock holder (`current_writer`), lock state (`None`, `Read`, `Write`), and a priority-ordered wait queue (`waiting_queue`).
 * **Transaction Priority Model**:
   - Transaction priority is determined strictly by age based on initial dispatch timestamp (`start_timestamp`).
   - **Older transactions (smaller `start_timestamp`) have higher priority over younger transactions (larger `start_timestamp`)**
