@@ -690,7 +690,7 @@ simple_workload_100tps_10000hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,S
 simple_workload_100tps_10000hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Abort,418,418,418,418,418,418,418
 simple_workload_100tps_10000hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Overall,420,420,420,420,420,420,420
 simple_workload_100tps_10000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Success,218.688,218,218,218,218,218,527
-simple_workload_100tps_10000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,33.885,9,34,56,59,59,59
+simple_workload_100tps_10000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,33.8851,9,34,56,59,59,59
 simple_workload_100tps_10000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,220.663,220,220,220,220,220,530
 simple_workload_100tps_10000hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Success,420.056,418,418,418,418,521,727
 simple_workload_100tps_10000hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Abort,82.5849,81,84,84,84,84,84
@@ -787,7 +787,7 @@ simple_workload_100tps_100hot_10MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Ab
 simple_workload_100tps_100hot_10MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Overall,420,420,420,420,420,420,420
 simple_workload_100tps_100hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Success,299.262,218,321,346,424,502,527
 simple_workload_100tps_100hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,46.4684,34,56,59,59,59,59
-simple_workload_100tps_100hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,304.989,220,320,350,420,530,650
+simple_workload_100tps_100hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,304.988,220,320,350,420,530,650
 simple_workload_100tps_100hot_10MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Success,591.689,524,599,649,702,727,727
 simple_workload_100tps_100hot_10MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Abort,82.6214,81,84,84,84,84,84
 simple_workload_100tps_100hot_10MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Overall,599.123,520,600,650,700,780,810
@@ -810,7 +810,7 @@ simple_workload_100tps_10000hot_10MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,
 simple_workload_100tps_10000hot_10MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Abort,418,418,418,418,418,418,418
 simple_workload_100tps_10000hot_10MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Overall,420,420,420,420,420,420,420
 simple_workload_100tps_10000hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Success,218.985,218,218,218,218,218,527
-simple_workload_100tps_10000hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,46.0584,34,56,59,59,59,59
+simple_workload_100tps_10000hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,46.0585,34,56,59,59,59,59
 simple_workload_100tps_10000hot_10MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,221.016,220,220,220,220,220,560
 simple_workload_100tps_10000hot_10MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Success,420.943,418,418,418,418,524,727
 simple_workload_100tps_10000hot_10MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Abort,82.5853,81,84,84,84,84,84
@@ -847,7 +847,7 @@ simple_workload_100tps_100hot_50MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Ab
 simple_workload_100tps_100hot_50MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Overall,420,420,420,420,420,420,420
 simple_workload_100tps_100hot_50MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Success,375.48,324,399,449,527,527,527
 simple_workload_100tps_100hot_50MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,49.316,40,56,59,59,59,59
-simple_workload_100tps_100hot_50MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,401.907,350,400,470,530,620,710
+simple_workload_100tps_100hot_50MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,401.906,350,400,470,530,620,710
 simple_workload_100tps_100hot_50MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Success,681.837,649,727,727,727,727,727
 simple_workload_100tps_100hot_50MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Abort,82.7661,81,84,84,84,84,84
 simple_workload_100tps_100hot_50MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Overall,719.869,680,730,780,810,890,970
@@ -978,7 +978,7 @@ simple_workload_1000tps_1000hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,S
 simple_workload_1000tps_1000hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Abort,418,418,418,418,418,418,418
 simple_workload_1000tps_1000hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Overall,420,420,420,420,420,420,420
 simple_workload_1000tps_1000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Success,275.705,218,218,321,324,427,527
-simple_workload_1000tps_1000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,33.9857,9,34,56,59,59,59
+simple_workload_1000tps_1000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,33.9858,9,34,56,59,59,59
 simple_workload_1000tps_1000hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,276.521,220,220,320,320,430,590
 simple_workload_1000tps_1000hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Success,546.468,521,524,624,627,702,727
 simple_workload_1000tps_1000hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Abort,82.5885,81,84,84,84,84,84
@@ -1266,8 +1266,8 @@ simple_workload_10000tps_100hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,S
 simple_workload_10000tps_100hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Abort,418,418,418,418,418,418,418
 simple_workload_10000tps_100hot_1MR,SpannerNetworkingOnly,1,MR-Txn,MR_Home_MRR,Overall,420,420,420,420,420,420,420
 simple_workload_10000tps_100hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Success,494.949,474,502,527,527,527,527
-simple_workload_10000tps_100hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,42.9846,34,56,59,59,59,59
-simple_workload_10000tps_100hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,569.574,530,570,620,660,720,830
+simple_workload_10000tps_100hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Abort,42.9847,34,56,59,59,59,59
+simple_workload_10000tps_100hot_1MR,SpannerWithCC,0,SR-Txn,SR_Home_MRR,Overall,569.573,530,570,620,660,720,830
 simple_workload_10000tps_100hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Success,722.7,727,727,727,727,727,727
 simple_workload_10000tps_100hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Abort,82.9403,81,84,84,84,84,84
 simple_workload_10000tps_100hot_1MR,SpannerWithCC,1,MR-Txn,MR_Home_MRR,Overall,803.703,730,810,890,890,970,1050
