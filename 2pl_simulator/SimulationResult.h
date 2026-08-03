@@ -305,14 +305,16 @@ public:
                      double t_end_ms,
                      double arrival_rate_txns_per_sec,
                      const std::vector<std::pair<TxnCategory, double>>& categories,
-                     bool is_saturated = false)
+                     bool abort_rate_is_saturated = false,
+                     bool is_converged = false)
         : total_simulation_time_ms_(total_sim_time_ms),
           total_generated_txns_(total_gen_txns),
           restart_aborted_txns_(restart_aborted),
           t_start_(t_start_ms),
           t_end_(t_end_ms),
           arrival_rate_txns_per_sec_(arrival_rate_txns_per_sec),
-          is_saturated_(is_saturated) {
+          abort_rate_is_saturated_(abort_rate_is_saturated),
+          is_converged_(is_converged) {
         category_results_.reserve(categories.size());
         for (size_t i = 0; i < categories.size(); ++i) {
             category_results_.emplace_back(i, categories[i].first, categories[i].second);
@@ -331,7 +333,8 @@ public:
     double GetTStart() const { return t_start_; }
     double GetTEnd() const { return t_end_; }
     bool IsConverged() const { return is_converged_; }
-    bool IsSaturated() const { return is_saturated_; }
+    bool IsSaturated() const { return abort_rate_is_saturated_; }
+    bool AbortRateIsSaturated() const { return abort_rate_is_saturated_; }
 
     const std::vector<CategoryAnalysisResult>& GetCategoryResults() const { return category_results_; }
     std::vector<CategoryAnalysisResult>& GetCategoryResults() { return category_results_; }
@@ -366,21 +369,12 @@ public:
     }
 
     /**
-     * @brief Computes overall convergence status by evaluating trends across all categories.
+     * @brief Finalizes trend analysis for each transaction category.
      */
     void FinalizeAnalysis() {
-        if (is_saturated_) {
-            is_converged_ = false;
-            return;
-        }
-        bool any_increasing_trend = false;
         for (auto& res : category_results_) {
             res.AnalyzeTrends();
-            if (res.IsLatencyIncreasingTrend() || res.IsAbortRateIncreasingTrend()) {
-                any_increasing_trend = true;
-            }
         }
-        is_converged_ = !any_increasing_trend;
     }
 
     bool ExportCsvForPlotting(const std::string& csv_filepath) const {
@@ -396,8 +390,8 @@ public:
         std::set<uint64_t> complete_buckets;
         uint64_t max_global_bucket = 0;
 
-        double plot_t_start = is_saturated_ ? 0.0 : t_start_;
-        double plot_t_end = is_saturated_ ? total_simulation_time_ms_ : t_end_;
+        double plot_t_start = abort_rate_is_saturated_ ? 0.0 : t_start_;
+        double plot_t_end = abort_rate_is_saturated_ ? total_simulation_time_ms_ : t_end_;
 
         for (const auto& cat_res : category_results_) {
             std::map<uint64_t, std::pair<double, size_t>> lat_buckets;
@@ -489,7 +483,7 @@ public:
         }
 
         for (const auto& cat_res : category_results_) {
-            if (is_saturated_) {
+            if (abort_rate_is_saturated_) {
                 file << workload_name << ","
                      << cat_res.GetCategoryIndex() << ","
                      << "inf,inf,inf,inf,inf,inf,inf\n";
@@ -524,7 +518,7 @@ public:
         }
 
         for (const auto& cat_res : category_results_) {
-            if (is_saturated_) {
+            if (abort_rate_is_saturated_) {
                 file << workload_name << ","
                      << cat_res.GetCategoryIndex() << ","
                      << 1 << ","
@@ -563,7 +557,7 @@ public:
             file << "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate\n";
         }
 
-        if (is_saturated_) {
+        if (abort_rate_is_saturated_) {
             double sum_weights = 0.0;
             for (const auto& cat_res : category_results_) {
                 sum_weights += cat_res.GetWeight();
@@ -642,7 +636,7 @@ public:
         std::cout << "Total Aborted Txns  : " << total_aborted_txns_ << "\n";
         std::cout << "Total In-Flight Txns: " << total_in_flight_txns_ << "\n";
         std::cout << "Total Throughput    : " << total_throughput << " txns/sec (Expected: " << total_expected_throughput << " txns/sec, Completion Rate: " << (total_completion_rate * 100.0) << "%)\n";
-        std::cout << "Performance Status  : " << (is_saturated_ ? "SATURATED (Abort Rate > 0.99)" : (is_converged_ ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)")) << "\n";
+        std::cout << "Performance Status  : " << (abort_rate_is_saturated_ ? "SATURATED (Abort Rate > 0.99)" : (is_converged_ ? "CONVERGED (Stable Latency & Abort Rate)" : "DIVERGING (Upward Latency or Abort Rate Trend)")) << "\n";
 
         for (size_t i = 0; i < category_results_.size(); ++i) {
             const auto& m = category_results_[i];
@@ -659,12 +653,12 @@ public:
             std::cout << "  Total Txns        : " << m.GetTotalCount() << "\n";
             std::cout << "  Completed Txns    : " << m.GetCompletedCount() << "\n";
             std::cout << "  Category Throughput: " << cat_throughput << " txns/sec (Expected: " << expected_cat_tp << " txns/sec, Completion Rate: " << (cat_comp_rate * 100.0) << "%)\n";
-            std::cout << "  Avg Latency       : " << (is_saturated_ ? "inf" : std::to_string(m.GetAverageLatencyMs())) << " ms\n";
+            std::cout << "  Avg Latency       : " << (abort_rate_is_saturated_ ? "inf" : std::to_string(m.GetAverageLatencyMs())) << " ms\n";
             std::cout << "  p25 Latency       : " << m.GetP25() << " ms\n";
-            std::cout << "  p50 Latency       : " << (is_saturated_ ? "inf" : std::to_string(m.GetP50())) << " ms\n";
+            std::cout << "  p50 Latency       : " << (abort_rate_is_saturated_ ? "inf" : std::to_string(m.GetP50())) << " ms\n";
             std::cout << "  p75 Latency       : " << m.GetP75() << " ms\n";
             std::cout << "  p90 Latency       : " << m.GetP90() << " ms\n";
-            std::cout << "  p99 Latency       : " << (is_saturated_ ? "inf" : std::to_string(m.GetP99())) << " ms\n";
+            std::cout << "  p99 Latency       : " << (abort_rate_is_saturated_ ? "inf" : std::to_string(m.GetP99())) << " ms\n";
             std::cout << "  p100 Latency      : " << m.GetP100() << " ms\n";
             std::cout << "  Latency Trend     : " << (m.IsLatencyIncreasingTrend() ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
             std::cout << "  Abort Rate Trend  : " << (m.IsAbortRateIncreasingTrend() ? "SIGNIFICANTLY INCREASING (Diverging)" : "STABLE") << "\n";
@@ -685,7 +679,7 @@ private:
     double arrival_rate_txns_per_sec_{0.0};
 
     bool is_converged_{false};
-    bool is_saturated_{false};
+    bool abort_rate_is_saturated_{false};
 
     std::vector<CategoryAnalysisResult> category_results_;
 };

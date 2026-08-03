@@ -182,6 +182,7 @@ public:
     SimulationResult Run() {
         double next_check_time_ms = check_interim_time_ms;
         bool is_saturated = false;
+        bool is_converged = false;
         double t_start = 0.0;
         double t_end = 0.0;
         bool stopped = false;
@@ -196,6 +197,8 @@ public:
                 t_end = t_comp;
                 t_start = std::max(0.0, t_comp - stability_interval_ms);
                 stopped = true;
+                is_saturated = false;
+                is_converged = false;
                 break;
             }
 
@@ -211,6 +214,7 @@ public:
                     double sat_start = t_res - check_abort_rate_saturation_ms;
                     if (CheckAbortRateSaturation(sat_start, t_res)) {
                         is_saturated = true;
+                        is_converged = false;
                         t_start = 0.0;
                         t_end = current_time_;
                         stopped = true;
@@ -231,6 +235,7 @@ public:
                     } else {
                         // Reached stability
                         is_saturated = false;
+                        is_converged = true;
                         t_end = t_comp;
                         t_start = std::max(0.0, t_comp - stability_interval_ms);
                         stopped = true;
@@ -322,9 +327,11 @@ public:
             double t_comp = GetTCompletedUpTo();
             t_end = t_comp;
             t_start = std::max(0.0, t_comp - stability_interval_ms);
+            is_saturated = false;
+            is_converged = false;
         }
 
-        return ComputeResult(t_start, t_end, is_saturated);
+        return ComputeResult(t_start, t_end, is_saturated, is_converged);
     }
 
 private:
@@ -384,7 +391,7 @@ private:
         }
     }
 
-    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated) const {
+    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
         SimulationResult result(current_time_,
                                  transactions_.size(),
                                  workload.restart_aborted_txns,
@@ -392,7 +399,8 @@ private:
                                  t_end,
                                  workload.kTxnPerSecond,
                                  workload.categories,
-                                 is_saturated);
+                                 is_saturated,
+                                 is_converged);
 
         for (const auto& txn : transactions_) {
             result.Record(txn);

@@ -345,7 +345,7 @@ int main(int argc, char* argv[]) {
             if (existing_workloads.count(workload_key) == 0) {
                 try {
                     Workload workload = Workload::LoadFromJsonFile(params.file_path.string());
-                    SimulationResult dummy_result(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond, workload.categories, true /* is_saturated */);
+                    SimulationResult dummy_result(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond, workload.categories, true /* abort_rate_is_saturated */, false /* is_converged */);
 
                     std::string stem = params.file_path.stem().string();
                     fs::path stats_csv_path = dir_path / (stem + "_stats.csv");
