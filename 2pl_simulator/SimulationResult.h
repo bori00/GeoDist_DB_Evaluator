@@ -614,6 +614,30 @@ public:
         return true;
     }
 
+    bool ExportStatusCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open status CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (needs_header) {
+            file << "workload,status\n";
+        }
+
+        std::string status_str = "NOT_CONVERGED";
+        if (abort_rate_is_saturated_) {
+            status_str = "ABORT_SATURATED";
+        } else if (is_converged_) {
+            status_str = "CONVERGED";
+        }
+
+        file << workload_name << "," << status_str << "\n";
+        file.close();
+        return true;
+    }
+
     void PrintSummary() const {
         double duration_sec = (t_end_ - t_start_) / 1000.0;
         double total_throughput = (duration_sec > 0.0) ? (static_cast<double>(total_completed_txns_) / duration_sec) : 0.0;
