@@ -112,6 +112,11 @@ SpannerPhaseLatencies SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLat
     throw std::invalid_argument("Unknown transaction category combination");
 }
 
+std::vector<double> SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
+    SpannerPhaseLatencies phases = GetPhaseLatencies(txn_type);
+    return {phases.no_locks_phase_1, phases.only_read_locks, phases.read_write_locks, phases.no_locks_phase_2};
+}
+
 
 std::vector<std::shared_ptr<AbortRate>> SpannerNetworkingOnlyLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
     return abort_rates_;

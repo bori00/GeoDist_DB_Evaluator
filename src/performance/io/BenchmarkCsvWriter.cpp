@@ -238,4 +238,56 @@ bool BenchmarkCsvWriter::WriteConflictResults(const std::string& filepath, const
     return true;
 }
 
+bool BenchmarkCsvWriter::WritePhaseResults(const std::string& filepath,
+                                           const std::vector<PhaseBenchmarkResult>& results) {
+    std::ofstream file(filepath);
+    if (!file.is_open()) {
+        return false;
+    }
+
+    size_t num_phases = 4;
+    for (const auto& res : results) {
+        for (const auto& phases : res.phase_latencies) {
+            if (phases.size() > num_phases) {
+                num_phases = phases.size();
+            }
+        }
+    }
+
+    file << "workload,model,txn_index,txn_name,txn_category";
+    for (size_t p = 0; p < num_phases; ++p) {
+        file << ",success_latency_phase_" << p;
+    }
+    file << "\n";
+
+    for (const auto& result : results) {
+        const auto& workload_ptr = result.workload;
+        if (!workload_ptr || !workload_ptr->workload) continue;
+        for (size_t i = 0; i < workload_ptr->workload->kTxnTypes.size(); ++i) {
+            const auto& txn_type_data = workload_ptr->workload->kTxnTypes[i];
+            const auto& geo = txn_type_data.kTxnType.kTxnGeoCategory;
+            std::string dist = geo.kDistribution.ToString();
+            std::string loc = (geo.kLocality == TransactionLocality(TransactionLocality::Home)) ? "Home" : "Remote";
+            std::string rep = (geo.kDataReplication == TransactionDataReplication(TransactionDataReplication::SRR)) ? "SRR" : "MRR";
+            std::string category_str = dist + "_" + loc + "_" + rep;
+
+            file << workload_ptr->name << ","
+                 << result.model_name << ","
+                 << i << ","
+                 << txn_type_data.kTxnType.kName << ","
+                 << category_str;
+
+            const auto& phases = (i < result.phase_latencies.size()) ? result.phase_latencies[i] : std::vector<double>{};
+            for (size_t p = 0; p < num_phases; ++p) {
+                double val = (p < phases.size()) ? phases[p] : 0.0;
+                file << "," << val;
+            }
+            file << "\n";
+        }
+    }
+
+    file.close();
+    return true;
+}
+
 } // namespace performance

@@ -212,6 +212,10 @@ public:
 
     virtual std::vector<std::shared_ptr<Latency>> GetOverallLatencyForTransactionTypes();
 
+    virtual std::vector<double> GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
+        throw std::logic_error("Phase latencies not supported by this estimator");
+    }
+
     ConflictProbability GetConflictProbability(const TxnType& blocker, const TxnType& blocked) const;
     ConflictProbability GetConflictProbability(size_t blocker_idx, size_t blocked_idx) const;
     const std::vector<std::vector<ConflictProbability>>& GetConflictMatrix() const;

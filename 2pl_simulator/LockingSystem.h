@@ -1,0 +1,247 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <queue>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+#include <assert.h>
+#include "Database.h"
+#include "Key.h"
+#include "LocksOfKey.h"
+#include "Transaction.h"
+
+struct KeyCompare {
+    bool operator()(const Key& a, const Key& b) const {
+        if (a.table_name != b.table_name) return a.table_name < b.table_name;
+        if (a.region != b.region) return a.region < b.region;
+        return a.key_id < b.key_id;
+    }
+};
+
+struct LockGrantResult {
+    std::vector<std::shared_ptr<Transaction>> read_ready_txns;
+    std::vector<std::shared_ptr<Transaction>> write_ready_txns;
+    std::vector<std::shared_ptr<Transaction>> aborted_txns;
+};
+
+class LockingSystem {
+public:
+    // locks[table_name][region_id][key_id] -> LocksOfKey
+    std::map<std::string, std::vector<std::vector<LocksOfKey>>> locks;
+
+    // Keys where updates have happened and new locks could be granted
+    std::set<Key, KeyCompare> updated_keys;
+
+    explicit LockingSystem(const Database& db) {
+        for (const auto& [table_name, table] : db.kTables) {
+            locks[table_name] = std::vector<std::vector<LocksOfKey>>(
+                db.kNumRegions,
+                std::vector<LocksOfKey>(table.kNumKeysPerRegion)
+            );
+        }
+    }
+
+    LocksOfKey& GetLocksOfKey(const Key& key) {
+        auto table_it = locks.find(key.table_name);
+        if (table_it == locks.end()) {
+            throw std::out_of_range("Table '" + key.table_name + "' not found in LockingSystem");
+        }
+        if (key.region >= table_it->second.size()) {
+            throw std::out_of_range("Region " + std::to_string(key.region) + " out of bounds");
+        }
+        if (key.key_id >= table_it->second[key.region].size()) {
+            throw std::out_of_range("Key ID " + std::to_string(key.key_id) + " out of bounds");
+        }
+        return table_it->second[key.region][key.key_id];
+    }
+
+    const LocksOfKey& GetLocksOfKey(const Key& key) const {
+        auto table_it = locks.find(key.table_name);
+        if (table_it == locks.end()) {
+            throw std::out_of_range("Table '" + key.table_name + "' not found in LockingSystem");
+        }
+        if (key.region >= table_it->second.size()) {
+            throw std::out_of_range("Region " + std::to_string(key.region) + " out of bounds");
+        }
+        if (key.key_id >= table_it->second[key.region].size()) {
+            throw std::out_of_range("Key ID " + std::to_string(key.key_id) + " out of bounds");
+        }
+        return table_it->second[key.region][key.key_id];
+    }
+
+    LockState GetLockState(const Key& key) const {
+        return GetLocksOfKey(key).state;
+    }
+
+    LockGrantResult GrantLocksIfPossible(const Key& key) {
+        std::vector<std::shared_ptr<Transaction>> read_ready_txns;
+        std::vector<std::shared_ptr<Transaction>> write_ready_txns;
+        std::vector<std::shared_ptr<Transaction>> aborted_txns;
+
+        auto& lock_of_key = GetLocksOfKey(key);
+
+        // Pop all aborted transactions from top of waiting_queue
+        while (!lock_of_key.waiting_queue.empty() && lock_of_key.waiting_queue.top().txn->is_aborted) {
+            lock_of_key.waiting_queue.pop();
+        }
+
+        if (!lock_of_key.waiting_queue.empty()) {
+            const auto& top_req = lock_of_key.waiting_queue.top();
+
+            if (lock_of_key.state == LockState::None && top_req.type == LockAccessType::Write) {
+                lock_of_key.state = LockState::Write;
+                auto writer = top_req.txn;
+                lock_of_key.current_writer = writer;
+                lock_of_key.waiting_queue.pop();
+
+                if (writer->write_keys_to_acquire_count_ <= 0) {
+                    throw std::runtime_error("Transaction " + std::to_string(writer->txn_id) +
+                                             " write_keys_to_acquire_count_ is <= 0 (" +
+                                             std::to_string(writer->write_keys_to_acquire_count_) +
+                                             ") when granting write lock on table '" + key.table_name + "'");
+                }
+                --writer->write_keys_to_acquire_count_;
+                if (writer->write_keys_to_acquire_count_ == 0) {
+                    write_ready_txns.push_back(writer);
+                }
+            } else if (lock_of_key.state == LockState::None || lock_of_key.state == LockState::Read) {
+                lock_of_key.state = LockState::Read;
+                while (!lock_of_key.waiting_queue.empty()) {
+                    if (lock_of_key.waiting_queue.top().txn->is_aborted) {
+                        lock_of_key.waiting_queue.pop();
+                        continue;
+                    }
+
+                    if (lock_of_key.waiting_queue.top().type != LockAccessType::Read) {
+                        break;
+                    }
+
+                    auto reader_txn = lock_of_key.waiting_queue.top().txn;
+                    lock_of_key.waiting_queue.pop();
+                    lock_of_key.current_readers.insert(reader_txn);
+
+                    if (reader_txn->read_keys_to_acquire_count_ <= 0) {
+                        throw std::runtime_error("Transaction " + std::to_string(reader_txn->txn_id) +
+                                                 " read_keys_to_acquire_count_ is <= 0 (" +
+                                                 std::to_string(reader_txn->read_keys_to_acquire_count_) +
+                                                 ") when granting read lock on table '" + key.table_name + "'");
+                    }
+                    --reader_txn->read_keys_to_acquire_count_;
+                    if (reader_txn->read_keys_to_acquire_count_ == 0) {
+                        read_ready_txns.push_back(reader_txn);
+                    }
+                }
+            }
+        }
+
+        return {read_ready_txns, write_ready_txns, aborted_txns};
+    }
+
+    LockGrantResult RequestLock(std::shared_ptr<Transaction> txn, const Key& key, bool is_write) {
+        auto& lock_of_key = GetLocksOfKey(key);
+        std::vector<std::shared_ptr<Transaction>> aborted_txns;
+
+        // If requesting a write lock and txn currently holds a read lock on this key, drop the read lock first
+        if (is_write && lock_of_key.state == LockState::Read) {
+            lock_of_key.current_readers.erase(txn);
+            if (lock_of_key.current_readers.empty()) {
+                lock_of_key.state = LockState::None;
+            }
+        }
+
+        // Check if currently running txns have a later start_timestamp than requesting txn
+        if (lock_of_key.state == LockState::Write) {
+            if (lock_of_key.current_writer && lock_of_key.current_writer->txn_id != txn->txn_id &&
+                lock_of_key.current_writer->start_timestamp > txn->start_timestamp) {
+                auto aborted = lock_of_key.current_writer;
+                aborted->is_aborted = true;
+                aborted_txns.push_back(aborted);
+                ReleaseLocksInternal(*aborted);
+            }
+        } else if (lock_of_key.state == LockState::Read) {
+            std::vector<std::shared_ptr<Transaction>> readers_to_abort;
+            for (const auto& reader : lock_of_key.current_readers) {
+                if (reader->txn_id != txn->txn_id && reader->start_timestamp > txn->start_timestamp) {
+                    readers_to_abort.push_back(reader);
+                }
+            }
+            for (const auto& aborted : readers_to_abort) {
+                aborted->is_aborted = true;
+                aborted_txns.push_back(aborted);
+                ReleaseLocksInternal(*aborted);
+            }
+        }
+
+        // After the aborts, place the new txn in the PQ
+        if (is_write) {
+            lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Write});
+        } else {
+            lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Read});
+        }
+        updated_keys.insert(key);
+
+        auto grant_res = GrantLocksWherePossibleUpdatedKeys();
+        grant_res.aborted_txns.insert(grant_res.aborted_txns.end(), aborted_txns.begin(), aborted_txns.end());
+        return grant_res;
+    }
+
+    LockGrantResult GrantLocksWherePossibleUpdatedKeys() {
+        std::vector<std::shared_ptr<Transaction>> all_read_ready;
+        std::vector<std::shared_ptr<Transaction>> all_write_ready;
+        std::vector<std::shared_ptr<Transaction>> all_aborted;
+
+        auto keys_to_process = std::move(updated_keys);
+        updated_keys.clear();
+
+        for (const auto& key : keys_to_process) {
+            auto result = GrantLocksIfPossible(key);
+            all_read_ready.insert(all_read_ready.end(), result.read_ready_txns.begin(), result.read_ready_txns.end());
+            all_write_ready.insert(all_write_ready.end(), result.write_ready_txns.begin(), result.write_ready_txns.end());
+            all_aborted.insert(all_aborted.end(), result.aborted_txns.begin(), result.aborted_txns.end());
+        }
+
+        return {all_read_ready, all_write_ready, all_aborted};
+    }
+
+    LockGrantResult ReleaseLocks(const Transaction& txn) {
+        ReleaseLocksInternal(txn);
+        return GrantLocksWherePossibleUpdatedKeys();
+    }
+
+    LockGrantResult ReleaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (txn) {
+            return ReleaseLocks(*txn);
+        }
+        return {};
+    }
+
+private:
+    void ReleaseLocksInternal(const Transaction& txn) {
+        // Pass 1: Release read locks
+        for (const auto& key : txn.read_keys) {
+            auto& lock_of_key = GetLocksOfKey(key);
+            std::erase_if(lock_of_key.current_readers, [&](const auto& ptr) {
+                return ptr->txn_id == txn.txn_id;
+            });
+            if (lock_of_key.current_readers.empty() && lock_of_key.state == LockState::Read) {
+                lock_of_key.state = LockState::None;
+            }
+            updated_keys.insert(key);
+        }
+
+        // Pass 2: Release write locks
+        for (const auto& key : txn.write_keys) {
+            auto& lock_of_key = GetLocksOfKey(key);
+            if (lock_of_key.current_writer && lock_of_key.current_writer->txn_id == txn.txn_id) {
+                lock_of_key.current_writer = nullptr;
+                lock_of_key.state = LockState::None;
+            }
+            updated_keys.insert(key);
+        }
+    }
+};

@@ -99,6 +99,11 @@ CockroachPhaseLatencies CockroachNetworkingOnlyLatencyAndAbortEstimator::GetPhas
     throw std::invalid_argument("Unknown transaction category combination");
 }
 
+std::vector<double> CockroachNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
+    CockroachPhaseLatencies phases = GetPhaseLatencies(txn_type);
+    return {phases.no_contention_phase_1, phases.read_timestamp_marked, phases.write_intent_stored, phases.no_contention_phase_2};
+}
+
 std::vector<std::shared_ptr<AbortRate>> CockroachNetworkingOnlyLatencyAndAbortEstimator::GetAbortRateForTransactionTypes() const {
     return abort_rates_;
 }

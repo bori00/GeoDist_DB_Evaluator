@@ -189,4 +189,28 @@ std::vector<ConflictBenchmarkResult> LatencyBenchmark::RunConflictEvaluation() c
     return results;
 }
 
+std::vector<PhaseBenchmarkResult> LatencyBenchmark::RunPhaseEvaluation() const {
+    std::vector<PhaseBenchmarkResult> results;
+    for (const auto& b_workload : workloads_) {
+        if (!b_workload || !b_workload->db_size || !b_workload->workload) continue;
+        for (const auto& model_pair : models_) {
+            const std::string& model_name = model_pair.first;
+            const auto& creator = model_pair.second;
+
+            auto estimator = creator(b_workload->db_size, *b_workload->workload);
+            std::vector<std::vector<double>> phase_latencies;
+            phase_latencies.reserve(b_workload->workload->kTxnTypes.size());
+            for (const auto& txn_type_data : b_workload->workload->kTxnTypes) {
+                phase_latencies.push_back(estimator->GetPhaseLatenciesForTxn(txn_type_data.kTxnType));
+            }
+            results.push_back(PhaseBenchmarkResult{
+                b_workload,
+                model_name,
+                std::move(phase_latencies)
+            });
+        }
+    }
+    return results;
+}
+
 } // namespace performance

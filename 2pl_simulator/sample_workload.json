@@ -1,0 +1,67 @@
+{
+  "name": "Sample Workload",
+  "min_simulation_duration_ms": 500000.0,
+  "txn_per_second": 10000.0,
+  "num_regions": 2,
+  "restart_aborted_txns": false,
+  "tables": [
+    {
+      "name": "orders",
+      "num_keys_per_region": 500
+    }
+  ],
+  "categories": [
+    {
+      "weight": 0.2,
+      "no_locks_1_latency_ms": 50.0,
+      "read_only_locks_latency_ms": 200.0,
+      "read_write_locks_latency_ms": 400.0,
+      "access_patterns": [
+        {
+          "type": "global",
+          "table_name": "orders",
+          "num_keys_to_read": 2,
+          "num_keys_to_write": 1
+        }
+      ]
+    },
+    {
+      "weight": 0.4,
+      "no_locks_1_latency_ms": 10.0,
+      "read_only_locks_latency_ms": 50.0,
+      "read_write_locks_latency_ms": 50.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "orders",
+          "regions": [
+            {
+              "region_id": 0,
+              "num_keys_to_read": 2,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "weight": 0.4,
+      "no_locks_1_latency_ms": 10.0,
+      "read_only_locks_latency_ms": 50.0,
+      "read_write_locks_latency_ms": 50.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "orders",
+          "regions": [
+            {
+              "region_id": 1,
+              "num_keys_to_read": 2,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

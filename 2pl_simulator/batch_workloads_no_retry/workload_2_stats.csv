@@ -1,0 +1,3 @@
+table_name,region_id,write_lock_utilisation
+orders,0,0.013993
+orders,1,0.013993
