@@ -44,8 +44,8 @@ struct EventPriorityCompare {
     }
 };
 
-/// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (100s).
-constexpr double kMaxSimulationTimeCutoffMs = 100000.0;
+/// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (1000s).
+constexpr double kMaxSimulationTimeCutoffMs = 1000000.0;
 
 /// Minimum number of transactions per category required in the stability window.
 constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
@@ -64,6 +64,7 @@ public:
     double stability_interval_ms{5000.0};
     double check_interim_time_ms{1000.0};
     double check_abort_rate_saturation_ms{1000.0};
+    double max_simulation_time_cutoff_ms{1000000.0};
 
     Simulator(const Workload& wl)
         : workload(wl), locking_system(wl.db) {
@@ -72,6 +73,17 @@ public:
         }
         check_interim_time_ms = stability_interval_ms / 5.0;
         check_abort_rate_saturation_ms = stability_interval_ms / 5.0;
+
+        double min_weight = 1.0;
+        for (const auto& cat_pair : workload.categories) {
+            if (cat_pair.second > 0.0 && cat_pair.second < min_weight) {
+                min_weight = cat_pair.second;
+            }
+        }
+        if (workload.kTxnPerSecond > 0.0 && min_weight > 0.0) {
+            double req_cutoff = (kMinTxnsPerCategoryInStabilityWindow * 3.0) / (min_weight * workload.kTxnPerSecond) * 1000.0;
+            max_simulation_time_cutoff_ms = std::max(kMaxSimulationTimeCutoffMs, req_cutoff);
+        }
     }
 
     double GetCurrentTime() const { return current_time_; }
@@ -247,6 +259,31 @@ public:
     }
 
     /**
+     * @brief Checks if every category with non-zero weight has at least min_count transactions in [window_start, window_end].
+     */
+    bool HasEnoughTxnsPerCategory(double window_start, double window_end, size_t min_count) const {
+        size_t num_cats = workload.categories.size();
+        if (num_cats == 0) return true;
+
+        std::vector<size_t> cat_counts(num_cats, 0);
+        for (const auto& txn : transactions_) {
+            if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+                size_t c = txn->category_index;
+                if (c < num_cats) {
+                    cat_counts[c]++;
+                }
+            }
+        }
+
+        for (size_t c = 0; c < num_cats; ++c) {
+            if (workload.categories[c].second > 0.0 && cat_counts[c] < min_count) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * @brief Executes the discrete event simulation.
      */
     SimulationResult Run() {
@@ -262,7 +299,7 @@ public:
         }
 
         while (!events_.empty()) {
-            if (current_time_ >= kMaxSimulationTimeCutoffMs) {
+            if (current_time_ >= max_simulation_time_cutoff_ms) {
                 double t_comp = GetTCompletedUpTo();
                 t_end = t_comp;
                 t_start = std::max(0.0, t_comp - stability_interval_ms);
@@ -301,8 +338,10 @@ public:
                 if (t_comp >= stability_interval_ms) {
                     double stab_start = std::max(0.0, t_comp - stability_interval_ms);
                     stab_start = GetAdjustedTStartForMinTxnCount(stab_start, t_comp);
+                    bool has_enough_txns = HasEnoughTxnsPerCategory(stab_start, t_comp, kMinTxnsPerCategoryInStabilityWindow);
                     bool increasing = CheckStabilityTrends(stab_start, t_comp);
-                    if (increasing) {
+
+                    if (!has_enough_txns || increasing) {
                         next_check_time_ms += check_interim_time_ms;
                     } else {
                         // Reached stability
