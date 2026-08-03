@@ -123,17 +123,13 @@ public:
     const TxnCategory& GetCategory() const { return category_; }
     double GetWeight() const { return weight_; }
 
-    size_t GetTotalCount() const { return steady_state_total_count_; }
-    size_t GetCompletedCount() const { return steady_state_completed_count_; }
-    size_t GetInFlightCount() const { return steady_state_in_flight_count_; }
+    size_t GetSteadyStateTotalCount() const { return steady_state_total_count_; }
+    size_t GetSteadyStateCompletedCount() const { return steady_state_completed_count_; }
+    size_t GetSteadyStateInFlightCount() const { return steady_state_in_flight_count_; }
 
-    const std::map<int, AttemptStats>& GetAttemptStats() const { return steady_state_attempt_stats_; }
     const std::map<int, AttemptStats>& GetSteadyStateAttemptStats() const { return steady_state_attempt_stats_; }
 
-    const std::vector<DataPoint>& GetCompletedDatapoints() const { return steady_state_completed_datapoints_; }
     const std::vector<DataPoint>& GetSteadyStateCompletedDatapoints() const { return steady_state_completed_datapoints_; }
-
-    const std::vector<DataPoint>& GetAttempt1AbortDatapoints() const { return steady_state_attempt_1_txn_abort_datapoints_; }
     const std::vector<DataPoint>& GetSteadyStateAttempt1AbortDatapoints() const { return steady_state_attempt_1_txn_abort_datapoints_; }
 
     const std::vector<DataPoint>& GetAllCompletedDatapoints() const { return all_completed_datapoints_; }
@@ -524,7 +520,7 @@ public:
                      << 1 << ","
                      << 1.0 << "\n";
             } else {
-                const auto& attempt_map = cat_res.GetAttemptStats();
+                const auto& attempt_map = cat_res.GetSteadyStateAttemptStats();
                 if (attempt_map.empty()) {
                     file << workload_name << ","
                          << cat_res.GetCategoryIndex() << ","
@@ -583,7 +579,7 @@ public:
         }
 
         for (const auto& cat_res : category_results_) {
-            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(cat_res.GetCompletedCount()) / duration_sec) : 0.0;
+            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(cat_res.GetSteadyStateCompletedCount()) / duration_sec) : 0.0;
             double proportion = (sum_weights > 0.0) ? (cat_res.GetWeight() / sum_weights) : 0.0;
             double expected_throughput = arrival_rate_txns_per_sec_ * proportion;
             double completion_rate = (expected_throughput > 0.0) ? (cat_throughput / expected_throughput) : 0.0;
@@ -638,6 +634,36 @@ public:
         return true;
     }
 
+    bool ExportStabilityTxnCountsCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open stability txn counts CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (needs_header) {
+            file << "workload,txn_index,total_txns,completed_txns\n";
+        }
+
+        for (const auto& cat_res : category_results_) {
+            if (is_converged_) {
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << cat_res.GetSteadyStateTotalCount() << ","
+                     << cat_res.GetSteadyStateCompletedCount() << "\n";
+            } else {
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << -1 << ","
+                     << -1 << "\n";
+            }
+        }
+
+        file.close();
+        return true;
+    }
+
     void PrintSummary() const {
         double duration_sec = (t_end_ - t_start_) / 1000.0;
         double total_throughput = (duration_sec > 0.0) ? (static_cast<double>(total_completed_txns_) / duration_sec) : 0.0;
@@ -665,7 +691,7 @@ public:
         for (size_t i = 0; i < category_results_.size(); ++i) {
             const auto& m = category_results_[i];
             m.ComputePercentiles();
-            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(m.GetCompletedCount()) / duration_sec) : 0.0;
+            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(m.GetSteadyStateCompletedCount()) / duration_sec) : 0.0;
             double proportion = (sum_weights > 0.0) ? (m.GetWeight() / sum_weights) : 0.0;
             double expected_cat_tp = arrival_rate_txns_per_sec_ * proportion;
             double cat_comp_rate = (expected_cat_tp > 0.0) ? (cat_throughput / expected_cat_tp) : 0.0;
@@ -674,8 +700,8 @@ public:
             std::cout << "  No Locks 1 Lat Spec: " << m.GetCategory().no_locks_1_latency_ms << " ms\n";
             std::cout << "  Read Latency Spec  : " << m.GetCategory().read_only_locks_latency_ms << " ms\n";
             std::cout << "  Write Latency Spec : " << m.GetCategory().read_write_locks_latency_ms << " ms\n";
-            std::cout << "  Total Txns        : " << m.GetTotalCount() << "\n";
-            std::cout << "  Completed Txns    : " << m.GetCompletedCount() << "\n";
+            std::cout << "  Total Txns        : " << m.GetSteadyStateTotalCount() << "\n";
+            std::cout << "  Completed Txns    : " << m.GetSteadyStateCompletedCount() << "\n";
             std::cout << "  Category Throughput: " << cat_throughput << " txns/sec (Expected: " << expected_cat_tp << " txns/sec, Completion Rate: " << (cat_comp_rate * 100.0) << "%)\n";
             std::cout << "  Avg Latency       : " << (abort_rate_is_saturated_ ? "inf" : std::to_string(m.GetAverageLatencyMs())) << " ms\n";
             std::cout << "  p25 Latency       : " << m.GetP25() << " ms\n";

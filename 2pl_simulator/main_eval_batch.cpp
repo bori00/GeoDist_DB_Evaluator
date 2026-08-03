@@ -43,10 +43,11 @@ std::set<std::string> LoadExistingEvaluatedWorkloads(const fs::path& dir_path) {
     std::set<std::string> abort_workloads = read_csv_workloads(dir_path / "abort_results.csv");
     std::set<std::string> tp_workloads = read_csv_workloads(dir_path / "throughput_results.csv");
     std::set<std::string> status_workloads = read_csv_workloads(dir_path / "status_results.csv");
+    std::set<std::string> stab_txn_workloads = read_csv_workloads(dir_path / "stability_txns_results.csv");
 
     std::set<std::string> evaluated;
     for (const auto& wl : lat_workloads) {
-        if (abort_workloads.count(wl) > 0 && tp_workloads.count(wl) > 0 && status_workloads.count(wl) > 0) {
+        if (abort_workloads.count(wl) > 0 && tp_workloads.count(wl) > 0 && status_workloads.count(wl) > 0 && stab_txn_workloads.count(wl) > 0) {
             evaluated.insert(wl);
         }
     }
@@ -275,11 +276,13 @@ int main(int argc, char* argv[]) {
     fs::path abort_csv_path = dir_path / "abort_results.csv";
     fs::path throughput_csv_path = dir_path / "throughput_results.csv";
     fs::path status_csv_path = dir_path / "status_results.csv";
+    fs::path stability_txns_csv_path = dir_path / "stable_txn_counts.csv";
 
     FilterCSVToValidWorkloads(latency_csv_path, existing_workloads, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
     FilterCSVToValidWorkloads(abort_csv_path, existing_workloads, "workload,txn_index,attempt,abort_probability");
     FilterCSVToValidWorkloads(throughput_csv_path, existing_workloads, "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate");
     FilterCSVToValidWorkloads(status_csv_path, existing_workloads, "workload,status");
+    FilterCSVToValidWorkloads(stability_txns_csv_path, existing_workloads, "workload,txn_index,total_txns,completed_txns");
 
     std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(dir_path)) {
@@ -360,6 +363,7 @@ int main(int argc, char* argv[]) {
                     dummy_result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
                     dummy_result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
                     dummy_result.ExportStatusCsv(status_csv_path.string(), workload_key);
+                    dummy_result.ExportStabilityTxnCountsCsv(stability_txns_csv_path.string(), workload_key);
 
                     if (create_plots) {
                         fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
@@ -396,6 +400,7 @@ int main(int argc, char* argv[]) {
             result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
             result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
             result.ExportStatusCsv(status_csv_path.string(), workload_key);
+            result.ExportStabilityTxnCountsCsv(stability_txns_csv_path.string(), workload_key);
 
             if (create_plots) {
                 fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
