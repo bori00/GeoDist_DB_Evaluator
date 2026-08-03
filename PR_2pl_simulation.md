@@ -44,14 +44,25 @@ The framework is structured into five core sub-systems:
 
 ---
 
-### 2. Strict Two-Phase Locking (SS2PL) Subsystem
+### 2. Strict Two-Phase Locking (SS2PL) & Wound-Wait Subsystem
 
-* **[`LocksOfKey.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/LocksOfKey.h)**: Fine-grained lock metadata structure per key, tracking active shared read lock holders, exclusive write lock holder, and blocked transaction wait queues.
-* **[`LockingSystem.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/LockingSystem.h)**: Implements SS2PL concurrency control rules:
-  - Shared lock (Read) acquisition and Exclusive lock (Write) acquisition.
-  - Conflict detection (Read-Write, Write-Write, Write-Read).
-  - Transaction blocking and queuing when lock requests conflict.
-  - Complete lock release upon commit or abort, triggering automatic cascading lock re-grants to queued transactions.
+* **[`LocksOfKey.h`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/LocksOfKey.h)**: Fine-grained lock metadata structure per key, tracking active shared read lock holders (`current_readers`), exclusive write lock holder (`current_writer`), lock state (`None`, `Read`, `Write`), and a priority-ordered wait queue (`waiting_queue`).
+* **Transaction Priority Model**:
+  - Transaction priority is determined strictly by age based on initial dispatch timestamp (`start_timestamp`).
+  - **Older transactions (smaller `start_timestamp`) have higher priority over younger transactions (larger `start_timestamp`)**
+  - Deterministic tie-breaking is enforced via `txn_id` (`a->txn_id < b->txn_id`).
+* **Priority-Ordered Wait Queues (`LockRequestPriorityCompare`)**:
+  - `waiting_queue` is implemented as a min-heap priority queue sorted primarily by `start_timestamp` ascending.
+  - Ensures the highest-priority (oldest) waiting transaction always occupies the head of the queue (`waiting_queue.top()`), preventing starvation.
+* **Wound-Wait Deadlock Prevention Protocol (`RequestLock`)**:
+  - Non-blocking, preemptive deadlock prevention algorithm implemented in `RequestLock(txn, key, is_write)`:
+  - When a requesting transaction $T_{\text{req}}$ encounters a lock conflict with active lock holder(s) $T_{\text{holder}}$:
+    - **If $T_{\text{req}}$ is older than $T_{\text{holder}}$**: $T_{\text{req}}$ **wounds** $T_{\text{holder}}$. $T_{\text{holder}}$ is immediately marked aborted (`is_aborted = true`), its held read/write locks across all database keys are released via `ReleaseLocksInternal`, and $T_{\text{holder}}$ is scheduled for retry.
+    - **If $T_{\text{req}}$ is younger than $T_{\text{holder}}$**: $T_{\text{req}}$ **waits** by pushing its lock request into the key's priority `waiting_queue`.
+* **Cascading Lock Grant Mechanism (`GrantLocksIfPossible`)**:
+  - Upon lock release or transaction abort cleanup, `GrantLocksIfPossible()` inspects updated keys:
+  - **Write Lock Grant**: Granted to the top waiting transaction if state is `LockState::None` and top request is `Write`.
+  - **Read Lock Grant**: Granted concurrently to all contiguous waiting `Read` requests at the head of the queue if state is `LockState::None` or `LockState::Read`.
 
 ---
 
