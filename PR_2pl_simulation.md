@@ -3,9 +3,6 @@
 ## Summary
 
 This Pull Request introduces the **Two-Phase Locking (2PL) Discrete Event Simulation Framework** (`2pl_simulator`) to the repository.
-
-`2pl_simulator` is a high-performance, modular C++ simulation and analysis engine designed to model transaction processing under Strict Two-Phase Locking (SS2PL) in distributed database architectures. It provides discrete event simulation of multi-phase transaction lifecycles, fine-grained lock contention tracking, adaptive convergence/stability analysis, statistical metric aggregation, and automated batch evaluation harness.
-
 ---
 
 ## Architectural Overview
@@ -73,15 +70,15 @@ The framework is structured into five core sub-systems:
   - `NoLocksPhase1Done`: Phase 1 computation complete; triggers read lock requests.
   - `ReadPhaseDone`: Read phase complete; triggers write lock requests.
   - `WritePhaseDone`: Write phase complete; commits transaction and releases all locks.
-* **Abort & Retry Model**: Aborted transactions release all acquired locks and reschedule arrival after backoff.
+* **Abort & Retry Model**: (if the flag is set in the workload) Aborted transactions release all acquired locks and reschedule arrival after backoff.
 * **Abort-Rate Saturation Detection**: Automatically detects hyper-contention state when 1st-attempt abort rate exceeds 99% ($>0.99$) over a monitoring window, aborting early to prevent infinite simulation loops.
 * **Adaptive Dynamic Stability Windowing**:
-  - Dynamically computes stability window duration based on arrival rate:
-    $$\text{stability\_interval\_ms} = \max\left(\frac{100.0}{\text{workload.kTxnPerSecond}} \times 1000.0,\; 5000.0\right)$$
-  - Sets check frequency and abort check windows to $\frac{\text{stability\_interval\_ms}}{5.0}$.
-* **Category Sampling Guarantees (`kMinTxnsPerCategoryInStabilityWindow = 5`)**:
-  - `GetAdjustedTStartForMinTxnCount()`: Fast $O(N)$ window adjuster ensuring at least 5 transactions per non-zero category exist in the steady-state evaluation window $[t_{\text{start}}, t_{\text{end}}]$.
-  - `HasEnoughTxnsPerCategory()`: Enforces that stability convergence (`is_converged = true`) is only declared when all non-zero categories meet the minimum transaction count threshold.
+  - Repeatedly checks if the latencies and the abort rates show a growing trend over the past `T` seconds - the "stability window"
+    - If no, the simulation is decided to have reached stability. The simulation is stopped and the results are reported based on this stability window
+    - Else, the simulation continues.
+    - `T` is set such that it contains at the very least 5 transactions per transaction category
+    - There is a threshold `T_max`: if the simulation reaches logical time `T_max` and still no convergence and no abort rate saturation is achieved, then the simulation is stopped with a `NOT_CONVERGED` status
+  - The stability window contains only transactions which have successfully completed, i.e. no aborted or in-flight transactions
 
 ---
 
