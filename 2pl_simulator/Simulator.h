@@ -47,6 +47,9 @@ struct EventPriorityCompare {
 /// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (100s).
 constexpr double kMaxSimulationTimeCutoffMs = 100000.0;
 
+/// Minimum number of transactions per category required in the stability window.
+constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
+
 /**
  * @brief Discrete Event Simulator for Two-Phase Locking (2PL) concurrency control.
  *
@@ -177,6 +180,73 @@ public:
     }
 
     /**
+     * @brief Returns t_start adjusted to an earlier timestamp if the window [t_start, t_end] contains fewer
+     *        than kMinTxnsPerCategoryInStabilityWindow transactions for any category.
+     */
+    double GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const {
+        size_t num_cats = workload.categories.size();
+        if (num_cats == 0) return t_start;
+
+        std::vector<size_t> cat_window_counts(num_cats, 0);
+        for (const auto& txn : transactions_) {
+            if (txn->start_timestamp >= t_start && txn->start_timestamp <= t_end) {
+                size_t c = txn->category_index;
+                if (c < num_cats) {
+                    cat_window_counts[c]++;
+                }
+            }
+        }
+
+        bool all_sufficient = true;
+        for (size_t c = 0; c < num_cats; ++c) {
+            if (cat_window_counts[c] < kMinTxnsPerCategoryInStabilityWindow) {
+                all_sufficient = false;
+                break;
+            }
+        }
+
+        // Fast path: if all categories already have enough transactions in [t_start, t_end], return immediately
+        if (all_sufficient) {
+            return t_start;
+        }
+
+        // Slow path: collect start timestamps up to t_end only when adjustment is needed
+        std::vector<std::vector<double>> cat_txn_starts(num_cats);
+        for (const auto& txn : transactions_) {
+            if (txn->start_timestamp <= t_end) {
+                size_t c = txn->category_index;
+                if (c < num_cats) {
+                    cat_txn_starts[c].push_back(txn->start_timestamp);
+                }
+            }
+        }
+
+        double new_t_start = t_start;
+
+        for (size_t c = 0; c < num_cats; ++c) {
+            if (cat_window_counts[c] >= kMinTxnsPerCategoryInStabilityWindow) continue;
+
+            auto& starts = cat_txn_starts[c];
+            if (starts.empty()) continue;
+            std::sort(starts.begin(), starts.end());
+
+            if (starts.size() >= kMinTxnsPerCategoryInStabilityWindow) {
+                double req_start = starts[starts.size() - kMinTxnsPerCategoryInStabilityWindow];
+                if (req_start < new_t_start) {
+                    new_t_start = req_start;
+                }
+            } else {
+                double req_start = starts.front();
+                if (req_start < new_t_start) {
+                    new_t_start = req_start;
+                }
+            }
+        }
+
+        return std::max(0.0, new_t_start);
+    }
+
+    /**
      * @brief Executes the discrete event simulation.
      */
     SimulationResult Run() {
@@ -196,6 +266,7 @@ public:
                 double t_comp = GetTCompletedUpTo();
                 t_end = t_comp;
                 t_start = std::max(0.0, t_comp - stability_interval_ms);
+                t_start = GetAdjustedTStartForMinTxnCount(t_start, t_end);
                 stopped = true;
                 is_saturated = false;
                 is_converged = false;
@@ -228,7 +299,8 @@ public:
                 // 2. Stability Check (over last stability_interval_ms before t_completed)
                 double t_comp = GetTCompletedUpTo();
                 if (t_comp >= stability_interval_ms) {
-                    double stab_start = t_comp - stability_interval_ms;
+                    double stab_start = std::max(0.0, t_comp - stability_interval_ms);
+                    stab_start = GetAdjustedTStartForMinTxnCount(stab_start, t_comp);
                     bool increasing = CheckStabilityTrends(stab_start, t_comp);
                     if (increasing) {
                         next_check_time_ms += check_interim_time_ms;
@@ -237,7 +309,7 @@ public:
                         is_saturated = false;
                         is_converged = true;
                         t_end = t_comp;
-                        t_start = std::max(0.0, t_comp - stability_interval_ms);
+                        t_start = stab_start;
                         stopped = true;
                         std::cout << "[STABLE] Simulation reached stability at " << current_time_ 
                                   << "ms. Window: [" << t_start << ", " << t_end << "]ms.\n";
@@ -327,6 +399,7 @@ public:
             double t_comp = GetTCompletedUpTo();
             t_end = t_comp;
             t_start = std::max(0.0, t_comp - stability_interval_ms);
+            t_start = GetAdjustedTStartForMinTxnCount(t_start, t_end);
             is_saturated = false;
             is_converged = false;
         }
