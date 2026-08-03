@@ -44,15 +44,6 @@ struct EventPriorityCompare {
     }
 };
 
-/// Interim evaluation check interval (in ms).
-constexpr double kCheckInterimTimeMs = 1000.0;
-
-/// Stability analysis window (in ms) to check for increasing trends.
-constexpr double kStabilityIntervalMs = 5000.0;
-
-/// Abort rate saturation analysis window (in ms) to check if 1st-attempt abort rate exceeds 0.99.
-constexpr double kCheckAbortRateSaturationMs = 1000.0;
-
 /// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (100s).
 constexpr double kMaxSimulationTimeCutoffMs = 100000.0;
 
@@ -67,8 +58,18 @@ public:
     const Workload& workload;
     LockingSystem locking_system;
 
+    double stability_interval_ms{5000.0};
+    double check_interim_time_ms{1000.0};
+    double check_abort_rate_saturation_ms{1000.0};
+
     Simulator(const Workload& wl)
-        : workload(wl), locking_system(wl.db) {}
+        : workload(wl), locking_system(wl.db) {
+        if (workload.kTxnPerSecond > 0.0) {
+            stability_interval_ms = std::max((100.0 / workload.kTxnPerSecond) * 1000.0, 5000.0);
+        }
+        check_interim_time_ms = stability_interval_ms / 5.0;
+        check_abort_rate_saturation_ms = stability_interval_ms / 5.0;
+    }
 
     double GetCurrentTime() const { return current_time_; }
 
@@ -179,7 +180,7 @@ public:
      * @brief Executes the discrete event simulation.
      */
     SimulationResult Run() {
-        double next_check_time_ms = kCheckInterimTimeMs;
+        double next_check_time_ms = check_interim_time_ms;
         bool is_saturated = false;
         double t_start = 0.0;
         double t_end = 0.0;
@@ -193,7 +194,7 @@ public:
             if (current_time_ >= kMaxSimulationTimeCutoffMs) {
                 double t_comp = GetTCompletedUpTo();
                 t_end = t_comp;
-                t_start = std::max(0.0, t_comp - kStabilityIntervalMs);
+                t_start = std::max(0.0, t_comp - stability_interval_ms);
                 stopped = true;
                 break;
             }
@@ -204,41 +205,41 @@ public:
             current_time_ = event.timestamp;
 
             if (current_time_ >= next_check_time_ms) {
-                // 1. Abort Rate Saturation Check (over last kCheckAbortRateSaturationMs before t_resolved)
+                // 1. Abort Rate Saturation Check (over last check_abort_rate_saturation_ms before t_resolved)
                 double t_res = GetTResolvedUpTo();
-                if (t_res >= kCheckAbortRateSaturationMs) {
-                    double sat_start = t_res - kCheckAbortRateSaturationMs;
+                if (t_res >= check_abort_rate_saturation_ms) {
+                    double sat_start = t_res - check_abort_rate_saturation_ms;
                     if (CheckAbortRateSaturation(sat_start, t_res)) {
                         is_saturated = true;
                         t_start = 0.0;
                         t_end = current_time_;
                         stopped = true;
-                        std::cout << "[SATURATION] Abort rate > 0.99 over last " << kCheckAbortRateSaturationMs 
+                        std::cout << "[SATURATION] Abort rate > 0.99 over last " << check_abort_rate_saturation_ms 
                                   << "ms (up to t_resolved = " << t_res << "ms) at simulation time " 
                                   << current_time_ << "ms. Stopping simulation.\n";
                         break;
                     }
                 }
 
-                // 2. Stability Check (over last kStabilityIntervalMs before t_completed)
+                // 2. Stability Check (over last stability_interval_ms before t_completed)
                 double t_comp = GetTCompletedUpTo();
-                if (t_comp >= kStabilityIntervalMs) {
-                    double stab_start = t_comp - kStabilityIntervalMs;
+                if (t_comp >= stability_interval_ms) {
+                    double stab_start = t_comp - stability_interval_ms;
                     bool increasing = CheckStabilityTrends(stab_start, t_comp);
                     if (increasing) {
-                        next_check_time_ms += kCheckInterimTimeMs;
+                        next_check_time_ms += check_interim_time_ms;
                     } else {
                         // Reached stability
                         is_saturated = false;
                         t_end = t_comp;
-                        t_start = std::max(0.0, t_comp - kStabilityIntervalMs);
+                        t_start = std::max(0.0, t_comp - stability_interval_ms);
                         stopped = true;
                         std::cout << "[STABLE] Simulation reached stability at " << current_time_ 
                                   << "ms. Window: [" << t_start << ", " << t_end << "]ms.\n";
                         break;
                     }
                 } else {
-                    next_check_time_ms += kCheckInterimTimeMs;
+                    next_check_time_ms += check_interim_time_ms;
                 }
             }
 
@@ -320,7 +321,7 @@ public:
         if (!stopped) {
             double t_comp = GetTCompletedUpTo();
             t_end = t_comp;
-            t_start = std::max(0.0, t_comp - kStabilityIntervalMs);
+            t_start = std::max(0.0, t_comp - stability_interval_ms);
         }
 
         return ComputeResult(t_start, t_end, is_saturated);
