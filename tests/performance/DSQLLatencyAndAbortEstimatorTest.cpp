@@ -500,4 +500,89 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
     EXPECT_DOUBLE_EQ(matrix[1][1].prob_rw, 0.11);
 }
 
+// 9. Verify DSQLLatencyCategory with injected high clock uncertainty where commit wait penalty kicks in.
+//
+// Math & Calculation Explanation:
+// Environment Setup:
+// - kInRegionTxnReadTimeMs = 6 ms
+// - kInRegionTxnWriteTimeMs = 6 ms
+// - kComputeTimeMs = 6 ms
+// - kWRTTMs = 200 ms
+// - High clock uncertainty epsilon distribution: { {60.0 ms, 0.3}, {120.0 ms, 0.7} }
+//
+// Category: SR Home MRR (RW transaction)
+// - access_type = RW
+// - t_adjudicator_decide_wrtt_count = 0.0
+// - t_adjudicator_aggregate_wrtt_count = 0.0
+// - t_durable_wrtt_count = 1.0 (MRR)
+// - t_ack_wrtt_count = 0.0
+//
+// Base success latency without commit wait penalty:
+// base_success = read_time (6ms) + compute_time (6ms) + write_time (6ms) + durable (1.0 * 200ms) = 218.0 ms
+//
+// Commit Wait Penalty Calculation:
+// For t_ack_wrtt_count = 0.0:
+// time_passed = (t_ack_wrtt_count + 0.5) * kWRTTMs = (0.0 + 0.5) * 200.0 = 100.0 ms
+//
+// For epsilon = 60.0 ms (prob 0.3):
+// min_wait = 2.0 * 60.0 = 120.0 ms
+// wait_penalty = max(120.0 - 100.0, 0.0) = 20.0 ms
+//
+// For epsilon = 120.0 ms (prob 0.7):
+// min_wait = 2.0 * 120.0 = 240.0 ms
+// wait_penalty = max(240.0 - 100.0, 0.0) = 140.0 ms
+//
+// Shifted Success Latency Distribution:
+// - Outcome 1 (prob 0.3): 218.0 + 20.0 = 238.0 ms
+// - Outcome 2 (prob 0.7): 218.0 + 140.0 = 358.0 ms
+// Expected Average Success Latency = 218.0 + (0.3 * 20.0 + 0.7 * 140.0) = 218.0 + 104.0 = 322.0 ms
+TEST(DSQLLatencyAndAbortEstimatorTest, HighClockUncertaintyCommitWaitPenalty) {
+    std::vector<ValueAndProb<double>> high_clock_uncertainty = {
+        {60.0, 0.3},
+        {120.0, 0.7}
+    };
+    Environment high_unc_env(
+        performance::environment::kInRegionTxnReadTimeMs,
+        performance::environment::kInRegionTxnWriteTimeMs,
+        performance::environment::kComputeTimeMs,
+        performance::environment::kWRTTMs,
+        high_clock_uncertainty
+    );
+
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_mrr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
+    TxnType txn(geo_mrr, access_pattern);
+
+    DSQLLatencyCategory cat(txn, high_unc_env);
+
+    // 1. Test GetCommitWaitPenalty helper directly
+    DistributionOfLatency commit_penalty_dist = cat.GetCommitWaitPenalty(0.0);
+    const auto& penalty_values = commit_penalty_dist.GetDistribution();
+    ASSERT_EQ(penalty_values.size(), 2);
+    EXPECT_DOUBLE_EQ(penalty_values[0].value, 20.0);
+    EXPECT_DOUBLE_EQ(penalty_values[0].prob, 0.3);
+    EXPECT_DOUBLE_EQ(penalty_values[1].value, 140.0);
+    EXPECT_DOUBLE_EQ(penalty_values[1].prob, 0.7);
+    EXPECT_DOUBLE_EQ(commit_penalty_dist.GetAverage(), 104.0);
+
+    // 2. Test CalculateLatencies applies this penalty distribution to success_latency_ptr
+    cat.CalculateLatencies();
+    auto dist_lat_succ = std::dynamic_pointer_cast<DistributionOfLatency>(cat.success_latency_ptr);
+    ASSERT_NE(dist_lat_succ, nullptr);
+    
+    const auto& succ_dist_values = dist_lat_succ->GetDistribution();
+    ASSERT_EQ(succ_dist_values.size(), 2);
+    EXPECT_DOUBLE_EQ(succ_dist_values[0].value, 238.0); // 218.0 + 20.0
+    EXPECT_DOUBLE_EQ(succ_dist_values[0].prob, 0.3);
+    EXPECT_DOUBLE_EQ(succ_dist_values[1].value, 358.0); // 218.0 + 140.0
+    EXPECT_DOUBLE_EQ(succ_dist_values[1].prob, 0.7);
+    EXPECT_DOUBLE_EQ(dist_lat_succ->GetAverage(), 322.0); // 218.0 + 104.0
+
+    // Abort latency remains a ConstantLatency of 12.0 ms
+    auto const_lat_abort = std::dynamic_pointer_cast<ConstantLatency>(cat.abort_latency_ptr);
+    ASSERT_NE(const_lat_abort, nullptr);
+    EXPECT_DOUBLE_EQ(const_lat_abort->kLatencyMs, 12.0);
+}
+
 }
