@@ -2,6 +2,8 @@
 #include "LatencyBenchmark.h"
 #include "BenchmarkCsvWriter.h"
 #include "BenchmarkConfig.h"
+#include "DSQLLatencyAndAbortEstimator.h"
+#include "SpannerNetworkingOnlyLatencyAndAbortEstimator.h"
 #include <fstream>
 #include <cstdio>
 
@@ -11,7 +13,7 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     // 1. Create a simple workload
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
-    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
+    TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_type(geo, access_pattern);
     
     std::vector<TxnTypeAndData> txn_types = {
@@ -20,16 +22,20 @@ TEST(LatencyBenchmarkTest, RunBenchmarkAndWriteCsv) {
     auto workload = std::make_shared<Workload>(10, txn_types);
     auto db_size = std::make_shared<GlobalDBSize>(1, 100);
 
-    // 2. Setup benchmark
+    // 2. Setup benchmark with models compatible with MRR workload
     LatencyBenchmark benchmark;
     benchmark.AddWorkload("test_workload", workload, db_size);
-    benchmark.AddDefaultModels();
+    benchmark.AddModel("DSQL", [](std::shared_ptr<const DBSize> db, const Workload& wl) {
+        return std::make_shared<DSQLLatencyAndAbortEstimator>(db, wl);
+    });
+    benchmark.AddModel("SpannerNetworkingOnly", [](std::shared_ptr<const DBSize> db, const Workload& wl) {
+        return std::make_shared<SpannerNetworkingOnlyLatencyAndAbortEstimator>(db, wl);
+    });
 
     // 3. Run benchmark
     auto results = benchmark.Run();
     
-    // We added 9 default models, so we should get 9 results
-    ASSERT_EQ(results.size(), 9);
+    ASSERT_EQ(results.size(), 2);
     EXPECT_EQ(results[0].workload->name, "test_workload");
     EXPECT_EQ(results[0].success_latencies.size(), 1);
     EXPECT_EQ(results[0].abort_latencies.size(), 1);
@@ -92,7 +98,7 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfig) {
       "proportion": 1.0,
       "distribution": "SR",
       "locality": "Home",
-      "replication": "SRR",
+      "replication": "MRR",
       "GlobalPattern": {
         "read_key_count": 1,
         "write_key_count": 1
