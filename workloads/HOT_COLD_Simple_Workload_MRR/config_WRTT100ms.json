@@ -3,7 +3,13 @@
     "in_region_txn_read_time_ms": 6,
     "in_region_txn_write_time_ms": 6,
     "compute_time_ms": 6,
-    "wrtt_ms": 100
+    "wrtt_ms": 100,
+    "clock_uncertainty_ms_epsilon": [
+      {
+        "value": 0.0,
+        "prob": 1.0
+      }
+    ]
   },
   "latency_output_filepath": "latency_results_WRTT100ms.csv",
   "conflict_output_filepath": "conflict_results_WRTT100ms.csv",
