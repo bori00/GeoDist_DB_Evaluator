@@ -68,7 +68,7 @@ struct DSQLLatencyCategory {
      * taken by the adjudicator at the time it decided whether to commit or abort. Before the QP confirms the transaction to
      * the user, it must ensure that this timestamp is verifiably un the past.
      */
-    DistributionOfLatency GetCommitWaitPenalty(double t_ack_wrtt_count) const;
+    DistributionOfLatency GetCommitWaitPenalty(double t_ack_wrtt_count, double t_durable_wrtt_count) const;
 
     /**
      * @brief to not block reading operations, commit timestamps are always assigned by the adjudicator *in the future*

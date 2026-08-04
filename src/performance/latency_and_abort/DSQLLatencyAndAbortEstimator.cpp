@@ -62,15 +62,15 @@ double DSQLLatencyCategory::GetCommitTimestampFutureDelta() const {
     return 0.5 * env.kWRTTMs;
 }
 
-DistributionOfLatency DSQLLatencyCategory::GetCommitWaitPenalty(double t_ack_wrtt_count) const {
+DistributionOfLatency DSQLLatencyCategory::GetCommitWaitPenalty(double t_ack_wrtt_count, double t_durable_wrtt_count) const {
     if (access_type == TxnAccessType::RO) {
         return DistributionOfLatency(std::map<double, double>{{0.0, 1.0}});
     }
     std::map<double, double> wait_to_prob;
     for (const auto& clock_uncertainty_and_prob : env.kClockUncertaintyMsEpsilon) {
-        double min_wait = 2.0 * clock_uncertainty_and_prob.value;
+        double min_wait = 2.0 * clock_uncertainty_and_prob.value + GetCommitTimestampFutureDelta();
 
-        double time_passed = (t_ack_wrtt_count + 0.5) * env.kWRTTMs;
+        double time_passed = (t_ack_wrtt_count + t_durable_wrtt_count) * env.kWRTTMs;
 
         wait_to_prob[std::max(min_wait - time_passed, 0.0)] += clock_uncertainty_and_prob.prob;
     }
@@ -136,7 +136,7 @@ void DSQLLatencyCategory::CalculateLatencies() const {
         double success_latency_without_commit_wait_penalty_ms = read_time_ms + compute_time_ms + base_write_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_durable_wrtt_count + t_ack_wrtt_count) * env.kWRTTMs;
-        DistributionOfLatency commit_penalty_dist = GetCommitWaitPenalty(t_ack_wrtt_count);
+        DistributionOfLatency commit_penalty_dist = GetCommitWaitPenalty(t_ack_wrtt_count, t_durable_wrtt_count);
 
         abort_latency_ms = read_time_ms + compute_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
