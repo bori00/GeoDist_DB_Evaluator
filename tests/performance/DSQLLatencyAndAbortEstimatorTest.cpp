@@ -179,12 +179,12 @@ TEST(DSQLLatencyAndAbortEstimatorTest, GetCommitWaitPenalty) {
     TxnType txn(geo_mrr, access_pattern);
 
     DSQLLatencyCategory cat(txn, custom_env);
-    DistributionOfLatency penalty_dist = cat.GetCommitWaitPenalty(0.0);
+    DistributionOfLatency penalty_dist = cat.GetCommitWaitPenalty(0.0, 1.0);
     const auto& dist_values = penalty_dist.GetDistribution();
 
     ASSERT_EQ(dist_values.size(), 3);
-    // min_wait values are 2.0, 8.0, 14.0 ms. time_passed = (0.0 + 0.5) * 2.0 = 1.0 ms.
-    // std::max(min_wait - 1.0, 0.0) -> 1.0, 7.0, 13.0 ms with probs 0.2, 0.6, 0.2.
+    // min_wait values are 2.0 * epsilon + 0.5 * WRTT = 2.0 * epsilon + 1.0 ms. time_passed = (0.0 + 1.0) * 2.0 = 2.0 ms.
+    // std::max(min_wait - 2.0, 0.0) -> 1.0, 7.0, 13.0 ms with probs 0.2, 0.6, 0.2.
     EXPECT_DOUBLE_EQ(dist_values[0].value, 1.0);
     EXPECT_DOUBLE_EQ(dist_values[0].prob, 0.2);
     EXPECT_DOUBLE_EQ(dist_values[1].value, 7.0);
@@ -197,7 +197,7 @@ TEST(DSQLLatencyAndAbortEstimatorTest, GetCommitWaitPenalty) {
     auto ro_access = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, ro_pattern, ro_pattern);
     TxnType ro_txn(geo_mrr, ro_access);
     DSQLLatencyCategory cat_ro(ro_txn, custom_env);
-    DistributionOfLatency ro_penalty_dist = cat_ro.GetCommitWaitPenalty(0.0);
+    DistributionOfLatency ro_penalty_dist = cat_ro.GetCommitWaitPenalty(0.0, 0.0);
     const auto& ro_dist_values = ro_penalty_dist.GetDistribution();
 
     ASSERT_EQ(ro_dist_values.size(), 1);
@@ -557,7 +557,7 @@ TEST(DSQLLatencyAndAbortEstimatorTest, HighClockUncertaintyCommitWaitPenalty) {
     DSQLLatencyCategory cat(txn, high_unc_env);
 
     // 1. Test GetCommitWaitPenalty helper directly
-    DistributionOfLatency commit_penalty_dist = cat.GetCommitWaitPenalty(0.0);
+    DistributionOfLatency commit_penalty_dist = cat.GetCommitWaitPenalty(0.0, 1.0);
     const auto& penalty_values = commit_penalty_dist.GetDistribution();
     ASSERT_EQ(penalty_values.size(), 2);
     EXPECT_DOUBLE_EQ(penalty_values[0].value, 20.0);
