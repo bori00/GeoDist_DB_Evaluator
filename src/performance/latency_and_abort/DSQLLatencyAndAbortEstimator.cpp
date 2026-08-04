@@ -28,7 +28,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
         if (it == categories_cache.end()) {
             throw std::runtime_error("DSQL category not found in cache");
         }
-        double overlap_time_ms = it->overlap_time_ms;
+        double commite_time_minus_start_time_ms = it->commite_time_minus_start_time_ms;
 
         double prob_no_abort_overall = 1.0;
 
@@ -36,7 +36,7 @@ DSQLLatencyAndAbortEstimator::DSQLLatencyAndAbortEstimator(std::shared_ptr<const
             const auto& txn_B_data = workload.kTxnTypes[j];
 
             double txn_B_tps = workload.kTxnPerSecond * txn_B_data.kProportion;
-            double nr_concurrent_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, overlap_time_ms);
+            double nr_concurrent_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, commite_time_minus_start_time_ms);
 
             ConflictProbability cp = GetConflictProbability(j, i);
 
@@ -57,6 +57,10 @@ DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type, const Environm
       env(env) {
 }
 
+double DSQLLatencyCategory::GetCommitTimestampFutureDelta() const {
+    return 0.5 * env.kWRTTMs;
+}
+
 bool DSQLLatencyCategory::Matches(const TxnType& txn_type) const {
     DSQLLatencyCategory temp(txn_type, env);
     return *this == temp;
@@ -73,7 +77,7 @@ void DSQLLatencyCategory::CalculateLatencies() const {
     if (access_type == TxnAccessType::RO) {
         success_latency_ms = base_read_time_ms + compute_time_ms;
         abort_latency_ms = 0.0;
-        overlap_time_ms = 0.0;
+        commite_time_minus_start_time_ms = 0.0;
     } else {
         double t_adjudicator_decide_wrtt_count = 0.0;
         double t_adjudicator_aggregate_wrtt_count = 0.0;
@@ -119,8 +123,8 @@ void DSQLLatencyCategory::CalculateLatencies() const {
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_reject_wrtt_count) * env.kWRTTMs;
 
-        overlap_time_ms = read_time_ms + compute_time_ms +
-            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * env.kWRTTMs;
+        commite_time_minus_start_time_ms = read_time_ms + compute_time_ms +
+            (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * env.kWRTTMs + GetCommitTimestampFutureDelta();
     }
 
     success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
@@ -141,12 +145,8 @@ void DSQLLatencyAndAbortEstimator::VerifyIfReplicationSupported() {
         }
     }
     if (has_srr) {
-        if (kDBSize->kRegionCount == 1) {
-            std::cout << "Warning: DSQL doesn't support SRR replication by default. Accepting it only because DB is single-region.\n";
-        } else {
-            std::cerr << "Error: DSQL doesn't suport single-region replication for multi-region databases.\n";
-            exit(1);
-        }
+        std::cerr << "Error: DSQL doesn't suport single-region replication for multi-region databases.\n";
+        exit(1);
     }
 }
 
