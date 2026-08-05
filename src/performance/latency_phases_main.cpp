@@ -24,8 +24,8 @@ int main(int argc, char* argv[]) {
         }
 
         std::string model_name = config.GetModels()[0];
-        if (model_name != "SpannerNetworkingOnly" && model_name != "CockroachNetworkingOnly") {
-            std::cerr << "Error: latency_phases_main only supports NetworkingOnly models (SpannerNetworkingOnly, CockroachNetworkingOnly), but found model: "
+        if (model_name != "SpannerNetworkingOnly" && model_name != "CockroachNetworkingOnly" && model_name != "DSQL") {
+            std::cerr << "Error: latency_phases_main only supports models (SpannerNetworkingOnly, CockroachNetworkingOnly, DSQL), but found model: "
                       << model_name << "\n";
             return 1;
         }

@@ -15,6 +15,14 @@
 
 namespace performance {
 
+struct DSQLPhaseLatencies {
+    double t_adjudicator_decide_wrtt_count{0.0};
+    double t_adjudicator_aggregate_wrtt_count{0.0};
+    double t_durable_wrtt_count{0.0};
+    double t_ack_wrtt_count{0.0};
+    double t_reject_wrtt_count{0.0};
+};
+
 // Represents the subset of TxnGeoCategory properties that affect latency in this model.
 struct DSQLLatencyCategory {
     TxnAccessType access_type;
@@ -23,6 +31,12 @@ struct DSQLLatencyCategory {
     TransactionDataReplication replication;
 
     mutable double commite_time_minus_start_time_ms = 0.0;
+
+    mutable double t_adjudicator_decide_wrtt_count_ = 0.0;
+    mutable double t_adjudicator_aggregate_wrtt_count_ = 0.0;
+    mutable double t_durable_wrtt_count_ = 0.0;
+    mutable double t_ack_wrtt_count_ = 0.0;
+    mutable double t_reject_wrtt_count_ = 0.0;
 
     // Precomputed latency objects
     mutable std::shared_ptr<Latency> success_latency_ptr;
@@ -87,6 +101,9 @@ struct DSQLLatencyCategory {
 class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory> {
 public:
     DSQLLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
+
+    DSQLPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
+    std::vector<double> GetPhaseLatenciesForTxn(const TxnType& txn_type) const override;
 
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
