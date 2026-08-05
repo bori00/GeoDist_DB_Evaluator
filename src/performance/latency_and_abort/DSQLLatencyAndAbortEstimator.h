@@ -16,11 +16,9 @@
 namespace performance {
 
 struct DSQLPhaseLatencies {
-    double t_adjudicator_decide_wrtt_count{0.0};
-    double t_adjudicator_aggregate_wrtt_count{0.0};
-    double t_durable_wrtt_count{0.0};
-    double t_ack_wrtt_count{0.0};
-    double t_reject_wrtt_count{0.0};
+    double pre_commit_decide_ms{0.0};
+    double post_commit_ms{0.0};
+    double post_abort_ms{0.0};
 };
 
 // Represents the subset of TxnGeoCategory properties that affect latency in this model.
@@ -32,11 +30,9 @@ struct DSQLLatencyCategory {
 
     mutable double commite_time_minus_start_time_ms = 0.0;
 
-    mutable double t_adjudicator_decide_wrtt_count_ = 0.0;
-    mutable double t_adjudicator_aggregate_wrtt_count_ = 0.0;
-    mutable double t_durable_wrtt_count_ = 0.0;
-    mutable double t_ack_wrtt_count_ = 0.0;
-    mutable double t_reject_wrtt_count_ = 0.0;
+    mutable double pre_commit_decide_ms_ = 0.0;
+    mutable double post_commit_ms_ = 0.0;
+    mutable double post_abort_ms_ = 0.0;
 
     // Precomputed latency objects
     mutable std::shared_ptr<Latency> success_latency_ptr;

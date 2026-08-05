@@ -95,6 +95,10 @@ void DSQLLatencyCategory::CalculateLatencies() const {
         abort_latency_ms = 0.0;
         commite_time_minus_start_time_ms = 0.0;
 
+        pre_commit_decide_ms_ = base_read_time_ms + compute_time_ms;
+        post_commit_ms_ = 0.0;
+        post_abort_ms_ = 0.0;
+
         success_latency_ptr = std::make_shared<ConstantLatency>(success_latency_ms);
     } else {
         double t_adjudicator_decide_wrtt_count = 0.0;
@@ -131,17 +135,16 @@ void DSQLLatencyCategory::CalculateLatencies() const {
             throw std::invalid_argument("Unknown transaction category combination");
         }
 
-        t_adjudicator_decide_wrtt_count_ = t_adjudicator_decide_wrtt_count;
-        t_adjudicator_aggregate_wrtt_count_ = t_adjudicator_aggregate_wrtt_count;
-        t_durable_wrtt_count_ = t_durable_wrtt_count;
-        t_ack_wrtt_count_ = t_ack_wrtt_count;
-        t_reject_wrtt_count_ = t_reject_wrtt_count;
-
         double read_time_ms = access_type == TxnAccessType::WO ? 0 : base_read_time_ms;
+
+        pre_commit_decide_ms_ = (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * env.kWRTTMs + read_time_ms + compute_time_ms;
+        post_commit_ms_ = (t_durable_wrtt_count + t_ack_wrtt_count) * env.kWRTTMs + base_write_time_ms;
+        post_abort_ms_ = t_reject_wrtt_count * env.kWRTTMs;
 
         double success_latency_without_commit_wait_penalty_ms = read_time_ms + compute_time_ms + base_write_time_ms +
             (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count +
              t_durable_wrtt_count + t_ack_wrtt_count) * env.kWRTTMs;
+        assert(success_latency_without_commit_wait_penalty_ms == pre_commit_decide_ms_ + post_commit_ms_);
         DistributionOfLatency commit_penalty_dist = GetCommitWaitPenalty(t_ack_wrtt_count, t_durable_wrtt_count);
 
         abort_latency_ms = read_time_ms + compute_time_ms +
@@ -162,11 +165,9 @@ DSQLPhaseLatencies DSQLLatencyAndAbortEstimator::GetPhaseLatencies(const TxnType
     auto it = categories_cache.find(cat);
     if (it != categories_cache.end()) {
         return {
-            it->t_adjudicator_decide_wrtt_count_,
-            it->t_adjudicator_aggregate_wrtt_count_,
-            it->t_durable_wrtt_count_,
-            it->t_ack_wrtt_count_,
-            it->t_reject_wrtt_count_
+            it->pre_commit_decide_ms_,
+            it->post_commit_ms_,
+            it->post_abort_ms_
         };
     }
     throw std::invalid_argument("Unknown transaction category combination");
@@ -175,11 +176,9 @@ DSQLPhaseLatencies DSQLLatencyAndAbortEstimator::GetPhaseLatencies(const TxnType
 std::vector<double> DSQLLatencyAndAbortEstimator::GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
     DSQLPhaseLatencies phases = GetPhaseLatencies(txn_type);
     return {
-        phases.t_adjudicator_decide_wrtt_count,
-        phases.t_adjudicator_aggregate_wrtt_count,
-        phases.t_durable_wrtt_count,
-        phases.t_ack_wrtt_count,
-        phases.t_reject_wrtt_count
+        phases.pre_commit_decide_ms,
+        phases.post_commit_ms,
+        phases.post_abort_ms
     };
 }
 
