@@ -1,0 +1,62 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include "AccessDataOfKey.h"
+#include "DSQLDatabase.h"
+#include "DSQLKey.h"
+#include "DSQLTransaction.h"
+
+class AdjudicatorSystem {
+public:
+    // access_data[table_name][region_id][key_id] -> AccessDataOfKey
+    std::map<std::string, std::vector<std::vector<AccessDataOfKey>>> access_data;
+
+    AdjudicatorSystem() = default;
+
+    explicit AdjudicatorSystem(const DSQLDatabase& db) {
+        for (const auto& [table_name, table] : db.kTables) {
+            access_data[table_name] = std::vector<std::vector<AccessDataOfKey>>(
+                db.kNumRegions,
+                std::vector<AccessDataOfKey>(table.kNumKeysPerRegion)
+            );
+        }
+    }
+
+    AccessDataOfKey& GetAccessDataOfKey(const DSQLKey& key) {
+        auto table_it = access_data.find(key.table_name);
+        if (table_it == access_data.end()) {
+            throw std::out_of_range("Table '" + key.table_name + "' not found in AdjudicatorSystem");
+        }
+        if (key.region >= table_it->second.size()) {
+            throw std::out_of_range("Region " + std::to_string(key.region) + " out of bounds");
+        }
+        if (key.key_id >= table_it->second[key.region].size()) {
+            throw std::out_of_range("Key ID " + std::to_string(key.key_id) + " out of bounds");
+        }
+        return table_it->second[key.region][key.key_id];
+    }
+
+    const AccessDataOfKey& GetAccessDataOfKey(const DSQLKey& key) const {
+        auto table_it = access_data.find(key.table_name);
+        if (table_it == access_data.end()) {
+            throw std::out_of_range("Table '" + key.table_name + "' not found in AdjudicatorSystem");
+        }
+        if (key.region >= table_it->second.size()) {
+            throw std::out_of_range("Region " + std::to_string(key.region) + " out of bounds");
+        }
+        if (key.key_id >= table_it->second[key.region].size()) {
+            throw std::out_of_range("Key ID " + std::to_string(key.key_id) + " out of bounds");
+        }
+        return table_it->second[key.region][key.key_id];
+    }
+
+    bool AttemptCommit(const DSQLTransaction& txn) {
+        (void)txn;
+        return true;
+    }
+};

@@ -172,7 +172,9 @@ add_executable(dsql_eval_batch
         dsql_simulator/DSQLTxnTableDataAccessPattern.h
         dsql_simulator/DSQLKey.h
         dsql_simulator/DSQLTransaction.h
-        dsql_simulator/DSQLWorkload.h)
+        dsql_simulator/DSQLWorkload.h
+        dsql_simulator/AccessDataOfKey.h
+        dsql_simulator/AdjudicatorSystem.h)
 
 target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
 
