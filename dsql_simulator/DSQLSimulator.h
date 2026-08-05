@@ -13,11 +13,13 @@
 #include <fstream>
 #include <map>
 #include <utility>
+#include <unordered_set>
 
 enum class DSQLEventType {
     TxnArrival,
     PreCommitDecideDone,
-    TxnRetryArrival
+    TxnRetryArrival,
+    AbortRateSaturationCheck
 };
 
 struct DSQLEvent {
@@ -47,7 +49,26 @@ struct DSQLAttemptStat {
     double abort_rate{0.0};
 };
 
-#include <unordered_set>
+enum class DSQLSimulationStatus {
+    STABLE,
+    ABORT_SATURATED
+ };
+
+
+inline std::string DSQLSimulationStatusToString(DSQLSimulationStatus status) {
+    switch (status) {
+        case DSQLSimulationStatus::ABORT_SATURATED:
+            return "ABORT_SATURATED";
+        case DSQLSimulationStatus::STABLE:
+        default:
+            return "STABLE";
+    }
+}
+
+
+static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
+static constexpr double kAbortRateSaturationCheckIntervalMs = 5000.0;
+
 
 class DSQLSimulator {
 public:
@@ -57,6 +78,7 @@ public:
     DSQLSimulator(const DSQLWorkload& wl)
         : workload(wl), adjudicator(wl) {}
 
+    DSQLSimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
 
     const std::vector<std::shared_ptr<DSQLTransaction>>& GetTransactions() const {
@@ -126,6 +148,42 @@ public:
         return result;
     }
 
+    bool CheckAbortRateSaturation() const {
+        if (current_time_ < kAbortRateSaturationIntervalMs) {
+            return false;
+        }
+
+
+        double window_start = current_time_ - kAbortRateSaturationIntervalMs;
+        size_t num_categories = workload.categories.size();
+        std::vector<uint64_t> total_attempt_1(num_categories, 0);
+        std::vector<uint64_t> aborted_attempt_1(num_categories, 0);
+
+
+        for (const auto& rec : attempt_records_) {
+            if (rec.attempt_count == 1 && rec.decision_time >= window_start && rec.decision_time <= current_time_) {
+                if (rec.category_index < num_categories) {
+                    total_attempt_1[rec.category_index]++;
+                    if (rec.is_aborted) {
+                        aborted_attempt_1[rec.category_index]++;
+                    }
+                }
+            }
+        }
+
+
+        for (size_t c = 0; c < num_categories; ++c) {
+            if (total_attempt_1[c] > 0) {
+                double rate = static_cast<double>(aborted_attempt_1[c]) / static_cast<double>(total_attempt_1[c]);
+                if (rate > 0.99) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
@@ -150,6 +208,28 @@ public:
         return true;
     }
 
+    bool ExportStatusCsv(const std::string& csv_filepath) const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open status CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+
+        if (needs_header) {
+            file << "workload,status\n";
+        }
+
+
+        file << workload.name << "," << DSQLSimulationStatusToString(status_) << "\n";
+
+
+        file.close();
+        return true;
+    }
+
+
     void Run() {
         current_time_ = 0.0;
         transactions_.clear();
@@ -163,8 +243,11 @@ public:
 
         // Schedule initial transaction arrival at t = 0.0
         events_.push(DSQLEvent{0.0, DSQLEventType::TxnArrival, nullptr});
+        // Schedule periodic saturation check starting at kAbortRateSaturationCheckIntervalMs
+        events_.push(DSQLEvent{kAbortRateSaturationCheckIntervalMs, DSQLEventType::AbortRateSaturationCheck, nullptr});
 
-        while (!events_.empty()) {
+
+        while (!events_.empty() && status_ == DSQLSimulationStatus::STABLE) {
             DSQLEvent event = events_.top();
             events_.pop();
 
@@ -261,12 +344,27 @@ public:
                     });
                     break;
                 }
+
+                case DSQLEventType::AbortRateSaturationCheck: {
+                    if (CheckAbortRateSaturation()) {
+                        status_ = DSQLSimulationStatus::ABORT_SATURATED;
+                        break;
+                    }
+                    events_.push(DSQLEvent{
+                        current_time_ + kAbortRateSaturationCheckIntervalMs,
+                        DSQLEventType::AbortRateSaturationCheck,
+                        nullptr
+                    });
+                    break;
+                }
+
             }
         }
     }
 
 private:
     double current_time_{0.0};
+    DSQLSimulationStatus status_{DSQLSimulationStatus::STABLE};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
     std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
     std::unordered_set<DSQLTxnId> attempt1_finished_txn_ids_;

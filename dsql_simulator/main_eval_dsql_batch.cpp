@@ -16,13 +16,20 @@ void ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_pa
         DSQLSimulator simulator(wl);
         simulator.Run();
 
-        std::cout << "Simulation done. Time: " << simulator.GetCurrentTime()
-                  << " ms, Window: [" << simulator.GetTimespanStart()
-                  << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
+        std::cout << "Simulation done. Status: " << DSQLSimulationStatusToString(simulator.GetStatus())
+                 << ", Time: " << simulator.GetCurrentTime()
+                 << " ms, Window: [" << simulator.GetTimespanStart()
+                 << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
+
 
         if (simulator.ExportAbortRatesCsv(out_csv_path.string())) {
             std::cout << "Exported abort rates to: " << out_csv_path << std::endl;
         }
+        fs::path status_csv_path = out_csv_path.parent_path() / "status_results.csv";
+        if (simulator.ExportStatusCsv(status_csv_path.string())) {
+            std::cout << "Exported status to: " << status_csv_path << std::endl;
+        }
+
     } catch (const std::exception& ex) {
         std::cerr << "Error processing workload " << json_path << ": " << ex.what() << std::endl;
     }
