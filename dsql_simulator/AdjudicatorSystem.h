@@ -13,6 +13,9 @@
 
 class AdjudicatorSystem {
 public:
+    // TODO: edit later
+    static constexpr double kTCommitFutureDelta = 50.0;
+
     // access_data[table_name][region_id][key_id] -> AccessDataOfKey
     std::map<std::string, std::vector<std::vector<AccessDataOfKey>>> access_data;
 
@@ -55,8 +58,18 @@ public:
         return table_it->second[key.region][key.key_id];
     }
 
-    bool AttemptCommit(const DSQLTransaction& txn) {
-        (void)txn;
+    bool AttemptCommit(const DSQLTransaction& txn, double T_now) {
+        double t_commit = T_now + kTCommitFutureDelta;
+        for (const auto& key : txn.write_keys) {
+            const auto& access = GetAccessDataOfKey(key);
+            if (access.last_commit_timestamp_ > txn.start_timestamp) {
+                return false;
+            }
+        }
+        for (const auto& key : txn.write_keys) {
+            auto& access = GetAccessDataOfKey(key);
+            access.last_commit_timestamp_ = t_commit;
+        }
         return true;
     }
 };
