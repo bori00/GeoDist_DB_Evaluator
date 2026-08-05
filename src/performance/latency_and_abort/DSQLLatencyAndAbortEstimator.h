@@ -22,10 +22,7 @@ struct DSQLLatencyCategory {
     TransactionLocality locality;
     TransactionDataReplication replication;
 
-    // This is the time from the transaction start until the adjudicator decided whether it can commit.
-    // Concurrent transactions which committed in this time are the ones which, if conflicted with the current transaction,
-    // can cause it not to be committed.
-    mutable double overlap_time_ms = 0.0;
+    mutable double commite_time_minus_start_time_ms = 0.0;
 
     // Precomputed latency objects
     mutable std::shared_ptr<Latency> success_latency_ptr;
@@ -65,6 +62,26 @@ struct DSQLLatencyCategory {
 
     bool Matches(const TxnType& txn_type) const;
     void CalculateLatencies() const;
+
+    /**
+     * @brief Txn A's commit timestamp is assumed to be T_now.latest() + GetCommitTimestampFutureDelta(), where T_now is
+     * taken by the adjudicator at the time it decided whether to commit or abort. Before the QP confirms the transaction to
+     * the user, it must ensure that this timestamp is verifiably un the past.
+     */
+    DistributionOfLatency GetCommitWaitPenalty(double t_ack_wrtt_count, double t_durable_wrtt_count) const;
+
+    /**
+     * @brief to not block reading operations, commit timestamps are always assigned by the adjudicator *in the future*
+     * compared to the real time when the adjudicator decided to commit. This delta DT into the future should be set such that
+     * in DT time from now, the data should already be availabel for read (i.e. verifiably durably replicated) in every other
+     * region.
+     *
+     * With multi-region replication, this can be achieved in 0.5 WRTT for systems where replication is considered durable
+     * after 2 regions have verifiably replicated the data, and 1.0 otherwise.
+     *
+     * For now, we apply DT = 0.5 for all transactions.
+     */
+    double GetCommitTimestampFutureDelta() const;
 };
 
 class DSQLLatencyAndAbortEstimator : public CachingCategoricalLatencyAndAbortEstimator<DSQLLatencyCategory> {
