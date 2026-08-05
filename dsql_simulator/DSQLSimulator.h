@@ -9,6 +9,10 @@
 #include "AdjudicatorSystem.h"
 #include "DSQLTransaction.h"
 #include "DSQLWorkload.h"
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <utility>
 
 enum class DSQLEventType {
     TxnArrival,
@@ -28,6 +32,23 @@ struct DSQLEventPriorityCompare {
     }
 };
 
+struct DSQLAttemptRecord {
+    double decision_time{0.0};
+    size_t category_index{0};
+    int attempt_count{1};
+    bool is_aborted{false};
+};
+
+struct DSQLAttemptStat {
+    size_t category_index{0};
+    int attempt_count{1};
+    uint64_t total_attempts{0};
+    uint64_t aborted_attempts{0};
+    double abort_rate{0.0};
+};
+
+#include <unordered_set>
+
 class DSQLSimulator {
 public:
     const DSQLWorkload& workload;
@@ -42,9 +63,100 @@ public:
         return transactions_;
     }
 
+    double GetTimespanStart() const { return 1000.0; }
+
+    double GetTimespanEnd() const {
+        double latest_unfinished_start_time = -1.0;
+        for (const auto& txn : initial_txns_) {
+            if (attempt1_finished_txn_ids_.find(txn->txn_id) == attempt1_finished_txn_ids_.end()) {
+                if (txn->original_start_time_ms > latest_unfinished_start_time) {
+                    latest_unfinished_start_time = txn->original_start_time_ms;
+                }
+            }
+        }
+
+        if (latest_unfinished_start_time >= 0.0) {
+            return latest_unfinished_start_time - 1.0;
+        }
+        return current_time_;
+    }
+
+    std::vector<DSQLAttemptStat> ComputeAttemptAbortRates() const {
+        double t_start = GetTimespanStart();
+        double t_end = GetTimespanEnd();
+
+        // Map: (category_index, attempt_count) -> (total_attempts, aborted_attempts)
+        std::map<std::pair<size_t, int>, std::pair<uint64_t, uint64_t>> stats;
+
+        for (const auto& rec : attempt_records_) {
+            if (rec.decision_time >= t_start && rec.decision_time <= t_end) {
+                auto key = std::make_pair(rec.category_index, rec.attempt_count);
+                stats[key].first += 1;
+                if (rec.is_aborted) {
+                    stats[key].second += 1;
+                }
+            }
+        }
+
+        std::vector<DSQLAttemptStat> result;
+        size_t num_categories = workload.categories.size();
+
+        for (size_t c = 0; c < num_categories; ++c) {
+            int max_attempt = 1;
+            for (const auto& [key, val] : stats) {
+                if (key.first == c && key.second > max_attempt) {
+                    max_attempt = key.second;
+                }
+            }
+
+            for (int a = 1; a <= max_attempt; ++a) {
+                auto key = std::make_pair(c, a);
+                uint64_t total = 0;
+                uint64_t aborted = 0;
+                auto it = stats.find(key);
+                if (it != stats.end()) {
+                    total = it->second.first;
+                    aborted = it->second.second;
+                }
+                double rate = (total > 0) ? (static_cast<double>(aborted) / static_cast<double>(total)) : 0.0;
+                result.push_back(DSQLAttemptStat{c, a, total, aborted, rate});
+            }
+        }
+
+        return result;
+    }
+
+    bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open abort rates CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (needs_header) {
+            file << "workload,txn_index,attempt,abort_probability\n";
+        }
+
+        auto stats = ComputeAttemptAbortRates();
+        for (const auto& stat : stats) {
+            file << workload.name << ","
+                 << stat.category_index << ","
+                 << stat.attempt_count << ","
+                 << stat.abort_rate << "\n";
+        }
+
+        file.close();
+        return true;
+    }
+
     void Run() {
         current_time_ = 0.0;
         transactions_.clear();
+        initial_txns_.clear();
+        attempt1_finished_txn_ids_.clear();
+        attempt_records_.clear();
+
         while (!events_.empty()) {
             events_.pop();
         }
@@ -62,6 +174,7 @@ public:
                 case DSQLEventType::TxnArrival: {
                     auto txn = std::make_shared<DSQLTransaction>(workload.GetNextTxn(current_time_));
                     transactions_.push_back(txn);
+                    initial_txns_.push_back(txn);
 
                     // Schedule next transaction arrival if within min_simulation_duration_ms
                     if (workload.kTxnPerSecond > 0.0) {
@@ -100,6 +213,18 @@ public:
                             });
                         }
                     }
+
+                    if (txn->attempt_count == 1) {
+                        attempt1_finished_txn_ids_.insert(txn->txn_id);
+                    }
+
+                    attempt_records_.push_back(DSQLAttemptRecord{
+                        current_time_,
+                        txn->category_index,
+                        txn->attempt_count,
+                        !success
+                    });
+
                     break;
                 }
 
@@ -140,5 +265,9 @@ public:
 private:
     double current_time_{0.0};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
+    std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
+    std::unordered_set<DSQLTxnId> attempt1_finished_txn_ids_;
     std::priority_queue<DSQLEvent, std::vector<DSQLEvent>, DSQLEventPriorityCompare> events_;
+
+    std::vector<DSQLAttemptRecord> attempt_records_;
 };
