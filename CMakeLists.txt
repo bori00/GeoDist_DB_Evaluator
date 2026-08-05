@@ -174,7 +174,8 @@ add_executable(dsql_eval_batch
         dsql_simulator/DSQLTransaction.h
         dsql_simulator/DSQLWorkload.h
         dsql_simulator/AccessDataOfKey.h
-        dsql_simulator/AdjudicatorSystem.h)
+        dsql_simulator/AdjudicatorSystem.h
+        dsql_simulator/DSQLSimulator.h)
 
 target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
 
@@ -214,7 +215,8 @@ add_executable(reliability_tests
         tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
-        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
+        tests/performance/DSQLSimulatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability

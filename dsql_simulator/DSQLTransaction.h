@@ -13,6 +13,7 @@ struct DSQLTransaction {
     DSQLTxnId txn_id{0};
     size_t category_index{0};
     const double start_timestamp{0.0};
+    const double original_start_time_ms{0.0};
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
 
@@ -30,10 +31,12 @@ struct DSQLTransaction {
                     std::vector<DSQLKey> r_keys = {},
                     std::vector<DSQLKey> w_keys = {},
                     double start_time = 0.0,
-                    size_t cat_idx = 0)
+                    size_t cat_idx = 0,
+                    double orig_start_time = -1.0)
         : txn_id(id),
           category_index(cat_idx),
           start_timestamp(start_time),
+          original_start_time_ms(orig_start_time < 0.0 ? start_time : orig_start_time),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),

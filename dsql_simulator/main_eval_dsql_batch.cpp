@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <iostream>
 #include "AdjudicatorSystem.h"
+#include "DSQLSimulator.h"
 #include "DSQLWorkload.h"
 
 namespace fs = std::filesystem;
@@ -13,9 +14,12 @@ int main(int argc, char* argv[]) {
             DSQLWorkload wl = DSQLWorkload::LoadFromJsonFile(workload_path);
             std::cout << "Loaded DSQL workload: " << wl.name
                       << " with " << wl.categories.size() << " categories." << std::endl;
-            AdjudicatorSystem adjudicator(wl);
-            std::cout << "AdjudicatorSystem initialized with " << adjudicator.access_data.size()
-                      << " table access maps (kTCommitFutureDelta = " << adjudicator.kTCommitFutureDelta << " ms)." << std::endl;
+            DSQLSimulator simulator(wl);
+            std::cout << "AdjudicatorSystem initialized with " << simulator.adjudicator.access_data.size()
+                      << " table access maps (kTCommitFutureDelta = " << simulator.adjudicator.kTCommitFutureDelta << " ms)." << std::endl;
+            simulator.Run();
+            std::cout << "DSQL Simulation completed. Final simulation time: " << simulator.GetCurrentTime()
+                      << " ms, total transactions processed: " << simulator.GetTransactions().size() << std::endl;
         } catch (const std::exception& ex) {
             std::cerr << "Error loading workload file " << workload_path << ": " << ex.what() << std::endl;
             return 1;
