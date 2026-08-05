@@ -10,18 +10,29 @@
 #include "DSQLDatabase.h"
 #include "DSQLKey.h"
 #include "DSQLTransaction.h"
+#include "DSQLWorkload.h"
 
 class AdjudicatorSystem {
 public:
-    // TODO: edit later
-    static constexpr double kTCommitFutureDelta = 50.0;
+    double kTCommitFutureDelta{50.0};
 
     // access_data[table_name][region_id][key_id] -> AccessDataOfKey
     std::map<std::string, std::vector<std::vector<AccessDataOfKey>>> access_data;
 
     AdjudicatorSystem() = default;
 
-    explicit AdjudicatorSystem(const DSQLDatabase& db) {
+    explicit AdjudicatorSystem(const DSQLDatabase& db, double commit_future_delta = 50.0)
+        : kTCommitFutureDelta(commit_future_delta) {
+        init_access_data(db);
+    }
+
+    explicit AdjudicatorSystem(const DSQLWorkload& wl)
+        : kTCommitFutureDelta(0.5 * wl.kWRTTMs) {
+        init_access_data(wl.db);
+    }
+
+private:
+    void init_access_data(const DSQLDatabase& db) {
         for (const auto& [table_name, table] : db.kTables) {
             access_data[table_name] = std::vector<std::vector<AccessDataOfKey>>(
                 db.kNumRegions,
@@ -29,6 +40,8 @@ public:
             );
         }
     }
+
+public:
 
     AccessDataOfKey& GetAccessDataOfKey(const DSQLKey& key) {
         auto table_it = access_data.find(key.table_name);

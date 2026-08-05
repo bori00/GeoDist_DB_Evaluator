@@ -21,12 +21,14 @@ public:
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
+    double kWRTTMs;
     std::vector<std::pair<DSQLTxnCategory, double>> categories;
     DSQLDatabase db;
 
     DSQLWorkload(double txn_per_second,
                  std::vector<std::pair<DSQLTxnCategory, double>> categories,
                  DSQLDatabase database,
+                 double wrtt_ms,
                  double min_duration_ms = 1000.0,
                  uint32_t seed = std::random_device{}(),
                  std::string wl_name = "",
@@ -35,6 +37,7 @@ public:
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -45,6 +48,7 @@ public:
                  double txn_per_second,
                  std::vector<std::pair<DSQLTxnCategory, double>> categories,
                  DSQLDatabase database,
+                 double wrtt_ms,
                  double min_duration_ms = 1000.0,
                  uint32_t seed = std::random_device{}(),
                  bool restart_aborted = false)
@@ -52,6 +56,7 @@ public:
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -90,6 +95,16 @@ public:
         double txn_per_second = root["txn_per_second"].asDouble();
         uint32_t num_regions = root["num_regions"].asUInt();
         bool restart_aborted = root["restart_aborted_txns"].asBool();
+        double wrtt_ms = 0.0;
+        if (root.isMember("kWRTTMs")) {
+            wrtt_ms = root["kWRTTMs"].asDouble();
+        } else if (root.isMember("w_rtt_ms")) {
+            wrtt_ms = root["w_rtt_ms"].asDouble();
+        } else if (root.isMember("wrtt_ms")) {
+            wrtt_ms = root["wrtt_ms"].asDouble();
+        } else {
+            check_field(root, "kWRTTMs", "workload root JSON");
+        }
 
         std::map<std::string, DSQLTable> tables_map;
         for (const auto& table_val : root["tables"]) {
@@ -182,7 +197,7 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return DSQLWorkload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted);
+        return DSQLWorkload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, min_duration_ms, seed, name, restart_aborted);
     }
 
     static DSQLWorkload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
