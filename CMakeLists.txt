@@ -164,6 +164,18 @@ add_executable(2pl_eval_batch
 
 target_link_libraries(2pl_eval_batch PRIVATE PkgConfig::JSONCPP)
 
+add_executable(dsql_eval_batch
+        dsql_simulator/main_eval_dsql_batch.cpp
+        dsql_simulator/DSQLTxnCategory.h
+        dsql_simulator/DSQLTable.h
+        dsql_simulator/DSQLDatabase.h
+        dsql_simulator/DSQLTxnTableDataAccessPattern.h
+        dsql_simulator/DSQLKey.h
+        dsql_simulator/DSQLTransaction.h
+        dsql_simulator/DSQLWorkload.h)
+
+target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(
