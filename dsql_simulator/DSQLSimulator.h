@@ -170,6 +170,11 @@ public:
 
             current_time_ = event.timestamp;
 
+            if (current_time_ > workload.min_simulation_duration_ms) {
+                std::cout << "Finish: current time =" << current_time_ << ", min time = " << workload.min_simulation_duration_ms << std::endl;
+                break;
+            }
+
             switch (event.type) {
                 case DSQLEventType::TxnArrival: {
                     auto txn = std::make_shared<DSQLTransaction>(workload.GetNextTxn(current_time_));
@@ -180,9 +185,7 @@ public:
                     if (workload.kTxnPerSecond > 0.0) {
                         double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                         double next_arrival = current_time_ + inter_arrival_ms;
-                        if (next_arrival <= workload.min_simulation_duration_ms) {
-                            events_.push(DSQLEvent{next_arrival, DSQLEventType::TxnArrival, nullptr});
-                        }
+                        events_.push(DSQLEvent{next_arrival, DSQLEventType::TxnArrival, nullptr});
                     }
 
                     // Put transaction into execution state for pre_commit_decide_latency_ms

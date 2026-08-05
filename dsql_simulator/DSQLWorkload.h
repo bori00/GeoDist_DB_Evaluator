@@ -19,7 +19,7 @@ class DSQLWorkload {
 public:
     std::string name{""};
     double kTxnPerSecond{1.0};
-    double min_simulation_duration_ms{1000.0};
+    double min_simulation_duration_ms;
     bool restart_aborted_txns{false};
     double kWRTTMs;
     std::vector<std::pair<DSQLTxnCategory, double>> categories;
@@ -29,7 +29,7 @@ public:
                  std::vector<std::pair<DSQLTxnCategory, double>> categories,
                  DSQLDatabase database,
                  double wrtt_ms,
-                 double min_duration_ms = 1000.0,
+                 double min_duration_ms,
                  uint32_t seed = std::random_device{}(),
                  std::string wl_name = "",
                  bool restart_aborted = false)
@@ -49,7 +49,7 @@ public:
                  std::vector<std::pair<DSQLTxnCategory, double>> categories,
                  DSQLDatabase database,
                  double wrtt_ms,
-                 double min_duration_ms = 1000.0,
+                 double min_duration_ms,
                  uint32_t seed = std::random_device{}(),
                  bool restart_aborted = false)
         : name(std::move(wl_name)),
@@ -83,6 +83,7 @@ public:
         check_field(root, "categories", "workload root JSON");
 
         double min_duration_ms = root["min_simulation_duration_ms"].asDouble();
+        std::cout << "Init min simulation duration " << min_duration_ms << std::endl;
 
         if (!root["tables"].isArray()) {
             throw std::runtime_error("Field 'tables' in workload JSON must be an array");
