@@ -1,14 +1,94 @@
+#include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <string>
+#include <vector>
 #include "AdjudicatorSystem.h"
 #include "DSQLSimulator.h"
 #include "DSQLWorkload.h"
 
 namespace fs = std::filesystem;
 
-#include <vector>
+struct WorkloadParams {
+    std::string name;
+    fs::path file_path;
+    double tps{0.0};
+    double mr_pct{0.0};
+    uint64_t hot_keys{0};
+    bool parsed_valid{false};
+};
 
-void ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path) {
+WorkloadParams ParseWorkloadParams(const fs::path& file_path) {
+    WorkloadParams params;
+    params.file_path = file_path;
+    std::string stem = file_path.stem().string();
+    params.name = file_path.filename().string();
+
+    size_t tps_pos = stem.find("tps_");
+    size_t hot_pos = stem.find("hot_");
+    size_t mr_pos = stem.rfind("MR");
+
+    if (tps_pos != std::string::npos && hot_pos != std::string::npos && mr_pos != std::string::npos) {
+        size_t prefix_pos = stem.rfind('_', tps_pos);
+        if (prefix_pos != std::string::npos) {
+            std::string tps_str = stem.substr(prefix_pos + 1, tps_pos - prefix_pos - 1);
+            std::string hot_str = stem.substr(tps_pos + 4, hot_pos - (tps_pos + 4));
+            std::string mr_str = stem.substr(hot_pos + 4, mr_pos - (hot_pos + 4));
+            try {
+                params.tps = std::stod(tps_str);
+                params.hot_keys = std::stoull(hot_str);
+                params.mr_pct = std::stod(mr_str);
+                params.parsed_valid = true;
+                return params;
+            } catch (...) {}
+        }
+    }
+
+    try {
+        DSQLWorkload wl = DSQLWorkload::LoadFromJsonFile(file_path.string());
+        params.tps = wl.kTxnPerSecond;
+        if (wl.db.kTables.count("Hot") > 0) {
+            params.hot_keys = static_cast<uint64_t>(wl.db.kTables.at("Hot").kNumKeysPerRegion) * wl.db.kNumRegions;
+        }
+        params.parsed_valid = true;
+    } catch (...) {}
+
+    return params;
+}
+
+bool IsEqualOrWorse(const WorkloadParams& candidate, const WorkloadParams& failed) {
+    if (!candidate.parsed_valid || !failed.parsed_valid) return false;
+    return (candidate.tps >= failed.tps &&
+            candidate.mr_pct >= failed.mr_pct &&
+            candidate.hot_keys <= failed.hot_keys);
+}
+
+void ExportPrunedResults(const DSQLWorkload& wl, const fs::path& out_abort_csv, const fs::path& out_status_csv) {
+    bool abort_needs_header = !fs::exists(out_abort_csv) || fs::file_size(out_abort_csv) == 0;
+    std::ofstream abort_file(out_abort_csv, std::ios::app);
+    if (abort_file.is_open()) {
+        if (abort_needs_header) {
+            abort_file << "workload,txn_index,attempt,abort_probability\n";
+        }
+        for (size_t c = 0; c < wl.categories.size(); ++c) {
+            abort_file << wl.name << "," << c << ",1,1.0\n";
+        }
+        abort_file.close();
+    }
+
+    bool status_needs_header = !fs::exists(out_status_csv) || fs::file_size(out_status_csv) == 0;
+    std::ofstream status_file(out_status_csv, std::ios::app);
+    if (status_file.is_open()) {
+        if (status_needs_header) {
+            status_file << "workload,status\n";
+        }
+        status_file << wl.name << ",ABORT_SATURATED\n";
+        status_file.close();
+    }
+}
+
+DSQLSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path) {
     try {
         DSQLWorkload wl = DSQLWorkload::LoadFromJsonFile(json_path.string());
         std::cout << "Running DSQL workload: " << wl.name
@@ -17,10 +97,9 @@ void ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_pa
         simulator.Run();
 
         std::cout << "Simulation done. Status: " << DSQLSimulationStatusToString(simulator.GetStatus())
-                 << ", Time: " << simulator.GetCurrentTime()
-                 << " ms, Window: [" << simulator.GetTimespanStart()
-                 << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
-
+                  << ", Time: " << simulator.GetCurrentTime()
+                  << " ms, Window: [" << simulator.GetTimespanStart()
+                  << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
 
         if (simulator.ExportAbortRatesCsv(out_csv_path.string())) {
             std::cout << "Exported abort rates to: " << out_csv_path << std::endl;
@@ -29,10 +108,52 @@ void ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_pa
         if (simulator.ExportStatusCsv(status_csv_path.string())) {
             std::cout << "Exported status to: " << status_csv_path << std::endl;
         }
-
+        return simulator.GetStatus();
     } catch (const std::exception& ex) {
         std::cerr << "Error processing workload " << json_path << ": " << ex.what() << std::endl;
+        return DSQLSimulationStatus::STABLE;
     }
+}
+
+#include <set>
+#include <sstream>
+
+struct ExistingStatusInfo {
+    std::set<std::string> evaluated_workloads;
+    std::vector<WorkloadParams> saturated_workloads;
+};
+
+ExistingStatusInfo LoadExistingStatusAndSaturated(const fs::path& input_dir, const fs::path& status_csv_path) {
+    ExistingStatusInfo info;
+    if (!fs::exists(status_csv_path)) return info;
+
+    std::ifstream file(status_csv_path);
+    if (!file.is_open()) return info;
+
+    std::string line;
+    bool is_header = true;
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name, status_str;
+        if (std::getline(ss, workload_name, ',') && std::getline(ss, status_str, ',')) {
+            if (!workload_name.empty()) {
+                info.evaluated_workloads.insert(workload_name);
+                if (status_str == "ABORT_SATURATED") {
+                    fs::path json_path = input_dir / workload_name;
+                    WorkloadParams p = ParseWorkloadParams(json_path);
+                    if (p.parsed_valid) {
+                        info.saturated_workloads.push_back(p);
+                    }
+                }
+            }
+        }
+    }
+    return info;
 }
 
 int main(int argc, char* argv[]) {
@@ -50,17 +171,69 @@ int main(int argc, char* argv[]) {
 
     if (fs::is_directory(input_path)) {
         fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path / "abort_results.csv");
-        std::vector<fs::path> json_files;
+        fs::path out_status_csv = out_csv.parent_path() / "status_results.csv";
+
+        ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated(input_path, out_status_csv);
+        std::set<std::string> evaluated_workloads = existing_info.evaluated_workloads;
+        std::vector<WorkloadParams> saturated_workloads = existing_info.saturated_workloads;
+
+        if (!evaluated_workloads.empty()) {
+            std::cout << "Loaded " << evaluated_workloads.size()
+                      << " previously evaluated workload(s) ("
+                      << saturated_workloads.size() << " saturated)." << std::endl;
+        }
+
+        std::vector<WorkloadParams> workload_list;
         for (const auto& entry : fs::directory_iterator(input_path)) {
             if (entry.is_regular_file() && entry.path().extension() == ".json") {
-                json_files.push_back(entry.path());
+                workload_list.push_back(ParseWorkloadParams(entry.path()));
             }
         }
-        std::sort(json_files.begin(), json_files.end());
 
-        std::cout << "Found " << json_files.size() << " workload file(s) in " << input_path << std::endl;
-        for (const auto& json_file : json_files) {
-            ProcessSingleWorkload(json_file, out_csv);
+        std::sort(workload_list.begin(), workload_list.end(),
+            [](const WorkloadParams& a, const WorkloadParams& b) {
+                if (a.tps != b.tps) return a.tps < b.tps;
+                if (a.mr_pct != b.mr_pct) return a.mr_pct < b.mr_pct;
+                return a.hot_keys > b.hot_keys;
+            });
+
+        std::cout << "Found " << workload_list.size() << " workload file(s) in " << input_path << std::endl;
+
+        for (const auto& params : workload_list) {
+            if (evaluated_workloads.count(params.name) > 0) {
+                std::cout << "[SKIP] Workload already evaluated: " << params.name << std::endl;
+                continue;
+            }
+
+            bool should_prune = false;
+            WorkloadParams cause;
+            for (const auto& sat : saturated_workloads) {
+                if (IsEqualOrWorse(params, sat)) {
+                    should_prune = true;
+                    cause = sat;
+                    break;
+                }
+            }
+
+            if (should_prune) {
+                std::cout << "\n[SKIP PRUNED] Workload '" << params.name
+                          << "' pruned because easier workload '" << cause.name
+                          << "' saturated (TPS: " << cause.tps
+                          << ", MR: " << cause.mr_pct
+                          << "%, HOT: " << cause.hot_keys << ")." << std::endl;
+                try {
+                    DSQLWorkload wl = DSQLWorkload::LoadFromJsonFile(params.file_path.string());
+                    ExportPrunedResults(wl, out_csv, out_status_csv);
+                } catch (...) {}
+                saturated_workloads.push_back(params);
+                evaluated_workloads.insert(params.name);
+            } else {
+                DSQLSimulationStatus status = ProcessSingleWorkload(params.file_path, out_csv);
+                evaluated_workloads.insert(params.name);
+                if (status == DSQLSimulationStatus::ABORT_SATURATED) {
+                    saturated_workloads.push_back(params);
+                }
+            }
         }
     } else {
         fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path.parent_path() / "abort_results.csv");
