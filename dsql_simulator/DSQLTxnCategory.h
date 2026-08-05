@@ -7,25 +7,17 @@
 
 class DSQLTxnCategory {
 public:
-    double no_locks_1_latency_ms;
-    double read_only_locks_latency_ms;
-    double read_write_locks_latency_ms;
+    double pre_commit_decide_latency_ms;
+    double post_commit_latency_ms;
+    double post_abort_latency_ms;
     std::vector<std::shared_ptr<DSQLTxnTableDataAccessPattern>> table_data_access_patterns;
 
-    DSQLTxnCategory(double no_locks_1_latency = 0.0,
-                    double read_only_latency = 0.0,
-                    double read_write_latency = 0.0,
+    DSQLTxnCategory(double pre_commit_decide_latency = 0.0,
+                    double post_commit_latency = 0.0,
+                    double post_abort_latency = 0.0,
                     std::vector<std::shared_ptr<DSQLTxnTableDataAccessPattern>> access_patterns = {})
-        : no_locks_1_latency_ms(no_locks_1_latency),
-          read_only_locks_latency_ms(read_only_latency),
-          read_write_locks_latency_ms(read_write_latency),
-          table_data_access_patterns(std::move(access_patterns)) {}
-
-    DSQLTxnCategory(double read_only_latency,
-                    double read_write_latency,
-                    std::vector<std::shared_ptr<DSQLTxnTableDataAccessPattern>> access_patterns)
-        : no_locks_1_latency_ms(0.0),
-          read_only_locks_latency_ms(read_only_latency),
-          read_write_locks_latency_ms(read_write_latency),
+        : pre_commit_decide_latency_ms(pre_commit_decide_latency),
+          post_commit_latency_ms(post_commit_latency),
+          post_abort_latency_ms(post_abort_latency),
           table_data_access_patterns(std::move(access_patterns)) {}
 };
