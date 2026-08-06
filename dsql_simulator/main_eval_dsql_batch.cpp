@@ -64,7 +64,21 @@ bool IsEqualOrWorse(const WorkloadParams& candidate, const WorkloadParams& faile
             candidate.hot_keys <= failed.hot_keys);
 }
 
-void ExportPrunedResults(const DSQLWorkload& wl, const fs::path& out_abort_csv, const fs::path& out_status_csv) {
+void TryGeneratePlot(const fs::path& json_path, const fs::path& plot_csv_path) {
+    std::string stem = json_path.stem().string();
+    fs::path plot_png_path = json_path.parent_path() / (stem + "_plot.png");
+    fs::path script_path = json_path.parent_path() / "plot_dsql_simulation.py";
+    if (!fs::exists(script_path)) {
+        script_path = fs::path("dsql_simulator") / "plot_dsql_simulation.py";
+    }
+    if (fs::exists(script_path)) {
+        std::string cmd = "python3 \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + json_path.filename().string() + "\" > /dev/null 2>&1";
+        int ret = std::system(cmd.c_str());
+        (void)ret;
+    }
+}
+
+void ExportPrunedResults(const DSQLWorkload& wl, const fs::path& json_path, const fs::path& out_abort_csv, const fs::path& out_status_csv) {
     bool abort_needs_header = !fs::exists(out_abort_csv) || fs::file_size(out_abort_csv) == 0;
     std::ofstream abort_file(out_abort_csv, std::ios::app);
     if (abort_file.is_open()) {
@@ -86,6 +100,17 @@ void ExportPrunedResults(const DSQLWorkload& wl, const fs::path& out_abort_csv, 
         status_file << wl.name << ",ABORT_SATURATED\n";
         status_file.close();
     }
+
+    fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + "_plot_data.csv");
+    std::ofstream plot_file(plot_csv_path);
+    if (plot_file.is_open()) {
+        plot_file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
+        for (size_t c = 0; c < wl.categories.size(); ++c) {
+            plot_file << c << ",500.0,0.0,1.0,1000.0,1000.0\n";
+        }
+        plot_file.close();
+        TryGeneratePlot(json_path, plot_csv_path);
+    }
 }
 
 DSQLSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path) {
@@ -98,8 +123,8 @@ DSQLSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::
 
         std::cout << "Simulation done. Status: " << DSQLSimulationStatusToString(simulator.GetStatus())
                   << ", Time: " << simulator.GetCurrentTime()
-                  << " ms, Window: [" << simulator.GetTimespanStart()
-                  << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
+                  << " ms, Window: [" << simulator.GetStabilityWindowStart()
+                  << " ms, " << simulator.GetStabilityWindowEnd() << " ms]." << std::endl;
 
         if (simulator.ExportAbortRatesCsv(out_csv_path.string())) {
             std::cout << "Exported abort rates to: " << out_csv_path << std::endl;
@@ -107,6 +132,11 @@ DSQLSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::
         fs::path status_csv_path = out_csv_path.parent_path() / "status_results.csv";
         if (simulator.ExportStatusCsv(status_csv_path.string())) {
             std::cout << "Exported status to: " << status_csv_path << std::endl;
+        }
+        fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + "_plot_data.csv");
+        if (simulator.ExportCsvForPlotting(plot_csv_path.string())) {
+            std::cout << "Exported plot data to: " << plot_csv_path << std::endl;
+            TryGeneratePlot(json_path, plot_csv_path);
         }
         return simulator.GetStatus();
     } catch (const std::exception& ex) {
@@ -223,7 +253,7 @@ int main(int argc, char* argv[]) {
                           << "%, HOT: " << cause.hot_keys << ")." << std::endl;
                 try {
                     DSQLWorkload wl = DSQLWorkload::LoadFromJsonFile(params.file_path.string());
-                    ExportPrunedResults(wl, out_csv, out_status_csv);
+                    ExportPrunedResults(wl, params.file_path, out_csv, out_status_csv);
                 } catch (...) {}
                 saturated_workloads.push_back(params);
                 evaluated_workloads.insert(params.name);

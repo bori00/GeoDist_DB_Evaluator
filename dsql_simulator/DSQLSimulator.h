@@ -180,9 +180,7 @@ public:
         return transactions_;
     }
 
-    double GetTimespanStart() const { return 1000.0; }
-
-    double GetTimespanEnd() const {
+    double GetUnfinishedAttempt1TimespanEnd() const {
         double latest_unfinished_start_time = -1.0;
         for (const auto& txn : initial_txns_) {
             if (attempt1_finished_txn_ids_.find(txn->txn_id) == attempt1_finished_txn_ids_.end()) {
@@ -198,9 +196,23 @@ public:
         return current_time_;
     }
 
+    double GetStabilityWindowStart() const {
+        if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
+            return converged_t_end_ - kStabilityWindowMs;
+        }
+        return 1000.0;
+    }
+
+    double GetStabilityWindowEnd() const {
+        if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
+            return converged_t_end_;
+        }
+        return GetUnfinishedAttempt1TimespanEnd();
+    }
+
     std::vector<DSQLAttemptStat> ComputeAttemptAbortRates() const {
-        double t_start = GetTimespanStart();
-        double t_end = GetTimespanEnd();
+        double t_start = GetStabilityWindowStart();
+        double t_end = GetStabilityWindowEnd();
 
         // Map: (category_index, attempt_count) -> (total_attempts, aborted_attempts)
         std::map<std::pair<size_t, int>, std::pair<uint64_t, uint64_t>> stats;
@@ -248,12 +260,10 @@ public:
             return false;
         }
 
-
         double window_start = current_time_ - kAbortRateSaturationIntervalMs;
         size_t num_categories = workload.categories.size();
         std::vector<uint64_t> total_attempt_1(num_categories, 0);
         std::vector<uint64_t> aborted_attempt_1(num_categories, 0);
-
 
         for (const auto& rec : attempt_records_) {
             if (rec.attempt_count == 1 && rec.start_time >= window_start && rec.start_time <= current_time_) {
@@ -266,7 +276,6 @@ public:
             }
         }
 
-
         for (size_t c = 0; c < num_categories; ++c) {
             if (total_attempt_1[c] > 0) {
                 double rate = static_cast<double>(aborted_attempt_1[c]) / static_cast<double>(total_attempt_1[c]);
@@ -278,19 +287,20 @@ public:
         return false;
     }
 
-    bool CheckConvergence() const {
-        if (current_time_ < kStabilityWindowMs) {
+    bool CheckConvergence(double& out_converged_t_end) const {
+        double t_end_candidate = GetUnfinishedAttempt1TimespanEnd();
+        if (t_end_candidate < 1000.0 + kStabilityWindowMs) {
             return false;
         }
 
-        double window_start = current_time_ - kStabilityWindowMs;
+        double window_start = t_end_candidate - kStabilityWindowMs;
         size_t num_categories = workload.categories.size();
 
         for (size_t c = 0; c < num_categories; ++c) {
             std::vector<DataPoint> cat_datapoints;
             for (const auto& rec : attempt_records_) {
                 if (rec.category_index == c && rec.attempt_count == 1 &&
-                    rec.start_time >= window_start && rec.start_time <= current_time_) {
+                    rec.start_time >= window_start && rec.start_time <= t_end_candidate) {
                     cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
                 }
             }
@@ -301,9 +311,9 @@ public:
             }
         }
 
+        out_converged_t_end = t_end_candidate;
         return true;
     }
-
 
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
@@ -337,22 +347,55 @@ public:
             return false;
         }
 
-
         if (needs_header) {
             file << "workload,status\n";
         }
 
-
         file << workload.name << "," << DSQLSimulationStatusToString(status_) << "\n";
-
 
         file.close();
         return true;
     }
 
+    bool ExportCsvForPlotting(const std::string& csv_filepath) const {
+        std::ofstream file(csv_filepath);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open plot CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
+
+        double t_start = GetStabilityWindowStart();
+        double t_end = GetStabilityWindowEnd();
+        size_t num_categories = workload.categories.size();
+
+        for (size_t c = 0; c < num_categories; ++c) {
+            std::vector<DataPoint> cat_datapoints;
+            for (const auto& rec : attempt_records_) {
+                if (rec.category_index == c && rec.attempt_count == 1) {
+                    cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                }
+            }
+
+            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
+            for (const auto& pt : bucketed) {
+                file << c << ","
+                     << pt.timestamp << ","
+                     << 0.0 << ","
+                     << pt.value << ","
+                     << t_start << ","
+                     << t_end << "\n";
+            }
+        }
+
+        file.close();
+        return true;
+    }
 
     void Run() {
         current_time_ = 0.0;
+        converged_t_end_ = 0.0;
         status_ = DSQLSimulationStatus::NOT_CONVERGED;
         transactions_.clear();
         initial_txns_.clear();
@@ -367,9 +410,8 @@ public:
         events_.push(DSQLEvent{0.0, DSQLEventType::TxnArrival, nullptr});
         // Schedule periodic saturation check starting at kAbortRateSaturationCheckIntervalMs
         events_.push(DSQLEvent{kAbortRateSaturationCheckIntervalMs, DSQLEventType::AbortRateSaturationCheck, nullptr});
-        // Schedule periodic stability check starting at kStabilityWindowMs
-        events_.push(DSQLEvent{kStabilityWindowMs, DSQLEventType::StabilityCheck, nullptr});
-
+        // Schedule periodic stability check starting at 1000.0 + kStabilityWindowMs
+        events_.push(DSQLEvent{1000.0 + kStabilityWindowMs, DSQLEventType::StabilityCheck, nullptr});
 
         while (!events_.empty() && status_ == DSQLSimulationStatus::NOT_CONVERGED) {
             DSQLEvent event = events_.top();
@@ -484,8 +526,10 @@ public:
                 }
 
                 case DSQLEventType::StabilityCheck: {
-                    if (CheckConvergence()) {
+                    double conv_t_end = 0.0;
+                    if (CheckConvergence(conv_t_end)) {
                         status_ = DSQLSimulationStatus::CONVERGED;
+                        converged_t_end_ = conv_t_end;
                         break;
                     }
                     double next_check = current_time_ + kStabilityCheckIntervalMs;
@@ -502,6 +546,7 @@ public:
 
 private:
     double current_time_{0.0};
+    double converged_t_end_{0.0};
     DSQLSimulationStatus status_{DSQLSimulationStatus::NOT_CONVERGED};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
     std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
