@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 #include "Database.h"
 #include "Key.h"
@@ -92,11 +93,12 @@ public:
         }
     }
 
-    bool commitRequest(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return false;
+    std::set<std::shared_ptr<Transaction>> commitRequest(const std::shared_ptr<Transaction>& txn) {
+        std::set<std::shared_ptr<Transaction>> aborted_txns;
+        if (!txn) return aborted_txns;
         if (txn->status == TxnStatus::ABORTED) {
             txn->is_aborted = true;
-            return false;
+            return aborted_txns;
         }
 
         for (const auto& b : txn->in_RW_conflicts) {
@@ -114,16 +116,18 @@ public:
                 if (b->status == TxnStatus::PREPARED) {
                     txn->status = TxnStatus::ABORTED;
                     txn->is_aborted = true;
-                    return false;
+                    aborted_txns.insert(txn);
+                    return aborted_txns;
                 } else {
                     b->status = TxnStatus::ABORTED;
                     b->is_aborted = true;
+                    aborted_txns.insert(b);
                 }
             }
         }
 
         txn->status = TxnStatus::COMMITTED;
         txn->is_aborted = false;
-        return true;
+        return aborted_txns;
     }
 };
