@@ -16,11 +16,20 @@
 #include <unordered_set>
 #include <cmath>
 
+/**
+ * @brief Represents a generic timestamped metric value (e.g. transaction abort status).
+ */
 struct DataPoint {
-    double timestamp; // transaction start_timestamp
-    double value;     // value (e.g. 1.0 for abort, 0.0 for commit)
+    double timestamp; // transaction start_timestamp (ms)
+    double value;     // metric value (1.0 for abort, 0.0 for commit)
 };
 
+/**
+ * @brief Aggregates timestamped data points into fixed-size time buckets and computes the mean value per bucket.
+ * @param data Vector of timestamped DataPoint elements.
+ * @param bucket_size_ms Duration of each time bucket in milliseconds (default: 100.0 ms).
+ * @return Vector of aggregated DataPoint elements representing bucket midpoints and mean values.
+ */
 inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<DataPoint>& data, double bucket_size_ms = 100.0) {
     if (data.empty() || bucket_size_ms <= 0.0) {
         return {};
@@ -51,6 +60,12 @@ inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<Data
     return aggregated;
 }
 
+/**
+ * @brief Evaluates whether a set of bucketed data points displays a statistically significant positive linear slope.
+ * @param data Vector of bucketed DataPoint elements.
+ * @param alpha Significance level for the one-tailed hypothesis test (default: 0.05).
+ * @return True if slope is positive and t-statistic exceeds critical value; false otherwise.
+ */
 inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>& data, double alpha = 0.05) {
     size_t n = data.size();
     if (n < 3) return false;
@@ -102,26 +117,38 @@ inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>&
     return t_stat >= t_critical;
 }
 
+/**
+ * @brief Discrete-event types processed in the DSQL simulation event loop.
+ */
 enum class DSQLEventType {
-    TxnArrival,
-    PreCommitDecideDone,
-    TxnRetryArrival,
-    AbortRateSaturationCheck,
-    StabilityCheck
+    TxnArrival,                 ///< New transaction arrival
+    PreCommitDecideDone,        ///< 2PC pre-commit decision completed
+    TxnRetryArrival,            ///< Retried transaction arrival after abort delay
+    AbortRateSaturationCheck,   ///< Periodic saturation check (every 500ms)
+    StabilityCheck              ///< Periodic stability and trend convergence check (every 1000ms)
 };
 
+/**
+ * @brief Represents a single discrete event scheduled in the simulator's priority queue.
+ */
 struct DSQLEvent {
     double timestamp{0.0};
     DSQLEventType type{DSQLEventType::TxnArrival};
     std::shared_ptr<DSQLTransaction> txn{nullptr};
 };
 
+/**
+ * @brief Min-heap comparator for DSQLEvent ordering by ascending timestamp.
+ */
 struct DSQLEventPriorityCompare {
     bool operator()(const DSQLEvent& a, const DSQLEvent& b) const {
         return a.timestamp > b.timestamp; // min-heap by event timestamp
     }
 };
 
+/**
+ * @brief Tracks execution details of a single transaction attempt.
+ */
 struct DSQLAttemptRecord {
     double start_time{0.0};
     double decision_time{0.0};
@@ -130,6 +157,9 @@ struct DSQLAttemptRecord {
     bool is_aborted{false};
 };
 
+/**
+ * @brief Summarizes attempt-level statistics for a transaction category.
+ */
 struct DSQLAttemptStat {
     size_t category_index{0};
     int attempt_count{1};
@@ -138,13 +168,18 @@ struct DSQLAttemptStat {
     double abort_rate{0.0};
 };
 
+/**
+ * @brief Final status outcome of a workload simulation run.
+ */
 enum class DSQLSimulationStatus {
-    NOT_CONVERGED,
-    CONVERGED,
-    ABORT_SATURATED
+    NOT_CONVERGED,   ///< Simulation completed maximum duration without converging or saturating
+    CONVERGED,       ///< Abort rates stabilized with no increasing trend over the stability window
+    ABORT_SATURATED  ///< 1st-attempt abort rate exceeded threshold (>0.99) for a category
  };
 
-
+/**
+ * @brief Converts DSQLSimulationStatus enum value to string representation.
+ */
 inline std::string DSQLSimulationStatusToString(DSQLSimulationStatus status) {
     switch (status) {
         case DSQLSimulationStatus::CONVERGED:
@@ -163,8 +198,11 @@ static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
 static constexpr double kStabilityWindowMs = 5000.0;
 static constexpr double kStabilityCheckIntervalMs = 1000.0;
 static constexpr double kMaxSimulationTimeMs = 50000.0;
+static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
 
-
+/**
+ * @brief Main discrete-event simulator for DSQL (Distributed SQL 2PC).
+ */
 class DSQLSimulator {
 public:
     const DSQLWorkload& workload;
@@ -180,6 +218,10 @@ public:
         return transactions_;
     }
 
+    /**
+     * @brief Computes the latest start time of any initial transaction that has not completed attempt 1 yet.
+     * @return T_end timestamp (1ms before latest unfinished initial attempt start, or current_time_ if all completed).
+     */
     double GetUnfinishedAttempt1TimespanEnd() const {
         double latest_unfinished_start_time = -1.0;
         for (const auto& txn : initial_txns_) {
@@ -196,13 +238,19 @@ public:
         return current_time_;
     }
 
+    /**
+     * @brief Gets the start timestamp of the evaluation timespan.
+     */
     double GetStabilityWindowStart() const {
-        if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
-            return converged_t_end_ - kStabilityWindowMs;
+        if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
+            return converged_t_start_;
         }
         return 1000.0;
     }
 
+    /**
+     * @brief Gets the end timestamp of the evaluation timespan.
+     */
     double GetStabilityWindowEnd() const {
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
             return converged_t_end_;
@@ -210,6 +258,18 @@ public:
         return GetUnfinishedAttempt1TimespanEnd();
     }
 
+    double GetTimespanStart() const {
+        return GetStabilityWindowStart();
+    }
+
+    double GetTimespanEnd() const {
+        return GetStabilityWindowEnd();
+    }
+
+    /**
+     * @brief Computes attempt-level abort rates for each transaction category within the steady-state window.
+     * @return Vector of DSQLAttemptStat containing total attempts, aborted attempts, and abort rates.
+     */
     std::vector<DSQLAttemptStat> ComputeAttemptAbortRates() const {
         double t_start = GetStabilityWindowStart();
         double t_end = GetStabilityWindowEnd();
@@ -255,6 +315,10 @@ public:
         return result;
     }
 
+    /**
+     * @brief Checks if any transaction category has a 1st-attempt abort rate > 0.99 over the past 1000ms.
+     * @return True if abort rate saturation is detected; false otherwise.
+     */
     bool CheckAbortRateSaturation() const {
         if (current_time_ < kAbortRateSaturationIntervalMs) {
             return false;
@@ -287,21 +351,59 @@ public:
         return false;
     }
 
-    bool CheckConvergence(double& out_converged_t_end) const {
+    /**
+     * @brief Checks if all transaction categories show no significantly increasing trend in 1st-attempt abort rates.
+     * @param out_converged_t_start Output parameter set to the minimum stability window start timestamp upon convergence.
+     * @param out_converged_t_end Output parameter set to the T_end candidate timestamp upon convergence.
+     * @return True if stability convergence criteria are satisfied; false otherwise.
+     */
+    bool CheckConvergence(double& out_converged_t_start, double& out_converged_t_end) const {
         double t_end_candidate = GetUnfinishedAttempt1TimespanEnd();
         if (t_end_candidate < 1000.0 + kStabilityWindowMs) {
             return false;
         }
 
-        double window_start = t_end_candidate - kStabilityWindowMs;
+        double default_window_start = t_end_candidate - kStabilityWindowMs;
+        double min_cat_window_start = default_window_start;
         size_t num_categories = workload.categories.size();
 
         for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> cat_datapoints;
+            std::vector<DataPoint> all_cat_attempt1_datapoints;
             for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1 &&
-                    rec.start_time >= window_start && rec.start_time <= t_end_candidate) {
-                    cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                if (rec.category_index == c && rec.attempt_count == 1 && rec.start_time <= t_end_candidate) {
+                    all_cat_attempt1_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                }
+            }
+
+            if (all_cat_attempt1_datapoints.empty()) {
+                continue;
+            }
+
+            double cat_window_start = default_window_start;
+            size_t count_in_default_window = 0;
+            for (const auto& pt : all_cat_attempt1_datapoints) {
+                if (pt.timestamp >= default_window_start) {
+                    count_in_default_window++;
+                }
+            }
+
+            if (count_in_default_window < kMinTxnsPerCategoryInStabilityWindow) {
+                if (all_cat_attempt1_datapoints.size() >= kMinTxnsPerCategoryInStabilityWindow) {
+                    size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
+                    cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
+                } else {
+                    cat_window_start = all_cat_attempt1_datapoints.front().timestamp;
+                }
+            }
+
+            if (cat_window_start < min_cat_window_start) {
+                min_cat_window_start = cat_window_start;
+            }
+
+            std::vector<DataPoint> cat_datapoints;
+            for (const auto& pt : all_cat_attempt1_datapoints) {
+                if (pt.timestamp >= cat_window_start) {
+                    cat_datapoints.push_back(pt);
                 }
             }
 
@@ -311,10 +413,16 @@ public:
             }
         }
 
+        out_converged_t_start = min_cat_window_start;
         out_converged_t_end = t_end_candidate;
         return true;
     }
 
+    /**
+     * @brief Exports attempt-level transaction abort rates per category to CSV (abort_results.csv).
+     * @param csv_filepath Output path of the CSV file.
+     * @return True if export succeeded; false otherwise.
+     */
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
@@ -339,6 +447,11 @@ public:
         return true;
     }
 
+    /**
+     * @brief Exports the simulation status (CONVERGED, ABORT_SATURATED, NOT_CONVERGED) to CSV (status_results.csv).
+     * @param csv_filepath Output path of the status CSV file.
+     * @return True if export succeeded; false otherwise.
+     */
     bool ExportStatusCsv(const std::string& csv_filepath) const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
@@ -357,6 +470,11 @@ public:
         return true;
     }
 
+    /**
+     * @brief Exports 100ms bucketized abort rates and timespan markers to CSV (*_plot_data.csv) for Python plotting.
+     * @param csv_filepath Output path of the plotting CSV file.
+     * @return True if export succeeded; false otherwise.
+     */
     bool ExportCsvForPlotting(const std::string& csv_filepath) const {
         std::ofstream file(csv_filepath);
         if (!file.is_open()) {
@@ -393,8 +511,12 @@ public:
         return true;
     }
 
+    /**
+     * @brief Runs the main discrete-event simulation until convergence, abort saturation, max time, or queue depletion.
+     */
     void Run() {
         current_time_ = 0.0;
+        converged_t_start_ = 0.0;
         converged_t_end_ = 0.0;
         status_ = DSQLSimulationStatus::NOT_CONVERGED;
         transactions_.clear();
@@ -526,9 +648,11 @@ public:
                 }
 
                 case DSQLEventType::StabilityCheck: {
+                    double conv_t_start = 0.0;
                     double conv_t_end = 0.0;
-                    if (CheckConvergence(conv_t_end)) {
+                    if (CheckConvergence(conv_t_start, conv_t_end)) {
                         status_ = DSQLSimulationStatus::CONVERGED;
+                        converged_t_start_ = conv_t_start;
                         converged_t_end_ = conv_t_end;
                         break;
                     }
@@ -546,6 +670,7 @@ public:
 
 private:
     double current_time_{0.0};
+    double converged_t_start_{0.0};
     double converged_t_end_{0.0};
     DSQLSimulationStatus status_{DSQLSimulationStatus::NOT_CONVERGED};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
