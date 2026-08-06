@@ -35,6 +35,7 @@ struct DSQLEventPriorityCompare {
 };
 
 struct DSQLAttemptRecord {
+    double start_time{0.0};
     double decision_time{0.0};
     size_t category_index{0};
     int attempt_count{1};
@@ -67,7 +68,7 @@ inline std::string DSQLSimulationStatusToString(DSQLSimulationStatus status) {
 
 
 static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
-static constexpr double kAbortRateSaturationCheckIntervalMs = 5000.0;
+static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
 
 
 class DSQLSimulator {
@@ -111,7 +112,7 @@ public:
         std::map<std::pair<size_t, int>, std::pair<uint64_t, uint64_t>> stats;
 
         for (const auto& rec : attempt_records_) {
-            if (rec.decision_time >= t_start && rec.decision_time <= t_end) {
+            if (rec.start_time >= t_start && rec.start_time <= t_end) {
                 auto key = std::make_pair(rec.category_index, rec.attempt_count);
                 stats[key].first += 1;
                 if (rec.is_aborted) {
@@ -161,7 +162,7 @@ public:
 
 
         for (const auto& rec : attempt_records_) {
-            if (rec.attempt_count == 1 && rec.decision_time >= window_start && rec.decision_time <= current_time_) {
+            if (rec.attempt_count == 1 && rec.start_time >= window_start && rec.start_time <= current_time_) {
                 if (rec.category_index < num_categories) {
                     total_attempt_1[rec.category_index]++;
                     if (rec.is_aborted) {
@@ -305,6 +306,7 @@ public:
                     }
 
                     attempt_records_.push_back(DSQLAttemptRecord{
+                        txn->start_timestamp,
                         current_time_,
                         txn->category_index,
                         txn->attempt_count,
