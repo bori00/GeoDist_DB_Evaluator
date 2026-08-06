@@ -16,7 +16,7 @@ public:
         writers.erase(
             std::remove_if(writers.begin(), writers.end(),
                 [](const std::shared_ptr<Transaction>& w) {
-                    return !w || w->status != TxnStatus::ACTIVE;
+                    return !w || (w->status != TxnStatus::ACTIVE && w->status != TxnStatus::PREPARED);
                 }),
             writers.end()
         );
@@ -26,7 +26,7 @@ public:
         readers.erase(
             std::remove_if(readers.begin(), readers.end(),
                 [](const std::shared_ptr<Transaction>& r) {
-                    return !r || r->status != TxnStatus::ACTIVE;
+                    return !r || (r->status != TxnStatus::ACTIVE && r->status != TxnStatus::PREPARED);
                 }),
             readers.end()
         );

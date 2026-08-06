@@ -40,7 +40,8 @@ public:
             size_t inactive_writers = 0;
 
             for (const auto& writer : lock_data.writers) {
-                if (!writer || writer->status != TxnStatus::ACTIVE) {
+                bool is_active_or_prepared = writer && (writer->status == TxnStatus::ACTIVE || writer->status == TxnStatus::PREPARED);
+                if (!is_active_or_prepared) {
                     inactive_writers++;
                 } else if (writer != txn) {
                     if (std::find(writer->in_RW_conflicts.begin(), writer->in_RW_conflicts.end(), txn) == writer->in_RW_conflicts.end()) {
@@ -72,7 +73,8 @@ public:
             size_t inactive_readers = 0;
 
             for (const auto& reader : lock_data.readers) {
-                if (!reader || reader->status != TxnStatus::ACTIVE) {
+                bool is_active_or_prepared = reader && (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
+                if (!is_active_or_prepared) {
                     inactive_readers++;
                 } else if (reader != txn) {
                     if (std::find(txn->in_RW_conflicts.begin(), txn->in_RW_conflicts.end(), reader) == txn->in_RW_conflicts.end()) {
