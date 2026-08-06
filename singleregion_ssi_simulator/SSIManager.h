@@ -126,7 +126,7 @@ public:
             }
         }
 
-        txn->status = TxnStatus::COMMITTED;
+        txn->status = TxnStatus::PREPARED;
         txn->is_aborted = false;
         return aborted_txns;
     }
