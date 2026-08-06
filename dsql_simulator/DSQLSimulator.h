@@ -199,6 +199,7 @@ static constexpr double kStabilityWindowMs = 5000.0;
 static constexpr double kStabilityCheckIntervalMs = 1000.0;
 static constexpr double kMaxSimulationTimeMs = 50000.0;
 static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
+static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
 /**
  * @brief Main discrete-event simulator for DSQL (Distributed SQL 2PC).
@@ -308,7 +309,7 @@ public:
     }
 
     /**
-     * @brief Checks if any transaction category has a 1st-attempt abort rate > 0.99 over the 1000ms window ending at GetUnfinishedAttempt1TimespanEnd().
+     * @brief Checks if any transaction category has a 1st-attempt abort rate > 0.99 over at least kMinTxnsPerCategoryInSaturationWindow transactions ending at GetUnfinishedAttempt1TimespanEnd().
      * @return True if abort rate saturation is detected; false otherwise.
      */
     bool CheckAbortRateSaturation() const {
@@ -317,25 +318,48 @@ public:
             return false;
         }
 
-        double window_start = window_end - kAbortRateSaturationIntervalMs;
+        double default_window_start = window_end - kAbortRateSaturationIntervalMs;
         size_t num_categories = workload.categories.size();
-        std::vector<uint64_t> total_attempt_1(num_categories, 0);
-        std::vector<uint64_t> aborted_attempt_1(num_categories, 0);
 
-        for (const auto& rec : attempt_records_) {
-            if (rec.attempt_count == 1 && rec.start_time >= window_start && rec.start_time <= window_end) {
-                if (rec.category_index < num_categories) {
-                    total_attempt_1[rec.category_index]++;
-                    if (rec.is_aborted) {
-                        aborted_attempt_1[rec.category_index]++;
+        for (size_t c = 0; c < num_categories; ++c) {
+            std::vector<DataPoint> all_cat_attempt1;
+            for (const auto& rec : attempt_records_) {
+                if (rec.category_index == c && rec.attempt_count == 1 && rec.start_time <= window_end) {
+                    all_cat_attempt1.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                }
+            }
+
+            // Never declare saturation if there are not at least 25 transactions total for this category
+            if (all_cat_attempt1.size() < kMinTxnsPerCategoryInSaturationWindow) {
+                continue;
+            }
+
+            double cat_window_start = default_window_start;
+            size_t count_in_default_window = 0;
+            for (const auto& pt : all_cat_attempt1) {
+                if (pt.timestamp >= default_window_start) {
+                    count_in_default_window++;
+                }
+            }
+
+            if (count_in_default_window < kMinTxnsPerCategoryInSaturationWindow) {
+                size_t target_idx = all_cat_attempt1.size() - kMinTxnsPerCategoryInSaturationWindow;
+                cat_window_start = all_cat_attempt1[target_idx].timestamp;
+            }
+
+            uint64_t total = 0;
+            uint64_t aborted = 0;
+            for (const auto& pt : all_cat_attempt1) {
+                if (pt.timestamp >= cat_window_start) {
+                    total++;
+                    if (pt.value == 1.0) {
+                        aborted++;
                     }
                 }
             }
-        }
 
-        for (size_t c = 0; c < num_categories; ++c) {
-            if (total_attempt_1[c] > 0) {
-                double rate = static_cast<double>(aborted_attempt_1[c]) / static_cast<double>(total_attempt_1[c]);
+            if (total >= kMinTxnsPerCategoryInSaturationWindow) {
+                double rate = static_cast<double>(aborted) / static_cast<double>(total);
                 if (rate > 0.99) {
                     return true;
                 }
