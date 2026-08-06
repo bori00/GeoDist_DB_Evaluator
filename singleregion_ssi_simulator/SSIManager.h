@@ -111,8 +111,14 @@ public:
             }
 
             if (chain_found) {
-                b->status = TxnStatus::ABORTED;
-                b->is_aborted = true;
+                if (b->status == TxnStatus::PREPARED) {
+                    txn->status = TxnStatus::ABORTED;
+                    txn->is_aborted = true;
+                    return false;
+                } else {
+                    b->status = TxnStatus::ABORTED;
+                    b->is_aborted = true;
+                }
             }
         }
 
