@@ -71,4 +71,33 @@ public:
             }
         }
     }
+
+    bool commitRequest(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return false;
+        if (txn->status == TxnStatus::ABORTED) {
+            txn->is_aborted = true;
+            return false;
+        }
+
+        for (const auto& b : txn->in_RW_conflicts) {
+            if (!b || b->status == TxnStatus::ABORTED) continue;
+
+            bool chain_found = false;
+            for (const auto& a : b->in_RW_conflicts) {
+                if (a && a != b && a != txn && a->status != TxnStatus::ABORTED) {
+                    chain_found = true;
+                    break;
+                }
+            }
+
+            if (chain_found) {
+                b->status = TxnStatus::ABORTED;
+                b->is_aborted = true;
+            }
+        }
+
+        txn->status = TxnStatus::COMMITTED;
+        txn->is_aborted = false;
+        return true;
+    }
 };
