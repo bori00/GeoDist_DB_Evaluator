@@ -1,0 +1,62 @@
+#pragma once
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <vector>
+#include "Key.h"
+#include "SSILockData.h"
+#include "Transaction.h"
+
+class SSIManager {
+public:
+    std::map<Key, SSILockData> lock_table;
+
+    SSIManager() = default;
+
+    void ReadRequest(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+
+        for (const auto& key : txn->read_keys) {
+            auto& lock_data = lock_table[key];
+
+            if (std::find(lock_data.readers.begin(), lock_data.readers.end(), txn) == lock_data.readers.end()) {
+                lock_data.readers.push_back(txn);
+            }
+
+            for (const auto& writer : lock_data.writers) {
+                if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
+                    if (std::find(writer->in_RW_conflicts.begin(), writer->in_RW_conflicts.end(), txn) == writer->in_RW_conflicts.end()) {
+                        writer->in_RW_conflicts.push_back(txn);
+                    }
+                    if (std::find(txn->out_RW_conflicts.begin(), txn->out_RW_conflicts.end(), writer) == txn->out_RW_conflicts.end()) {
+                        txn->out_RW_conflicts.push_back(writer);
+                    }
+                }
+            }
+        }
+    }
+
+    void WriteRequest(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+
+        for (const auto& key : txn->write_keys) {
+            auto& lock_data = lock_table[key];
+
+            if (std::find(lock_data.writers.begin(), lock_data.writers.end(), txn) == lock_data.writers.end()) {
+                lock_data.writers.push_back(txn);
+            }
+
+            for (const auto& reader : lock_data.readers) {
+                if (reader && reader != txn && reader->status == TxnStatus::ACTIVE) {
+                    if (std::find(txn->in_RW_conflicts.begin(), txn->in_RW_conflicts.end(), reader) == txn->in_RW_conflicts.end()) {
+                        txn->in_RW_conflicts.push_back(reader);
+                    }
+                    if (std::find(reader->out_RW_conflicts.begin(), reader->out_RW_conflicts.end(), txn) == reader->out_RW_conflicts.end()) {
+                        reader->out_RW_conflicts.push_back(txn);
+                    }
+                }
+            }
+        }
+    }
+};
