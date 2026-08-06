@@ -50,6 +50,9 @@ constexpr double kMaxSimulationTimeCutoffMs = 1000000.0;
 /// Minimum number of transactions per category required in the stability window.
 constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
 
+/// Minimum number of transactions per category required for abort rate saturation.
+constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
+
 /**
  * @brief Discrete Event Simulator for Two-Phase Locking (2PL) concurrency control.
  *
@@ -64,7 +67,7 @@ public:
     double stability_interval_ms{5000.0};
     double check_interim_time_ms{1000.0};
     double check_abort_rate_saturation_ms{1000.0};
-    double max_simulation_time_cutoff_ms{1000000.0};
+    double max_simulation_time_cutoff_ms{kMaxSimulationTimeCutoffMs};
 
     Simulator(const Workload& wl)
         : workload(wl), locking_system(wl.db) {
@@ -121,30 +124,54 @@ public:
     }
 
     /**
-     * @brief Checks if 1st-attempt abort rate exceeds 0.99 for any category over window [window_start, window_end].
+     * @brief Checks if 1st-attempt abort rate exceeds 0.99 for any category over at least kMinTxnsPerCategoryInSaturationWindow transactions ending at window_end.
      */
-    bool CheckAbortRateSaturation(double window_start, double window_end) const {
+    bool CheckAbortRateSaturation(double default_window_start, double window_end) const {
         size_t num_cats = workload.categories.size();
         if (num_cats == 0) return false;
 
-        std::vector<size_t> cat_total_attempts(num_cats, 0);
-        std::vector<size_t> cat_aborted_attempts(num_cats, 0);
+        for (size_t c = 0; c < num_cats; ++c) {
+            std::vector<double> all_cat_attempt1_starts;
+            std::vector<bool> all_cat_attempt1_aborted;
 
-        for (const auto& txn : transactions_) {
-            if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
-                size_t c = txn->category_index;
-                if (c < num_cats) {
-                    cat_total_attempts[c]++;
-                    if (txn->is_aborted || txn->attempt_count > 1) {
-                        cat_aborted_attempts[c]++;
+            for (const auto& txn : transactions_) {
+                if (txn->category_index == c && txn->start_timestamp <= window_end) {
+                    all_cat_attempt1_starts.push_back(txn->start_timestamp);
+                    all_cat_attempt1_aborted.push_back(txn->is_aborted || txn->attempt_count > 1);
+                }
+            }
+
+            // Never declare saturation if there are not at least 25 transactions total for this category
+            if (all_cat_attempt1_starts.size() < kMinTxnsPerCategoryInSaturationWindow) {
+                continue;
+            }
+
+            double cat_window_start = default_window_start;
+            size_t count_in_default_window = 0;
+            for (double ts : all_cat_attempt1_starts) {
+                if (ts >= default_window_start) {
+                    count_in_default_window++;
+                }
+            }
+
+            if (count_in_default_window < kMinTxnsPerCategoryInSaturationWindow) {
+                size_t target_idx = all_cat_attempt1_starts.size() - kMinTxnsPerCategoryInSaturationWindow;
+                cat_window_start = all_cat_attempt1_starts[target_idx];
+            }
+
+            uint64_t total = 0;
+            uint64_t aborted = 0;
+            for (size_t i = 0; i < all_cat_attempt1_starts.size(); ++i) {
+                if (all_cat_attempt1_starts[i] >= cat_window_start) {
+                    total++;
+                    if (all_cat_attempt1_aborted[i]) {
+                        aborted++;
                     }
                 }
             }
-        }
 
-        for (size_t c = 0; c < num_cats; ++c) {
-            if (cat_total_attempts[c] > 0) {
-                double rate = static_cast<double>(cat_aborted_attempts[c]) / static_cast<double>(cat_total_attempts[c]);
+            if (total >= kMinTxnsPerCategoryInSaturationWindow) {
+                double rate = static_cast<double>(aborted) / static_cast<double>(total);
                 if (rate > 0.99) {
                     return true;
                 }
