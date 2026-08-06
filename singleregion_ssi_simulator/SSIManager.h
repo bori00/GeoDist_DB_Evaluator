@@ -36,8 +36,13 @@ public:
                 lock_data.readers.push_back(txn);
             }
 
+            size_t total_writers = lock_data.writers.size();
+            size_t inactive_writers = 0;
+
             for (const auto& writer : lock_data.writers) {
-                if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
+                if (!writer || writer->status != TxnStatus::ACTIVE) {
+                    inactive_writers++;
+                } else if (writer != txn) {
                     if (std::find(writer->in_RW_conflicts.begin(), writer->in_RW_conflicts.end(), txn) == writer->in_RW_conflicts.end()) {
                         writer->in_RW_conflicts.push_back(txn);
                     }
@@ -45,6 +50,10 @@ public:
                         txn->out_RW_conflicts.push_back(writer);
                     }
                 }
+            }
+
+            if (total_writers > 0 && (static_cast<double>(inactive_writers) / static_cast<double>(total_writers)) > 0.20) {
+                lock_data.cleanupWriters();
             }
         }
     }
@@ -59,8 +68,13 @@ public:
                 lock_data.writers.push_back(txn);
             }
 
+            size_t total_readers = lock_data.readers.size();
+            size_t inactive_readers = 0;
+
             for (const auto& reader : lock_data.readers) {
-                if (reader && reader != txn && reader->status == TxnStatus::ACTIVE) {
+                if (!reader || reader->status != TxnStatus::ACTIVE) {
+                    inactive_readers++;
+                } else if (reader != txn) {
                     if (std::find(txn->in_RW_conflicts.begin(), txn->in_RW_conflicts.end(), reader) == txn->in_RW_conflicts.end()) {
                         txn->in_RW_conflicts.push_back(reader);
                     }
@@ -68,6 +82,10 @@ public:
                         reader->out_RW_conflicts.push_back(txn);
                     }
                 }
+            }
+
+            if (total_readers > 0 && (static_cast<double>(inactive_readers) / static_cast<double>(total_readers)) > 0.20) {
+                lock_data.cleanupReaders();
             }
         }
     }
