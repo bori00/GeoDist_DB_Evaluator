@@ -100,7 +100,7 @@ public:
         }
 
         for (const auto& b : txn->in_RW_conflicts) {
-            if (!b || b->status == TxnStatus::ABORTED) continue;
+            if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
             bool chain_found = false;
             for (const auto& a : b->in_RW_conflicts) {
