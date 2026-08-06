@@ -21,12 +21,18 @@ public:
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
+    double read_time_ms{0.0};
+    double write_time_ms{0.0};
+    double compute_time_ms{0.0};
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
 
     Workload(double txn_per_second,
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
+             double read_time = 0.0,
+             double write_time = 0.0,
+             double compute_time = 0.0,
              double min_duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
              std::string wl_name = "",
@@ -35,6 +41,9 @@ public:
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          read_time_ms(read_time),
+          write_time_ms(write_time),
+          compute_time_ms(compute_time),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -45,6 +54,9 @@ public:
              double txn_per_second,
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
+             double read_time = 0.0,
+             double write_time = 0.0,
+             double compute_time = 0.0,
              double min_duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
              bool restart_aborted = false)
@@ -52,6 +64,9 @@ public:
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          read_time_ms(read_time),
+          write_time_ms(write_time),
+          compute_time_ms(compute_time),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -78,6 +93,10 @@ public:
         check_field(root, "categories", "workload root JSON");
 
         double min_duration_ms = root["min_simulation_duration_ms"].asDouble();
+
+        double read_time_ms = root.isMember("read_time_ms") ? root["read_time_ms"].asDouble() : 0.0;
+        double write_time_ms = root.isMember("write_time_ms") ? root["write_time_ms"].asDouble() : 0.0;
+        double compute_time_ms = root.isMember("compute_time_ms") ? root["compute_time_ms"].asDouble() : 0.0;
 
         if (!root["tables"].isArray()) {
             throw std::runtime_error("Field 'tables' in workload JSON must be an array");
@@ -113,9 +132,6 @@ public:
                 throw std::runtime_error("Element in 'categories' array must be an object");
             }
             check_field(cat_val, "weight", "category object");
-            check_field(cat_val, "no_locks_1_latency_ms", "category object");
-            check_field(cat_val, "read_only_locks_latency_ms", "category object");
-            check_field(cat_val, "read_write_locks_latency_ms", "category object");
             check_field(cat_val, "access_patterns", "category object");
 
             if (!cat_val["access_patterns"].isArray()) {
@@ -126,9 +142,6 @@ public:
             if (weight <= 0.0) {
                 continue;
             }
-            double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
-            double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
-            double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
 
             std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
             for (const auto& pat_val : cat_val["access_patterns"]) {
@@ -178,11 +191,11 @@ public:
                 }
             }
 
-            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns));
+            TxnCategory category(std::move(patterns));
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
