@@ -104,7 +104,7 @@ public:
 
             bool chain_found = false;
             for (const auto& a : b->in_RW_conflicts) {
-                if (a && a != b && a != txn && a->status != TxnStatus::ABORTED) {
+                if (a && a != b && a->status != TxnStatus::ABORTED) {
                     chain_found = true;
                     break;
                 }
