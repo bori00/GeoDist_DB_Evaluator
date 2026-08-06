@@ -14,12 +14,100 @@
 #include <map>
 #include <utility>
 #include <unordered_set>
+#include <cmath>
+
+struct DataPoint {
+    double timestamp; // transaction start_timestamp
+    double value;     // value (e.g. 1.0 for abort, 0.0 for commit)
+};
+
+inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<DataPoint>& data, double bucket_size_ms = 100.0) {
+    if (data.empty() || bucket_size_ms <= 0.0) {
+        return {};
+    }
+
+    struct BucketStat {
+        double sum_values{0.0};
+        size_t count{0};
+    };
+
+    std::map<uint64_t, BucketStat> buckets;
+    for (const auto& pt : data) {
+        uint64_t b_idx = static_cast<uint64_t>(std::floor(pt.timestamp / bucket_size_ms));
+        buckets[b_idx].sum_values += pt.value;
+        buckets[b_idx].count++;
+    }
+
+    std::vector<DataPoint> aggregated;
+    aggregated.reserve(buckets.size());
+    for (const auto& [b_idx, stat] : buckets) {
+        if (stat.count > 0) {
+            double bucket_timestamp = (static_cast<double>(b_idx) + 0.5) * bucket_size_ms;
+            double avg_value = stat.sum_values / static_cast<double>(stat.count);
+            aggregated.push_back(DataPoint{bucket_timestamp, avg_value});
+        }
+    }
+
+    return aggregated;
+}
+
+inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>& data, double alpha = 0.05) {
+    size_t n = data.size();
+    if (n < 3) return false;
+
+    // 1. Calculate means
+    double sum_t = 0.0, sum_x = 0.0;
+    for (const auto& pt : data) {
+        sum_t += pt.timestamp;
+        sum_x += pt.value;
+    }
+    double mean_t = sum_t / n;
+    double mean_x = sum_x / n;
+
+    // 2. Compute slope (beta1) and intercept (beta0)
+    double num = 0.0, den = 0.0;
+    for (const auto& pt : data) {
+        num += (pt.timestamp - mean_t) * (pt.value - mean_x);
+        den += (pt.timestamp - mean_t) * (pt.timestamp - mean_t);
+    }
+
+    if (den == 0.0) return false; // Avoid division by zero if all timestamps are identical
+
+    double beta1 = num / den;
+
+    // If slope is flat or negative, it's not increasing
+    if (beta1 <= 0.0) return false;
+
+    // 3. Compute Residual Standard Error
+    double rss = 0.0; // Residual sum of squares
+    for (const auto& pt : data) {
+        double pred = mean_x + beta1 * (pt.timestamp - mean_t);
+        double res = pt.value - pred;
+        rss += res * res;
+    }
+
+    double df = static_cast<double>(n - 2); // Degrees of freedom
+    if (df <= 0.0) return false;
+    double residual_variance = rss / df;
+    double se_beta1 = std::sqrt(residual_variance / den); // Standard Error of Slope
+
+    if (se_beta1 == 0.0) return true; // Perfect line fit with positive slope
+
+    // 4. Compute t-statistic
+    double t_stat = beta1 / se_beta1;
+
+    // Critical value approximation for one-tailed test at alpha = 0.05
+    double t_critical = (df > 10.0 ? 1.73 : 2.0);
+
+    return t_stat >= t_critical;
+}
 
 enum class DSQLEventType {
     TxnArrival,
     PreCommitDecideDone,
     TxnRetryArrival,
-    AbortRateSaturationCheck
+    AbortRateSaturationCheck,
+    StabilityCheck
 };
 
 struct DSQLEvent {
@@ -51,24 +139,30 @@ struct DSQLAttemptStat {
 };
 
 enum class DSQLSimulationStatus {
-    STABLE,
+    NOT_CONVERGED,
+    CONVERGED,
     ABORT_SATURATED
  };
 
 
 inline std::string DSQLSimulationStatusToString(DSQLSimulationStatus status) {
     switch (status) {
+        case DSQLSimulationStatus::CONVERGED:
+            return "CONVERGED";
         case DSQLSimulationStatus::ABORT_SATURATED:
             return "ABORT_SATURATED";
-        case DSQLSimulationStatus::STABLE:
+        case DSQLSimulationStatus::NOT_CONVERGED:
         default:
-            return "STABLE";
+            return "NOT_CONVERGED";
     }
 }
 
-
+static constexpr double kBucketSizeMs = 100.0;
 static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
 static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
+static constexpr double kStabilityWindowMs = 5000.0;
+static constexpr double kStabilityCheckIntervalMs = 1000.0;
+static constexpr double kMaxSimulationTimeMs = 50000.0;
 
 
 class DSQLSimulator {
@@ -184,6 +278,32 @@ public:
         return false;
     }
 
+    bool CheckConvergence() const {
+        if (current_time_ < kStabilityWindowMs) {
+            return false;
+        }
+
+        double window_start = current_time_ - kStabilityWindowMs;
+        size_t num_categories = workload.categories.size();
+
+        for (size_t c = 0; c < num_categories; ++c) {
+            std::vector<DataPoint> cat_datapoints;
+            for (const auto& rec : attempt_records_) {
+                if (rec.category_index == c && rec.attempt_count == 1 &&
+                    rec.start_time >= window_start && rec.start_time <= current_time_) {
+                    cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                }
+            }
+
+            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
+            if (is_significantly_increasing_time_aware(bucketed)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
 
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
@@ -233,6 +353,7 @@ public:
 
     void Run() {
         current_time_ = 0.0;
+        status_ = DSQLSimulationStatus::NOT_CONVERGED;
         transactions_.clear();
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
@@ -246,18 +367,19 @@ public:
         events_.push(DSQLEvent{0.0, DSQLEventType::TxnArrival, nullptr});
         // Schedule periodic saturation check starting at kAbortRateSaturationCheckIntervalMs
         events_.push(DSQLEvent{kAbortRateSaturationCheckIntervalMs, DSQLEventType::AbortRateSaturationCheck, nullptr});
+        // Schedule periodic stability check starting at kStabilityWindowMs
+        events_.push(DSQLEvent{kStabilityWindowMs, DSQLEventType::StabilityCheck, nullptr});
 
 
-        while (!events_.empty() && status_ == DSQLSimulationStatus::STABLE) {
+        while (!events_.empty() && status_ == DSQLSimulationStatus::NOT_CONVERGED) {
             DSQLEvent event = events_.top();
             events_.pop();
 
-            current_time_ = event.timestamp;
-
-            if (current_time_ > workload.min_simulation_duration_ms) {
-                std::cout << "Finish: current time =" << current_time_ << ", min time = " << workload.min_simulation_duration_ms << std::endl;
+            if (event.timestamp > kMaxSimulationTimeMs) {
                 break;
             }
+
+            current_time_ = event.timestamp;
 
             switch (event.type) {
                 case DSQLEventType::TxnArrival: {
@@ -352,21 +474,35 @@ public:
                         status_ = DSQLSimulationStatus::ABORT_SATURATED;
                         break;
                     }
+                    double next_check = current_time_ + kAbortRateSaturationCheckIntervalMs;
                     events_.push(DSQLEvent{
-                        current_time_ + kAbortRateSaturationCheckIntervalMs,
+                        next_check,
                         DSQLEventType::AbortRateSaturationCheck,
                         nullptr
                     });
                     break;
                 }
 
+                case DSQLEventType::StabilityCheck: {
+                    if (CheckConvergence()) {
+                        status_ = DSQLSimulationStatus::CONVERGED;
+                        break;
+                    }
+                    double next_check = current_time_ + kStabilityCheckIntervalMs;
+                    events_.push(DSQLEvent{
+                        next_check,
+                        DSQLEventType::StabilityCheck,
+                        nullptr
+                    });
+                    break;
+                }
             }
         }
     }
 
 private:
     double current_time_{0.0};
-    DSQLSimulationStatus status_{DSQLSimulationStatus::STABLE};
+    DSQLSimulationStatus status_{DSQLSimulationStatus::NOT_CONVERGED};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
     std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
     std::unordered_set<DSQLTxnId> attempt1_finished_txn_ids_;

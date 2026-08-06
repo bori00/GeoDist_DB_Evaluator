@@ -111,7 +111,7 @@ DSQLSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::
         return simulator.GetStatus();
     } catch (const std::exception& ex) {
         std::cerr << "Error processing workload " << json_path << ": " << ex.what() << std::endl;
-        return DSQLSimulationStatus::STABLE;
+        return DSQLSimulationStatus::NOT_CONVERGED;
     }
 }
 
