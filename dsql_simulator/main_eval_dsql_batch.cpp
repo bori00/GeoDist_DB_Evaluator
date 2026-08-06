@@ -123,8 +123,8 @@ DSQLSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::
 
         std::cout << "Simulation done. Status: " << DSQLSimulationStatusToString(simulator.GetStatus())
                   << ", Time: " << simulator.GetCurrentTime()
-                  << " ms, Window: [" << simulator.GetStabilityWindowStart()
-                  << " ms, " << simulator.GetStabilityWindowEnd() << " ms]." << std::endl;
+                  << " ms, Window: [" << simulator.GetTimespanStart()
+                  << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
 
         if (simulator.ExportAbortRatesCsv(out_csv_path.string())) {
             std::cout << "Exported abort rates to: " << out_csv_path << std::endl;

@@ -239,9 +239,9 @@ public:
     }
 
     /**
-     * @brief Gets the start timestamp of the evaluation timespan.
+     * @brief Gets the start timestamp of the evaluation timespan window.
      */
-    double GetStabilityWindowStart() const {
+    double GetTimespanStart() const {
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
             return converged_t_start_;
         }
@@ -249,21 +249,13 @@ public:
     }
 
     /**
-     * @brief Gets the end timestamp of the evaluation timespan.
+     * @brief Gets the end timestamp of the evaluation timespan window.
      */
-    double GetStabilityWindowEnd() const {
+    double GetTimespanEnd() const {
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
             return converged_t_end_;
         }
         return GetUnfinishedAttempt1TimespanEnd();
-    }
-
-    double GetTimespanStart() const {
-        return GetStabilityWindowStart();
-    }
-
-    double GetTimespanEnd() const {
-        return GetStabilityWindowEnd();
     }
 
     /**
@@ -271,8 +263,8 @@ public:
      * @return Vector of DSQLAttemptStat containing total attempts, aborted attempts, and abort rates.
      */
     std::vector<DSQLAttemptStat> ComputeAttemptAbortRates() const {
-        double t_start = GetStabilityWindowStart();
-        double t_end = GetStabilityWindowEnd();
+        double t_start = GetTimespanStart();
+        double t_end = GetTimespanEnd();
 
         // Map: (category_index, attempt_count) -> (total_attempts, aborted_attempts)
         std::map<std::pair<size_t, int>, std::pair<uint64_t, uint64_t>> stats;
@@ -316,21 +308,22 @@ public:
     }
 
     /**
-     * @brief Checks if any transaction category has a 1st-attempt abort rate > 0.99 over the past 1000ms.
+     * @brief Checks if any transaction category has a 1st-attempt abort rate > 0.99 over the 1000ms window ending at GetUnfinishedAttempt1TimespanEnd().
      * @return True if abort rate saturation is detected; false otherwise.
      */
     bool CheckAbortRateSaturation() const {
-        if (current_time_ < kAbortRateSaturationIntervalMs) {
+        double window_end = GetUnfinishedAttempt1TimespanEnd();
+        if (window_end < kAbortRateSaturationIntervalMs) {
             return false;
         }
 
-        double window_start = current_time_ - kAbortRateSaturationIntervalMs;
+        double window_start = window_end - kAbortRateSaturationIntervalMs;
         size_t num_categories = workload.categories.size();
         std::vector<uint64_t> total_attempt_1(num_categories, 0);
         std::vector<uint64_t> aborted_attempt_1(num_categories, 0);
 
         for (const auto& rec : attempt_records_) {
-            if (rec.attempt_count == 1 && rec.start_time >= window_start && rec.start_time <= current_time_) {
+            if (rec.attempt_count == 1 && rec.start_time >= window_start && rec.start_time <= window_end) {
                 if (rec.category_index < num_categories) {
                     total_attempt_1[rec.category_index]++;
                     if (rec.is_aborted) {
@@ -484,8 +477,8 @@ public:
 
         file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
 
-        double t_start = GetStabilityWindowStart();
-        double t_end = GetStabilityWindowEnd();
+        double t_start = GetTimespanStart();
+        double t_end = GetTimespanEnd();
         size_t num_categories = workload.categories.size();
 
         for (size_t c = 0; c < num_categories; ++c) {
