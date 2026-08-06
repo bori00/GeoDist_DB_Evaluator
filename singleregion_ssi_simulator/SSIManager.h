@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <vector>
+#include "Database.h"
 #include "Key.h"
 #include "SSILockData.h"
 #include "Transaction.h"
@@ -14,7 +15,18 @@ public:
 
     SSIManager() = default;
 
-    void ReadRequest(const std::shared_ptr<Transaction>& txn) {
+    explicit SSIManager(const Database& db) {
+        for (const auto& [table_name, table] : db.kTables) {
+            for (uint32_t r = 0; r < db.kNumRegions; ++r) {
+                for (uint32_t id = 0; id < table.kNumKeysPerRegion; ++id) {
+                    Key k{table_name, r, id};
+                    lock_table[k] = SSILockData{};
+                }
+            }
+        }
+    }
+
+    void readRequest(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
 
         for (const auto& key : txn->read_keys) {
@@ -37,7 +49,7 @@ public:
         }
     }
 
-    void WriteRequest(const std::shared_ptr<Transaction>& txn) {
+    void writeRequest(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
 
         for (const auto& key : txn->write_keys) {
