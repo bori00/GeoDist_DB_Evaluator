@@ -44,7 +44,6 @@ public:
                     inactive_writers++;
                 } else if (writer != txn) {
                     writer->in_RW_conflicts.insert(txn);
-                    txn->out_RW_conflicts.insert(writer);
                 }
             }
 
@@ -71,7 +70,6 @@ public:
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
-                    reader->out_RW_conflicts.insert(txn);
                 }
             }
 
