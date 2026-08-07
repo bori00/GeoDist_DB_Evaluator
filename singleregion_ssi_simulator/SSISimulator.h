@@ -172,10 +172,6 @@ public:
     SSISimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
 
-    const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const {
-        return transactions_;
-    }
-
     double GetUnfinishedAttempt1TimespanEnd() const {
         while (first_unfinished_initial_txn_idx_ < initial_txns_.size() &&
                attempt1_finished_txn_ids_.find(initial_txns_[first_unfinished_initial_txn_idx_]->txn_id) != attempt1_finished_txn_ids_.end()) {
@@ -183,6 +179,7 @@ public:
         }
 
         if (first_unfinished_initial_txn_idx_ < initial_txns_.size()) {
+            std::cout << "Fist unfinished " << initial_txns_[first_unfinished_initial_txn_idx_]->original_start_time_ms << std::endl;
             return initial_txns_[first_unfinished_initial_txn_idx_]->original_start_time_ms - 1.0;
         }
 
@@ -446,7 +443,6 @@ public:
         converged_t_start_ = 0.0;
         converged_t_end_ = 0.0;
         status_ = SSISimulationStatus::NOT_CONVERGED;
-        transactions_.clear();
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
@@ -482,7 +478,6 @@ public:
             switch (event.type) {
                 case SSIEventType::TxnArrival: {
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
-                    transactions_.push_back(txn);
                     initial_txns_.push_back(txn);
 
                     if (workload.kTxnPerSecond > 0.0) {
@@ -571,7 +566,6 @@ public:
                     );
                     new_txn->attempt_count = ab->attempt_count + 1;
 
-                    transactions_.push_back(new_txn);
 
                     double half_read_time = workload.read_time_ms / 2.0;
                     events_.push(SSIEvent{current_time_ + half_read_time, SSIEventType::ReadLocksPhase, new_txn});
@@ -610,7 +604,6 @@ private:
     double converged_t_start_{0.0};
     double converged_t_end_{0.0};
     SSISimulationStatus status_{SSISimulationStatus::NOT_CONVERGED};
-    std::vector<std::shared_ptr<Transaction>> transactions_;
     std::vector<std::shared_ptr<Transaction>> initial_txns_;
     std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<SSIEvent, std::vector<SSIEvent>, SSIEventPriorityCompare> events_;
