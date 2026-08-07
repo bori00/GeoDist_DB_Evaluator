@@ -119,12 +119,14 @@ public:
                     txn->status = TxnStatus::ABORTED;
                     txn->is_aborted = true;
                     txn->in_RW_conflicts.clear();
+                    releaseLocks(txn);
                     aborted_txns.insert(txn);
                     return aborted_txns;
                 } else {
                     b->status = TxnStatus::ABORTED;
                     b->is_aborted = true;
                     b->in_RW_conflicts.clear();
+                    releaseLocks(b);
                     aborted_txns.insert(b);
                 }
             }
