@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 
 struct Key {
-    const std::string table_name;
-    const uint32_t region;
-    const uint32_t key_id;
+    std::string table_name;
+    uint32_t region{0};
+    uint32_t key_id{0};
 
     Key(std::string name, uint32_t r, uint32_t id)
         : table_name(std::move(name)), region(r), key_id(id) {}
@@ -17,4 +18,22 @@ struct Key {
         if (region != other.region) return region < other.region;
         return key_id < other.key_id;
     }
+
+    bool operator==(const Key& other) const {
+        return region == other.region && key_id == other.key_id && table_name == other.table_name;
+    }
 };
+
+namespace std {
+template <>
+struct hash<Key> {
+    size_t operator()(const Key& k) const {
+        size_t h1 = hash<string>{}(k.table_name);
+        size_t seed = h1;
+        seed ^= hash<uint32_t>{}(k.region) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+        seed ^= hash<uint32_t>{}(k.key_id) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+        return seed;
+    }
+};
+}
+

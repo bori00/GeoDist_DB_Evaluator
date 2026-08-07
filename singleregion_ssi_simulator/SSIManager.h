@@ -1,9 +1,9 @@
 #pragma once
 
 #include <algorithm>
-#include <map>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <vector>
 #include "Database.h"
 #include "Key.h"
@@ -12,7 +12,7 @@
 
 class SSIManager {
 public:
-    std::map<Key, SSILockData> lock_table;
+    std::unordered_map<Key, SSILockData> lock_table;
 
     SSIManager() = default;
 
