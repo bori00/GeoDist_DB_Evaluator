@@ -177,18 +177,15 @@ public:
     }
 
     double GetUnfinishedAttempt1TimespanEnd() const {
-        double latest_unfinished_start_time = -1.0;
-        for (const auto& txn : initial_txns_) {
-            if (attempt1_finished_txn_ids_.find(txn->txn_id) == attempt1_finished_txn_ids_.end()) {
-                if (txn->original_start_time_ms > latest_unfinished_start_time) {
-                    latest_unfinished_start_time = txn->original_start_time_ms;
-                }
-            }
+        while (first_unfinished_initial_txn_idx_ < initial_txns_.size() &&
+               attempt1_finished_txn_ids_.find(initial_txns_[first_unfinished_initial_txn_idx_]->txn_id) != attempt1_finished_txn_ids_.end()) {
+            first_unfinished_initial_txn_idx_++;
         }
 
-        if (latest_unfinished_start_time >= 0.0) {
-            return latest_unfinished_start_time - 1.0;
+        if (first_unfinished_initial_txn_idx_ < initial_txns_.size()) {
+            return initial_txns_[first_unfinished_initial_txn_idx_]->original_start_time_ms - 1.0;
         }
+
         return current_time_;
     }
 
@@ -453,6 +450,7 @@ public:
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
+        first_unfinished_initial_txn_idx_ = 0;
 
         while (!events_.empty()) {
             events_.pop();
@@ -617,6 +615,7 @@ private:
     std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<SSIEvent, std::vector<SSIEvent>, SSIEventPriorityCompare> events_;
     std::vector<SSIAttemptRecord> attempt_records_;
+    mutable size_t first_unfinished_initial_txn_idx_{0};
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
