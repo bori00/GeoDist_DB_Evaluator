@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 #include "Key.h"
 #include "TxnCategory.h"
@@ -34,8 +35,8 @@ struct Transaction {
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};
 
-    std::vector<std::shared_ptr<Transaction>> in_RW_conflicts;
-    std::vector<std::shared_ptr<Transaction>> out_RW_conflicts;
+    std::unordered_set<std::shared_ptr<Transaction>> in_RW_conflicts;
+    std::unordered_set<std::shared_ptr<Transaction>> out_RW_conflicts;
 
     Transaction() = default;
     Transaction(TxnId id,

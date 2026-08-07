@@ -2,33 +2,35 @@
 
 #include <algorithm>
 #include <memory>
-#include <vector>
+#include <unordered_set>
 #include "Transaction.h"
 
 class SSILockData {
 public:
-    std::vector<std::shared_ptr<Transaction>> readers;
-    std::vector<std::shared_ptr<Transaction>> writers;
+    std::unordered_set<std::shared_ptr<Transaction>> readers;
+    std::unordered_set<std::shared_ptr<Transaction>> writers;
 
     SSILockData() = default;
 
     void cleanupWriters() {
-        writers.erase(
-            std::remove_if(writers.begin(), writers.end(),
-                [](const std::shared_ptr<Transaction>& w) {
-                    return !w || (w->status != TxnStatus::ACTIVE && w->status != TxnStatus::PREPARED);
-                }),
-            writers.end()
-        );
+        for (auto it = writers.begin(); it != writers.end(); ) {
+            const auto& w = *it;
+            if (!w || (w->status != TxnStatus::ACTIVE && w->status != TxnStatus::PREPARED)) {
+                it = writers.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     void cleanupReaders() {
-        readers.erase(
-            std::remove_if(readers.begin(), readers.end(),
-                [](const std::shared_ptr<Transaction>& r) {
-                    return !r || (r->status != TxnStatus::ACTIVE && r->status != TxnStatus::PREPARED);
-                }),
-            readers.end()
-        );
+        for (auto it = readers.begin(); it != readers.end(); ) {
+            const auto& r = *it;
+            if (!r || (r->status != TxnStatus::ACTIVE && r->status != TxnStatus::PREPARED)) {
+                it = readers.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 };

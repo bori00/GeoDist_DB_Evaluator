@@ -33,9 +33,7 @@ public:
         for (const auto& key : txn->read_keys) {
             auto& lock_data = lock_table[key];
 
-            if (std::find(lock_data.readers.begin(), lock_data.readers.end(), txn) == lock_data.readers.end()) {
-                lock_data.readers.push_back(txn);
-            }
+            lock_data.readers.insert(txn);
 
             size_t total_writers = lock_data.writers.size();
             size_t inactive_writers = 0;
@@ -45,12 +43,8 @@ public:
                 if (!is_active_or_prepared) {
                     inactive_writers++;
                 } else if (writer != txn) {
-                    if (std::find(writer->in_RW_conflicts.begin(), writer->in_RW_conflicts.end(), txn) == writer->in_RW_conflicts.end()) {
-                        writer->in_RW_conflicts.push_back(txn);
-                    }
-                    if (std::find(txn->out_RW_conflicts.begin(), txn->out_RW_conflicts.end(), writer) == txn->out_RW_conflicts.end()) {
-                        txn->out_RW_conflicts.push_back(writer);
-                    }
+                    writer->in_RW_conflicts.insert(txn);
+                    txn->out_RW_conflicts.insert(writer);
                 }
             }
 
@@ -66,9 +60,7 @@ public:
         for (const auto& key : txn->write_keys) {
             auto& lock_data = lock_table[key];
 
-            if (std::find(lock_data.writers.begin(), lock_data.writers.end(), txn) == lock_data.writers.end()) {
-                lock_data.writers.push_back(txn);
-            }
+            lock_data.writers.insert(txn);
 
             size_t total_readers = lock_data.readers.size();
             size_t inactive_readers = 0;
@@ -78,12 +70,8 @@ public:
                 if (!is_active_or_prepared) {
                     inactive_readers++;
                 } else if (reader != txn) {
-                    if (std::find(txn->in_RW_conflicts.begin(), txn->in_RW_conflicts.end(), reader) == txn->in_RW_conflicts.end()) {
-                        txn->in_RW_conflicts.push_back(reader);
-                    }
-                    if (std::find(reader->out_RW_conflicts.begin(), reader->out_RW_conflicts.end(), txn) == reader->out_RW_conflicts.end()) {
-                        reader->out_RW_conflicts.push_back(txn);
-                    }
+                    txn->in_RW_conflicts.insert(reader);
+                    reader->out_RW_conflicts.insert(txn);
                 }
             }
 
