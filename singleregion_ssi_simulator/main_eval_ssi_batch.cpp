@@ -171,8 +171,16 @@ ExistingStatusInfo LoadExistingStatusAndSaturated(const fs::path& input_dir, con
         if (std::getline(ss, workload_name, ',') && std::getline(ss, status_str, ',')) {
             if (!workload_name.empty()) {
                 info.evaluated_workloads.insert(workload_name);
+                if (workload_name.size() >= 5 && workload_name.substr(workload_name.size() - 5) == ".json") {
+                    info.evaluated_workloads.insert(workload_name.substr(0, workload_name.size() - 5));
+                } else {
+                    info.evaluated_workloads.insert(workload_name + ".json");
+                }
                 if (status_str == "ABORT_SATURATED") {
                     fs::path json_path = input_dir / workload_name;
+                    if (!fs::exists(json_path)) {
+                        json_path = input_dir / (workload_name + ".json");
+                    }
                     WorkloadParams p = ParseWorkloadParams(json_path);
                     if (p.parsed_valid) {
                         info.saturated_workloads.push_back(p);
@@ -182,6 +190,12 @@ ExistingStatusInfo LoadExistingStatusAndSaturated(const fs::path& input_dir, con
         }
     }
     return info;
+}
+
+bool IsWorkloadEvaluated(const WorkloadParams& params, const std::set<std::string>& evaluated_workloads) {
+    return evaluated_workloads.count(params.name) > 0 ||
+           evaluated_workloads.count(params.file_path.filename().string()) > 0 ||
+           evaluated_workloads.count(params.file_path.stem().string()) > 0;
 }
 
 int main(int argc, char* argv[]) {
@@ -206,8 +220,7 @@ int main(int argc, char* argv[]) {
         std::vector<WorkloadParams> saturated_workloads = existing_info.saturated_workloads;
 
         if (!evaluated_workloads.empty()) {
-            std::cout << "Loaded " << evaluated_workloads.size()
-                      << " previously evaluated workload(s) ("
+            std::cout << "Loaded previously evaluated workload(s) ("
                       << saturated_workloads.size() << " saturated)." << std::endl;
         }
 
@@ -228,8 +241,13 @@ int main(int argc, char* argv[]) {
         std::cout << "Found " << workload_list.size() << " workload file(s) in " << input_path << std::endl;
 
         for (const auto& params : workload_list) {
-            if (evaluated_workloads.count(params.name) > 0) {
+            if (IsWorkloadEvaluated(params, evaluated_workloads)) {
                 std::cout << "[SKIP] Workload already evaluated: " << params.name << std::endl;
+                fs::path plot_csv_path = params.file_path.parent_path() / (params.file_path.stem().string() + "_plot_data.csv");
+                fs::path plot_png_path = params.file_path.parent_path() / (params.file_path.stem().string() + "_plot.png");
+                if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                    TryGeneratePlot(params.file_path, plot_csv_path);
+                }
                 continue;
             }
 
@@ -255,9 +273,11 @@ int main(int argc, char* argv[]) {
                 } catch (...) {}
                 saturated_workloads.push_back(params);
                 evaluated_workloads.insert(params.name);
+                evaluated_workloads.insert(params.file_path.stem().string());
             } else {
                 SSISimulationStatus status = ProcessSingleWorkload(params.file_path, out_csv);
                 evaluated_workloads.insert(params.name);
+                evaluated_workloads.insert(params.file_path.stem().string());
                 if (status == SSISimulationStatus::ABORT_SATURATED) {
                     saturated_workloads.push_back(params);
                 }
@@ -265,7 +285,32 @@ int main(int argc, char* argv[]) {
         }
     } else {
         fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path.parent_path() / "abort_results.csv");
-        ProcessSingleWorkload(input_path, out_csv);
+        fs::path out_status_csv = out_csv.parent_path() / "status_results.csv";
+
+        ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated(input_path.parent_path(), out_status_csv);
+        WorkloadParams params = ParseWorkloadParams(input_path);
+
+        bool is_evaluated = IsWorkloadEvaluated(params, existing_info.evaluated_workloads);
+        if (!is_evaluated) {
+            try {
+                Workload wl = Workload::LoadFromJsonFile(input_path.string());
+                if (!wl.name.empty() && (existing_info.evaluated_workloads.count(wl.name) > 0 ||
+                                         existing_info.evaluated_workloads.count(wl.name + ".json") > 0)) {
+                    is_evaluated = true;
+                }
+            } catch (...) {}
+        }
+
+        if (is_evaluated) {
+            std::cout << "[SKIP] Workload status data already available: " << params.name << std::endl;
+            fs::path plot_csv_path = input_path.parent_path() / (input_path.stem().string() + "_plot_data.csv");
+            fs::path plot_png_path = input_path.parent_path() / (input_path.stem().string() + "_plot.png");
+            if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                TryGeneratePlot(input_path, plot_csv_path);
+            }
+        } else {
+            ProcessSingleWorkload(input_path, out_csv);
+        }
     }
 
     return 0;
