@@ -536,6 +536,7 @@ public:
                     if (txn->status == TxnStatus::PREPARED) {
                         txn->status = TxnStatus::COMMITTED;
                         txn->end_timestamp = current_time_;
+                        txn->in_RW_conflicts.clear();
 
                         if (txn->attempt_count == 1) {
                             attempt1_finished_txn_ids_.insert(txn->txn_id);
