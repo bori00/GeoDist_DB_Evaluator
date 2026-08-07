@@ -27,6 +27,22 @@ public:
         }
     }
 
+    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+        for (const auto& key : txn->read_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.readers.erase(txn);
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.writers.erase(txn);
+            }
+        }
+    }
+
     void readRequest(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
 
