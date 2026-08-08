@@ -52,7 +52,7 @@ public:
                 if (!is_active_or_prepared) {
                     inactive_writers++;
                 } else if (writer != txn) {
-                    writer->in_RW_conflicts.insert(txn);
+                    writer->in_RW_conflicts[key.region].insert(txn);
                 }
             }
 
@@ -82,7 +82,7 @@ public:
                 if (!is_active_or_prepared) {
                     inactive_readers++;
                 } else if (reader != txn) {
-                    txn->in_RW_conflicts.insert(reader);
+                    txn->in_RW_conflicts[key.region].insert(reader);
                 }
             }
 
@@ -100,11 +100,13 @@ public:
             return aborted_txns;
         }
 
-        for (const auto& b : txn->in_RW_conflicts) {
+        uint32_t local_region = txn->home_region_id;
+
+        for (const auto& b : txn->in_RW_conflicts[local_region]) {
             if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
             bool chain_found = false;
-            for (const auto& a : b->in_RW_conflicts) {
+            for (const auto& a : b->in_RW_conflicts[local_region]) {
                 if (a && a != b && a->status != TxnStatus::ABORTED) {
                     chain_found = true;
                     break;
@@ -115,14 +117,14 @@ public:
                 if (b->status == TxnStatus::PREPARED) {
                     txn->status = TxnStatus::ABORTED;
                     txn->is_aborted = true;
-                    txn->in_RW_conflicts.clear();
+                    txn->clear_in_RW_conflicts();
                     releaseLocks(txn);
                     aborted_txns.insert(txn);
                     return aborted_txns;
                 } else {
                     b->status = TxnStatus::ABORTED;
                     b->is_aborted = true;
-                    b->in_RW_conflicts.clear();
+                    b->clear_in_RW_conflicts();
                     releaseLocks(b);
                     aborted_txns.insert(b);
                 }

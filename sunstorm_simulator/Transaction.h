@@ -33,7 +33,7 @@ struct Transaction {
     std::vector<Key> write_keys;
 
     std::map<uint32_t, double> kRWSetRegionToSnapshot;
-    std::unordered_set<std::shared_ptr<Transaction>> in_RW_conflicts;
+    std::vector<std::unordered_set<std::shared_ptr<Transaction>>> in_RW_conflicts;
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
@@ -45,7 +45,8 @@ struct Transaction {
                 std::vector<Key> r_keys = {},
                 std::vector<Key> w_keys = {},
                 double start_time = 0.0,
-                size_t cat_idx = 0)
+                size_t cat_idx = 0,
+                size_t num_regions = 1)
         : txn_id(id),
           category_index(cat_idx),
           home_region_id(cat.home_region_id),
@@ -54,7 +55,14 @@ struct Transaction {
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),
+          in_RW_conflicts(num_regions),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
           attempt_count(1) {}
+
+    void clear_in_RW_conflicts() {
+        for (auto& set : in_RW_conflicts) {
+            set.clear();
+        }
+    }
 };
