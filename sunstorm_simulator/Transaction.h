@@ -3,12 +3,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 #include "Key.h"
 #include "TxnCategory.h"
 
 using TxnId = uint64_t;
+
+enum class TxnStatus {
+    ACTIVE,
+    PREPARED,
+    ABORTED,
+    COMMITTED
+};
 
 struct Transaction {
     TxnId txn_id{0};
@@ -17,12 +26,14 @@ struct Transaction {
     const double start_timestamp{0.0};
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
+    TxnStatus status{TxnStatus::ACTIVE};
 
     TxnCategory category;
     std::vector<Key> read_keys;
     std::vector<Key> write_keys;
 
     std::map<uint32_t, double> kRWSetRegionToSnapshot;
+    std::unordered_set<std::shared_ptr<Transaction>> in_RW_conflicts;
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
@@ -39,6 +50,7 @@ struct Transaction {
           category_index(cat_idx),
           home_region_id(cat.home_region_id),
           start_timestamp(start_time),
+          status(TxnStatus::ACTIVE),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),

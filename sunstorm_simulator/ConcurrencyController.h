@@ -29,6 +29,56 @@ public:
         }
     }
 
+    void RequestRead_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+        if (!txn) return;
+
+        ReadSnapshot(txn, t_now_ms);
+
+        for (const auto& key : txn->read_keys) {
+            // Only the local dependencies can be marked at this time.
+            if (key.region != txn->home_region_id) {
+                continue;
+            }
+
+            auto& lock_data = lock_table[key];
+
+            lock_data.readers_local.insert(txn);
+
+            size_t total_writers = lock_data.writers_local.size();
+            size_t inactive_writers = 0;
+
+            for (const auto& writer : lock_data.writers_local) {
+                bool is_active_or_prepared = writer && (writer->status == TxnStatus::ACTIVE || writer->status == TxnStatus::PREPARED);
+                if (!is_active_or_prepared) {
+                    inactive_writers++;
+                } else if (writer != txn) {
+                    writer->in_RW_conflicts.insert(txn);
+                }
+            }
+
+            if (total_writers > 0 && (static_cast<double>(inactive_writers) / static_cast<double>(total_writers)) > 0.20) {
+                lock_data.cleanupWritersLocal();
+            }
+        }
+    }
+
+    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+        for (const auto& key : txn->read_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.readers_local.erase(txn);
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.writers_local.erase(txn);
+            }
+        }
+    }
+
+private:
     void ReadSnapshot(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
         if (!txn) return;
         for (uint32_t r = 0; r < num_regions; ++r) {
@@ -38,9 +88,5 @@ public:
                 txn->kRWSetRegionToSnapshot[r] = t_now_ms - (kWRTTMs / 2.0);
             }
         }
-    }
-
-    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
     }
 };
