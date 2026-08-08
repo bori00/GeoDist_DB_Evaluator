@@ -36,7 +36,6 @@ struct Transaction {
     int attempt_count{1};
 
     std::unordered_set<std::shared_ptr<Transaction>> in_RW_conflicts;
-    std::unordered_set<std::shared_ptr<Transaction>> out_RW_conflicts;
 
     Transaction() = default;
     Transaction(TxnId id,

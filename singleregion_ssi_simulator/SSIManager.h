@@ -27,6 +27,22 @@ public:
         }
     }
 
+    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+        for (const auto& key : txn->read_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.readers.erase(txn);
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.writers.erase(txn);
+            }
+        }
+    }
+
     void readRequest(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
 
@@ -44,7 +60,6 @@ public:
                     inactive_writers++;
                 } else if (writer != txn) {
                     writer->in_RW_conflicts.insert(txn);
-                    txn->out_RW_conflicts.insert(writer);
                 }
             }
 
@@ -71,7 +86,6 @@ public:
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
-                    reader->out_RW_conflicts.insert(txn);
                 }
             }
 
@@ -104,11 +118,15 @@ public:
                 if (b->status == TxnStatus::PREPARED) {
                     txn->status = TxnStatus::ABORTED;
                     txn->is_aborted = true;
+                    txn->in_RW_conflicts.clear();
+                    releaseLocks(txn);
                     aborted_txns.insert(txn);
                     return aborted_txns;
                 } else {
                     b->status = TxnStatus::ABORTED;
                     b->is_aborted = true;
+                    b->in_RW_conflicts.clear();
+                    releaseLocks(b);
                     aborted_txns.insert(b);
                 }
             }

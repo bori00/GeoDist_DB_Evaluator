@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -172,18 +173,16 @@ public:
     SSISimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
 
-    const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const {
-        return transactions_;
-    }
-
     double GetUnfinishedAttempt1TimespanEnd() const {
-        while (first_unfinished_initial_txn_idx_ < initial_txns_.size() &&
-               attempt1_finished_txn_ids_.find(initial_txns_[first_unfinished_initial_txn_idx_]->txn_id) != attempt1_finished_txn_ids_.end()) {
-            first_unfinished_initial_txn_idx_++;
+        while (!initial_txns_.empty() &&
+               attempt1_finished_txn_ids_.find(initial_txns_.front().first) != attempt1_finished_txn_ids_.end()) {
+            attempt1_finished_txn_ids_.erase(initial_txns_.front().first);
+            initial_txns_.pop_front();
         }
 
-        if (first_unfinished_initial_txn_idx_ < initial_txns_.size()) {
-            return initial_txns_[first_unfinished_initial_txn_idx_]->original_start_time_ms - 1.0;
+        if (!initial_txns_.empty()) {
+            std::cout << "Fist unfinished " << initial_txns_.front().second << std::endl;
+            return initial_txns_.front().second - 1.0;
         }
 
         return current_time_;
@@ -446,11 +445,9 @@ public:
         converged_t_start_ = 0.0;
         converged_t_end_ = 0.0;
         status_ = SSISimulationStatus::NOT_CONVERGED;
-        transactions_.clear();
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
-        first_unfinished_initial_txn_idx_ = 0;
 
         while (!events_.empty()) {
             events_.pop();
@@ -482,8 +479,7 @@ public:
             switch (event.type) {
                 case SSIEventType::TxnArrival: {
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
-                    transactions_.push_back(txn);
-                    initial_txns_.push_back(txn);
+                    initial_txns_.push_back({txn->txn_id, txn->original_start_time_ms});
 
                     if (workload.kTxnPerSecond > 0.0) {
                         double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
@@ -540,6 +536,8 @@ public:
                     if (txn->status == TxnStatus::PREPARED) {
                         txn->status = TxnStatus::COMMITTED;
                         txn->end_timestamp = current_time_;
+                        txn->in_RW_conflicts.clear();
+                        ssi_manager.releaseLocks(txn);
 
                         if (txn->attempt_count == 1) {
                             attempt1_finished_txn_ids_.insert(txn->txn_id);
@@ -571,7 +569,6 @@ public:
                     );
                     new_txn->attempt_count = ab->attempt_count + 1;
 
-                    transactions_.push_back(new_txn);
 
                     double half_read_time = workload.read_time_ms / 2.0;
                     events_.push(SSIEvent{current_time_ + half_read_time, SSIEventType::ReadLocksPhase, new_txn});
@@ -610,16 +607,15 @@ private:
     double converged_t_start_{0.0};
     double converged_t_end_{0.0};
     SSISimulationStatus status_{SSISimulationStatus::NOT_CONVERGED};
-    std::vector<std::shared_ptr<Transaction>> transactions_;
-    std::vector<std::shared_ptr<Transaction>> initial_txns_;
-    std::unordered_set<TxnId> attempt1_finished_txn_ids_;
+    mutable std::deque<std::pair<TxnId, double>> initial_txns_;
+    mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<SSIEvent, std::vector<SSIEvent>, SSIEventPriorityCompare> events_;
     std::vector<SSIAttemptRecord> attempt_records_;
-    mutable size_t first_unfinished_initial_txn_idx_{0};
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
-
+        txn->in_RW_conflicts.clear();
+        ssi_manager.releaseLocks(txn);
         if (txn->attempt_count == 1) {
             attempt1_finished_txn_ids_.insert(txn->txn_id);
         }
