@@ -129,6 +129,13 @@ public:
             check_field(cat_val, "weight", "category object");
             check_field(cat_val, "access_patterns", "category object");
 
+            if (!cat_val.isMember("home_region_id") && !cat_val.isMember("home_region")) {
+                throw std::runtime_error("Missing required field 'home_region_id' in category object");
+            }
+            uint32_t home_region_id = cat_val.isMember("home_region_id")
+                ? cat_val["home_region_id"].asUInt()
+                : cat_val["home_region"].asUInt();
+
             if (!cat_val["access_patterns"].isArray()) {
                 throw std::runtime_error("Field 'access_patterns' in category object must be an array");
             }
@@ -186,7 +193,7 @@ public:
                 }
             }
 
-            TxnCategory category(std::move(patterns));
+            TxnCategory category(home_region_id, std::move(patterns));
             cat_list.push_back({category, weight});
         }
 
