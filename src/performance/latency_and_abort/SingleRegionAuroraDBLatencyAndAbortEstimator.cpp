@@ -85,8 +85,9 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     size_t num_txns = kWorkload.kTxnTypes.size();
     double D_b = success_latencies_in_DB_[txn_B_idx]->GetAverage();
 
-    // 1. Term 1: P(there exists an RW antidependency T_a -> T_b)
-    // P_in = 1 - \prod_A (1 - P_RW(A, B))^(R_A * (D_a + D_b))
+    // Phase-aware window refinement: T_a acquires SIREAD locks halfway through its read phase and holds them
+    // until commit (duration: D_a - 0.5 * ReadTime_A). For T_b's write at pre_commit_B to hit T_a's active lock,
+    // T_a must start in a window of length W_in = D_a - 0.5 * ReadTime_A.
     double p_no_in = 1.0;
     for (size_t a_idx = 0; a_idx < num_txns; ++a_idx) {
         const auto& txn_A = kWorkload.kTxnTypes[a_idx].kTxnType;
@@ -95,26 +96,33 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
         
         ConflictProbability cp = GetConflictProbability(a_idx, txn_B_idx);
         double p_rw = cp.prob_rw;
-        double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, D_a + D_b);
+
+        double W_in = D_a - 0.5 * kEnvironment.kInRegionTxnReadTimeMs;
+        if (W_in < 0.0) W_in = 0.0;
+
+        double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, W_in);
         p_no_in *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_A);
     }
     double p_in = 1.0 - p_no_in;
 
     // 2 & 3. Term 2 & 3: Outgoing RW antidependency (T_b -> T_c) and commit probability
+    // P_out_and_commit = 1 - \prod_C (1 - P_RW(B, C))^(R_C * W_out_commit)
+    // Phase-aware window refinement: T_b acquires SIREAD locks at 0.5 * ReadTime_B and reaches commit at pre_commit_B.
+    // For T_c to form an outgoing RW anti-dependency T_b -> T_c AND commit before T_b finishes, T_c's commit timestamp
+    // must fall between T_b's read lock acquisition and T_b's commit check. This defines an arrival window length of:
+    // W_out_commit = pre_commit_B - 0.5 * ReadTime_B, replacing the pessimistic D_c + pre_commit_B - pre_commit_C formula.
     double p_no_out_and_commit = 1.0;
+    double W_out_commit = pre_commit_in_DB_latencies_ms_[txn_B_idx] - 0.5 * kEnvironment.kInRegionTxnReadTimeMs;
+    if (W_out_commit < 0.0) W_out_commit = 0.0;
+
     for (size_t c_idx = 0; c_idx < num_txns; ++c_idx) {
         const auto& txn_C = kWorkload.kTxnTypes[c_idx].kTxnType;
-        double D_c = success_latencies_in_DB_[c_idx]->GetAverage();
         double R_C = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[c_idx].kProportion;
         
         ConflictProbability cp = GetConflictProbability(txn_B_idx, c_idx);
         double p_rw = cp.prob_rw;
 
-        // For C to be concurrent with B, and still commit earlier than B, it must have started at most before B started
-        // and at least pre_commit_time_C before the commit time of B. This results in a time interval of length
-        // D_C + pre_commit_time_B - pre_commit_time_C.
-        double nr_concurrent_earlier_commit_C = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_C, D_c + pre_commit_in_DB_latencies_ms_[txn_B_idx] - pre_commit_in_DB_latencies_ms_[c_idx]);
-
+        double nr_concurrent_earlier_commit_C = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_C, W_out_commit);
         p_no_out_and_commit *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_earlier_commit_C);
     }
     double p_out_and_commit = 1.0 - p_no_out_and_commit;
