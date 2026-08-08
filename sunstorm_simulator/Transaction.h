@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 #include "Key.h"
@@ -20,6 +21,8 @@ struct Transaction {
     TxnCategory category;
     std::vector<Key> read_keys;
     std::vector<Key> write_keys;
+
+    std::map<uint32_t, double> kRWSetRegionToSnapshot;
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};

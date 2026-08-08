@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -10,17 +11,31 @@
 
 class ConcurrencyController {
 public:
+    uint32_t num_regions{0};
+    double kWRTTMs{0.0};
     std::unordered_map<Key, LockData> lock_table;
 
     ConcurrencyController() = default;
 
-    explicit ConcurrencyController(const Database& db) {
+    explicit ConcurrencyController(const Database& db, double wrtt_ms = 0.0)
+        : num_regions(db.kNumRegions), kWRTTMs(wrtt_ms) {
         for (const auto& [table_name, table] : db.kTables) {
             for (uint32_t r = 0; r < db.kNumRegions; ++r) {
                 for (uint32_t id = 0; id < table.kNumKeysPerRegion; ++id) {
                     Key k{table_name, r, id};
                     lock_table[k] = LockData{};
                 }
+            }
+        }
+    }
+
+    void ReadSnapshot(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+        if (!txn) return;
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            if (r == txn->home_region_id) {
+                txn->kRWSetRegionToSnapshot[r] = t_now_ms;
+            } else {
+                txn->kRWSetRegionToSnapshot[r] = t_now_ms - (kWRTTMs / 2.0);
             }
         }
     }
