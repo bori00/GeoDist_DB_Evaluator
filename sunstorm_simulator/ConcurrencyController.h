@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <unordered_map>
 #include <vector>
 #include "Database.h"
@@ -89,6 +90,48 @@ public:
                 lock_data.cleanupReadersLocal();
             }
         }
+    }
+
+    std::set<std::shared_ptr<Transaction>> RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
+        std::set<std::shared_ptr<Transaction>> aborted_txns;
+        if (!txn) return aborted_txns;
+        if (txn->status == TxnStatus::ABORTED) {
+            txn->is_aborted = true;
+            return aborted_txns;
+        }
+
+        for (const auto& b : txn->in_RW_conflicts) {
+            if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
+
+            bool chain_found = false;
+            for (const auto& a : b->in_RW_conflicts) {
+                if (a && a != b && a->status != TxnStatus::ABORTED) {
+                    chain_found = true;
+                    break;
+                }
+            }
+
+            if (chain_found) {
+                if (b->status == TxnStatus::PREPARED) {
+                    txn->status = TxnStatus::ABORTED;
+                    txn->is_aborted = true;
+                    txn->in_RW_conflicts.clear();
+                    releaseLocks(txn);
+                    aborted_txns.insert(txn);
+                    return aborted_txns;
+                } else {
+                    b->status = TxnStatus::ABORTED;
+                    b->is_aborted = true;
+                    b->in_RW_conflicts.clear();
+                    releaseLocks(b);
+                    aborted_txns.insert(b);
+                }
+            }
+        }
+
+        txn->status = TxnStatus::PREPARED;
+        txn->is_aborted = false;
+        return aborted_txns;
     }
 
     void releaseLocks(const std::shared_ptr<Transaction>& txn) {
