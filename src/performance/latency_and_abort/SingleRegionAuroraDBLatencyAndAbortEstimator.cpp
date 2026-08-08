@@ -85,12 +85,9 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     size_t num_txns = kWorkload.kTxnTypes.size();
     double D_b = success_latencies_in_DB_[txn_B_idx]->GetAverage();
 
-    // 1. Term 1: P(there exists an RW antidependency T_a -> T_b)
-    // P_in = 1 - \prod_A (1 - P_RW(A, B))^(R_A * W_in)
     // Phase-aware window refinement: T_a acquires SIREAD locks halfway through its read phase and holds them
-    // until commit (duration: D_a - 0.5 * ReadTime_A). T_b acquires write locks at pre_commit_in_DB_B.
-    // Therefore, T_a and T_b can form an incoming RW anti-dependency T_a -> T_b over an exposure window
-    // of length W_in = (D_a - 0.5 * ReadTime_A) + pre_commit_B, rather than the pessimistic total-duration D_a + D_b.
+    // until commit (duration: D_a - 0.5 * ReadTime_A). For T_b's write at pre_commit_B to hit T_a's active lock,
+    // T_a must start in a window of length W_in = D_a - 0.5 * ReadTime_A.
     double p_no_in = 1.0;
     for (size_t a_idx = 0; a_idx < num_txns; ++a_idx) {
         const auto& txn_A = kWorkload.kTxnTypes[a_idx].kTxnType;
@@ -100,10 +97,8 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
         ConflictProbability cp = GetConflictProbability(a_idx, txn_B_idx);
         double p_rw = cp.prob_rw;
 
-        double lock_hold_duration_A = D_a - 0.5 * kEnvironment.kInRegionTxnReadTimeMs;
-        if (lock_hold_duration_A < 0.0) lock_hold_duration_A = 0.0;
-        double write_acquire_offset_B = pre_commit_in_DB_latencies_ms_[txn_B_idx];
-        double W_in = lock_hold_duration_A + write_acquire_offset_B;
+        double W_in = D_a - 0.5 * kEnvironment.kInRegionTxnReadTimeMs;
+        if (W_in < 0.0) W_in = 0.0;
 
         double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, W_in);
         p_no_in *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_A);
