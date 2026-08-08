@@ -1,19 +1,19 @@
 # Refinements to Single-Region SSI Analytical Model
 
-This document details the analytical model refinements implemented in [`SingleRegionAuroraDBLatencyAndAbortEstimator`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp). The updates refine the contention window calculations in [`SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability`](file:///home/bori/Documents/Thesis/GeoDist_DB_Evaluator/src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp#L80-L136) used to estimate transaction abort probabilities under Serializable Snapshot Isolation (SSI) in a single-region database (e.g., Amazon Aurora DB).
+This document details the analytical model refinements implemented in `SingleRegionAuroraDBLatencyAndAbortEstimator`. The updates refine the contention window calculations in `SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability` used to estimate transaction abort probabilities under Serializable Snapshot Isolation (SSI) in a single-region database (e.g., Amazon Aurora DB).
 
 ---
 
 ## 1. Background & Concurrency Control Physics
 
-Under PostgreSQL/Aurora-style Serializable Snapshot Isolation (SSI), transactions track read-write anti-dependencies ($rw$-antidependencies). A transaction $T_b$ is aborted at commit time if it acts as a pivot in a dangerous structure:
+Under PostgreSQL/Aurora-style Serializable Snapshot Isolation (SSI), transactions track read-write anti-dependencies ($rw$-antidependencies). A transaction $T_b$ is aborted if it acts as a pivot in a dangerous structure:
 $$T_a \xrightarrow{rw} T_b \xrightarrow{rw} T_c$$
-where $T_c$ has already committed before $T_b$ reaches its commit evaluation phase.
+where $T_c$ attempts to commit before $T_b$ reaches its commit evaluation phase.
 
 The probability of $T_b$ aborting is modeled as the joint probability of having an incoming $rw$-antidependency ($P_{\text{in}}$) and an outgoing $rw$-antidependency to a transaction that commits before $T_b$ ($P_{\text{out\_and\_commit}}$):
 $$P_{\text{abort}}(T_b) = P_{\text{in}} \times P_{\text{out\_and\_commit}}$$
 
-To accurately evaluate these probabilities using Poisson arrival processes, the analytical estimator requires precise exposure window durations ($W_{\text{in}}$ and $W_{\text{out\_and\_commit}}$) during which concurrent transactions can form these dependencies.
+To accurately evaluate these probabilities using Poisson arrival processes, the analytical estimator requires precise exposure window durations ($W_{\text{in}}$ and $W_{\text{out\_and\_commit}}$) during which concurrent transactions can form these dependencies. We use this exposure window to estimate how many transactions were active at the given time and how many of these could have potentially formed an RW antidependency with transaction B.
 
 ---
 
@@ -52,6 +52,5 @@ To accurately evaluate these probabilities using Poisson arrival processes, the 
 
 ## 3. Summary of Impact
 
-By replacing coarse transaction-duration bounds with phase-aware lock acquisition and commit evaluation intervals:
-1. **Phase-Aware Lock Lifecycles**: The model correctly reflects that locks are acquired and released at distinct phases within transaction execution rather than instantaneously at startup.
-2. **Precise SSI Vulnerability Window**: The outgoing commit condition directly mirrors the database engine's validation check window, establishing a physically faithful analytical formulation for single-region SSI databases.
+* By replacing coarse transaction-duration bounds with phase-aware lock acquisition and commit evaluation intervals, the model correctly reflects that locks are acquired and released at distinct phases within transaction execution rather than instantaneously at startup.
+* In practice, we expect that the new model will predict lower abort rates than the previous one.
