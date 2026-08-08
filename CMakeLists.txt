@@ -179,6 +179,21 @@ add_executable(dsql_eval_batch
 
 target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
 
+add_executable(ssi_eval_batch
+        singleregion_ssi_simulator/main_eval_ssi_batch.cpp
+        singleregion_ssi_simulator/TxnCategory.h
+        singleregion_ssi_simulator/Table.h
+        singleregion_ssi_simulator/Database.h
+        singleregion_ssi_simulator/SSIManager.h
+        singleregion_ssi_simulator/SSILockData.h
+        singleregion_ssi_simulator/TxnTableDataAccessPattern.h
+        singleregion_ssi_simulator/Key.h
+        singleregion_ssi_simulator/Transaction.h
+        singleregion_ssi_simulator/Workload.h
+        singleregion_ssi_simulator/SSISimulator.h)
+
+target_link_libraries(ssi_eval_batch PRIVATE PkgConfig::JSONCPP)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(

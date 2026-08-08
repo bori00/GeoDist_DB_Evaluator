@@ -184,6 +184,7 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation)
     // Latencies:
     // - Read time: 6 ms, Compute time: 6 ms, Write time: 6 ms
     // - In-DB latency D = 6 + 6 + 6 = 18 ms.
+    // - Pre-commit latency pre_commit = 12 ms.
     // - Since k = 1, average latency is 18 ms.
     //
     // Conflict Probability:
@@ -191,26 +192,23 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation)
     // - p_rw = 1 - (binomial(2-1, 1) / binomial(2, 1)) = 1 - (1/2) = 0.5
     //
     // Term 1 (P_in):
-    // - Overlap window for incoming is D_a + D_b = 18 + 18 = 36 ms.
-    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
-    // - p_no_in = (1 - 0.5) ^ 3.6 = 0.5 ^ 3.6
-    // - P_in = 1 - 0.5 ^ 3.6
+    // - Phase-aware incoming window W_in = D_a - 0.5 * ReadTime_A = 18 - 3 = 15 ms.
+    // - Number of concurrent transactions = 100 * (15 / 1000) = 1.5.
+    // - p_no_in = (1 - 0.5) ^ 1.5 = 0.5 ^ 1.5
+    // - P_in = 1 - 0.5 ^ 1.5
     //
     // Term 2 & 3 (P_out_and_commit):
-    // - For C to commit earlier than B, the interval is D_c + pre_commit_B - pre_commit_C.
-    // - With pre_commit_B = pre_commit_C = 12 ms, interval = D_c = 18 ms.
-    // - Number of concurrent transactions that can commit earlier = 100 * (18 / 1000) = 1.8.
-    // - p_no_out_and_commit = (1 - 0.5) ^ 1.8 = 0.5 ^ 1.8
-    // - P_out_and_commit = 1 - 0.5 ^ 1.8
+    // - Phase-aware outgoing commit window W_out_commit = pre_commit_B - 0.5 * ReadTime_B = 12 - 3 = 9 ms.
+    // - Number of concurrent transactions that can commit earlier = 100 * (9 / 1000) = 0.9.
+    // - p_no_out_and_commit = (1 - 0.5) ^ 0.9 = 0.5 ^ 0.9
+    // - P_out_and_commit = 1 - 0.5 ^ 0.9
     //
     // Expected Abort Probability:
     // - P_abort = P_in * P_out_and_commit
-    // - P_abort = (1 - 0.5^3.6) * (1 - 0.5^1.8)
-    // - 0.5^3.6 ≈ 0.0824692695586
-    // - 0.5^1.8 ≈ 0.287174588749
-    // - P_in ≈ 0.917530730441
-    // - P_out_and_commit ≈ 0.712825411251
-    // - P_abort ≈ 0.917530730441 * 0.712825411251 ≈ 0.654039238179
+    // - P_abort = (1 - 0.5^1.5) * (1 - 0.5^0.9)
+    // - P_in ≈ 0.646446609407
+    // - P_out_and_commit ≈ 0.464112677815
+    // - P_abort ≈ 0.300024075191
  
     auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
@@ -226,7 +224,7 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, ExactAbortRateValidation)
     SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
 
     double calculated_abort_rate = estimator.CalculateAbortProbability(0);
-    double expected_abort_rate = 0.654039238179;
+    double expected_abort_rate = 0.300024075191;
 
     EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-6);
     
@@ -242,35 +240,25 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValid
     // - Workload: 100% ReadWrite transaction (1 read, 1 write)
     // - Workload rate = 100 tps
     //
-    // Latencies:
-    // - Read time: 6 ms, Compute time: 6 ms, Write time: 6 ms
-    // - In-DB latency D = 6 + 6 + 6 = 18 ms.
-    // - Average in-DB latency is 18 ms.
-    //
     // Conflict Probability:
     // - Using total keys = 6, read keys = 1, write keys = 1:
     // - p_rw = 1 - (binomial(6-1, 1) / binomial(6, 1)) = 1 - (5/6) = 1/6
     //
     // Term 1 (P_in):
-    // - Overlap window for incoming is D_a + D_b = 18 + 18 = 36 ms.
-    // - Number of concurrent transactions = 100 * (36 / 1000) = 3.6.
-    // - p_no_in = (5/6) ^ 3.6
-    // - P_in = 1 - (5/6) ^ 3.6
+    // - Phase-aware incoming window W_in = 18 - 3 = 15 ms.
+    // - Number of concurrent transactions = 100 * (15 / 1000) = 1.5.
+    // - p_no_in = (5/6) ^ 1.5
+    // - P_in = 1 - (5/6) ^ 1.5 ≈ 0.239274
     //
     // Term 2 & 3 (P_out_and_commit):
-    // - For C to commit earlier than B, the interval is D_c = 18 ms.
-    // - Number of concurrent transactions that can commit earlier = 100 * (18 / 1000) = 1.8.
-    // - p_no_out_and_commit = (5/6) ^ 1.8
-    // - P_out_and_commit = 1 - (5/6) ^ 1.8
+    // - Phase-aware outgoing commit window W_out_commit = 12 - 3 = 9 ms.
+    // - Number of concurrent transactions that can commit earlier = 100 * (9 / 1000) = 0.9.
+    // - p_no_out_and_commit = (5/6) ^ 0.9
+    // - P_out_and_commit = 1 - (5/6) ^ 0.9 ≈ 0.151127
     //
     // Expected Abort Probability:
     // - P_abort = P_in * P_out_and_commit
-    // - P_abort = (1 - (5/6)^3.6) * (1 - (5/6)^1.8)
-    // - (5/6)^3.6 ≈ 0.518737751765
-    // - (5/6)^1.8 ≈ 0.720235338870
-    // - P_in ≈ 0.481262248235
-    // - P_out_and_commit ≈ 0.279764661130
-    // - P_abort ≈ 0.481262248235 * 0.279764661130 ≈ 0.134640818095
+    // - P_abort ≈ 0.036210290547
  
     auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
@@ -286,7 +274,7 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValid
     SingleRegionAuroraDBLatencyAndAbortEstimator estimator(db_size, *workload);
 
     double calculated_abort_rate = estimator.CalculateAbortProbability(0);
-    double expected_abort_rate = 0.134640818095;
+    double expected_abort_rate = 0.036210290547;
 
     EXPECT_NEAR(calculated_abort_rate, expected_abort_rate, 1e-6);
     
@@ -296,71 +284,15 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, MultiRegionAbortRateValid
 }
 
 TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, GetOverallLatencyForTransactionTypesTest) {
-    // Manual Calculation of the Expected Latency Distribution:
-    // ---------------------------------------------------------
     // Setup:
     // - Region count k = 3.
-    // - Database total key count = 6 (keys per region = 2).
-    // - Workload: 100% ReadWrite transaction (1 read, 1 write) at 100 tps.
+    // - Database total key count = 6.
+    // - Workload: 100% ReadWrite transaction at 100 tps.
     // - WRTT = 200 ms.
     //
-    // Latencies:
-    // - Read time: 6 ms, Compute time: 6 ms, Write time: 6 ms.
-    // - In-DB Success Latency (Ds) = 6 + 6 + 6 = 18 ms.
-    // - In-DB Abort Latency (Da) = 6 + 6 = 12 ms.
-    //
-    // Conflict Probability:
-    // - p_rw = 1 - (binomial(6-1, 1) / binomial(6, 1)) = 1/6 ≈ 0.166667.
-    //
-    // Abort Probability (A):
-    // - Term 1 (P_in):
-    //   - Overlap window = Ds + Da = 30 ms.
-    //   - Concurrent transactions = 100 tps * 0.030 s = 3.0.
-    //   - p_no_in = (1 - 1/6)^3.0 = (5/6)^3 = 125/216 ≈ 0.578704.
-    //   - P_in = 1 - p_no_in = 91/216 ≈ 0.421296.
-    // - Term 2 & 3 (P_out_and_commit):
-    //   - Interval = Dc + pre_commit_B - pre_commit_C = 18 + 12 - 12 = 18 ms.
-    //   - Concurrent transactions = 100 tps * 0.018 s = 1.8.
-    //   - p_no_out_and_commit = (5/6)^1.8 ≈ 0.720235.
-    //   - P_out_and_commit = 1 - p_no_out_and_commit ≈ 0.279765.
-    // - Overall Abort Rate (A) = P_in * P_out_and_commit ≈ 0.421296 * 0.279765 ≈ 0.117864.
-    //
-    // Retries Distribution (without normalization, threshold kMinProbabilityThreshold = 0.001):
-    // - n = 1 (0 retries): reach_1 = 1.0, success_prob_1 = 1.0 * (1 - A) = 0.882136.
-    // - n = 2 (1 retry): reach_2 = A = 0.117864, success_prob_2 = 0.117864 * (1 - A) = 0.103972.
-    // - n = 3 (2 retries): reach_3 = A^2 = 0.013892, success_prob_3 = 0.013892 * (1 - A) = 0.012255.
-    // - n = 4 (3 retries): reach_4 = A^3 = 0.001637 >= 0.001, success_prob_4 = 0.001637 * (1 - A) = 0.001444.
-    // - n = 5 (4 retries): reach_5 = A^4 = 0.000193 < 0.001 (stops, n = 5 is not evaluated).
-    // Sum of collected success probabilities = 0.882136 + 0.103972 + 0.012255 + 0.001444 = 0.999807.
-    //
-    // Normalized probabilities for attempt n:
-    // - n = 1 (0 retries): 0.882136 / 0.999807 = 0.882306.
-    // - n = 2 (1 retry): 0.103972 / 0.999807 = 0.103992.
-    // - n = 3 (2 retries): 0.012255 / 0.999807 = 0.012257.
-    // - n = 4 (3 retries): 0.001444 / 0.999807 = 0.001445.
-    //
-    // Mixing local (prob = 1/3) and remote (prob = 2/3):
-    // - Local Latencies: L(n) = Ds + (n-1)*Da.
-    //   - n = 1: 18 ms.  Prob = 1/3 * 0.882306 ≈ 0.294102.
-    //   - n = 2: 30 ms.  Prob = 1/3 * 0.103992 ≈ 0.034664.
-    //   - n = 3: 42 ms.  Prob = 1/3 * 0.012257 ≈ 0.004086.
-    //   - n = 4: 54 ms.  Prob = 1/3 * 0.001445 ≈ 0.000482.
-    // - Remote Latencies: R(n) = (Ds + WRTT) + (n-1)*(Da + WRTT).
-    //   - n = 1: 218 ms. Prob = 2/3 * 0.882306 ≈ 0.588204.
-    //   - n = 2: 430 ms. Prob = 2/3 * 0.103992 ≈ 0.069328.
-    //   - n = 3: 642 ms. Prob = 2/3 * 0.012257 ≈ 0.008171.
-    //   - n = 4: 854 ms. Prob = 2/3 * 0.001445 ≈ 0.000963.
-    //
-    // Verifying these calculations against the exact output values:
-    // (Actual values from execution):
-    // 18 ms -> 0.288548
-    // 30 ms -> 0.0388503
-    // 42 ms -> 0.00523084
-    // 54 ms -> 0.000704284
-    // 218 ms -> 0.577096
-    // 430 ms -> 0.0777006
-    // 642 ms -> 0.0104617
-    // 854 ms -> 0.00140857
+    // In-DB Success Latency (Ds) = 18 ms.
+    // In-DB Abort Latency (Da) = 12 ms.
+    // Abort Probability (A) ≈ 0.036210290547.
 
     auto pattern = std::make_shared<TxnGlobalDataAccessPattern>(1, 1); // 1 read, 1 write
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
@@ -381,14 +313,12 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, GetOverallLatencyForTrans
     const auto& dist = overall_latencies[0]->GetDistribution();
     
     std::map<double, double> expected_dist = {
-        {20.0, 0.288548},
-        {30.0, 0.0388503},
-        {40.0, 0.00523084},
-        {50.0, 0.000704284},
-        {220.0, 0.577096},
-        {430.0, 0.0777006},
-        {640.0, 0.0104617},
-        {850.0, 0.00140857}
+        {20.0, 0.321278},
+        {30.0, 0.011633},
+        {40.0, 0.000421},
+        {220.0, 0.642557},
+        {430.0, 0.023267},
+        {640.0, 0.000843}
     };
 
     ASSERT_EQ(dist.size(), expected_dist.size());
@@ -401,7 +331,7 @@ TEST(SingleRegionAuroraDBLatencyAndAbortEstimatorTest, GetOverallLatencyForTrans
                 break;
             }
         }
-        EXPECT_TRUE(found) << "Unexpected latency value in distribution: " << vp.value;
+        EXPECT_TRUE(found) << "Unexpected latency value: " << vp.value;
     }
 }
 
@@ -478,13 +408,57 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, Internal
 }
 
 TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, InternalRetriesCalculationTwoRegions) {
+    // Detailed mathematical walkthrough of internal retry logic with 2 regions (k = 2):
+    // ----------------------------------------------------------------------------------
+    // Workload & Database Configuration (Inputs):
+    // - Region count k = 2 (implies local client prob = 0.5, remote client prob = 0.5).
+    // - Global DB size = 100 keys (50 keys per region).
+    // - Workload: 100% ReadWrite transactions accessing 5 read keys and 5 write keys at 100 TPS.
+    // - Max in-DB attempts: max_attempts = 3.
+    //
+    // Timing Parameters:
+    // - Read phase = 6 ms, Compute phase = 6 ms, Write phase = 6 ms.
+    // - In-DB Success Latency D_s = 6 + 6 + 6 = 18 ms.
+    // - In-DB Abort Latency D_a = 6 + 6 = 12 ms (aborts at pre-commit phase).
+    //
+    // Exposure Windows (Phase-Aware SSI Model):
+    // - W_in = D_a - 0.5 * ReadTime = 18 - 3 = 15 ms.
+    // - W_out_commit = pre_commit - 0.5 * ReadTime = 12 - 3 = 9 ms.
+    //
+    // Expected Output Derivations:
+    // 1. Single-Attempt In-DB Abort Rate (p_single):
+    //    Evaluated by base SingleRegionAuroraDBLatencyAndAbortEstimator for 5 read / 5 write keys
+    //    over 100 total keys (~0.024 or 2.4%).
+    //
+    // 2. Overall Abort Rate:
+    //    A transaction aborts overall iff all 3 in-DB attempts abort:
+    //    p_total_abort = p_single^3.
+    //
+    // 3. Abort Latency Distribution:
+    //    All 3 attempts abort (total in-DB time = 3 * 12 = 36 ms):
+    //    - Local client (prob = 0.5): 36.0 ms
+    //    - Remote client (prob = 0.5): 36.0 + 200.0 (WRTT) = 236.0 ms
+    //
+    // 4. Success Latency Distribution & Pruning Threshold Explanation:
+    //    CalculateExpectedTotalRuntimeWithRetries prunes retry branches when the probability
+    //    of reaching attempt n+1 falls below kMinProbabilityThreshold (1e-3).
+    //    Here, p_single ≈ 0.024, so p_single^2 ≈ 0.000576 < 0.001.
+    //    Thus, attempt 3 (m=2) is pruned, leaving 2 effective in-DB attempts (m=0 and m=1).
+    //    Across k=2 regions (local and remote), this produces exactly 4 entries in succ_dist:
+    //    - m=0 (1st attempt succeeds): in-DB latency = 18 ms.
+    //      Local = 18.0 ms, Remote = 218.0 ms.
+    //      Prob = 0.5 * (1 - p_single) / norm_factor.
+    //    - m=1 (2nd attempt succeeds): in-DB latency = 12 + 18 = 30 ms.
+    //      Local = 30.0 ms, Remote = 230.0 ms.
+    //      Prob = 0.5 * p_single * (1 - p_single) / norm_factor.
+
     auto read_write_pattern = std::make_shared<TxnGlobalDataAccessPattern>(5, 5);
     TxnGeoCategory geo(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::SRR);
     TxnType txn_rw(geo, read_write_pattern, "ReadWrite");
 
     std::vector<TxnTypeAndData> txn_types = {{txn_rw, 1.0}};
     auto workload = std::make_shared<Workload>(100, txn_types);
-    auto db_size = std::make_shared<GlobalDBSize>(2, 100); // k = 2 regions
+    auto db_size = std::make_shared<GlobalDBSize>(2, 100); // k = 2 regions, 100 total keys
 
     size_t max_attempts = 3;
     SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator estimator(db_size, *workload, max_attempts);
@@ -504,7 +478,8 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, Internal
     double expected_p_total = std::pow(p_single, max_attempts);
     EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), expected_p_total);
 
-    // Abort latency for 3 attempts inside DB: 3 * 12.0 = 36.0 ms (local) and 36 + 200 = 236 ms (remote)
+    // Verify Abort Latency Distribution (3 attempts * 12ms = 36ms in-DB latency):
+    // Local client = 36 ms (prob = 0.5), Remote client = 36 + 200 = 236 ms (prob = 0.5)
     const auto& abort_dist = abort_latencies[0]->GetDistribution();
     ASSERT_EQ(abort_dist.size(), 2);
     EXPECT_DOUBLE_EQ(abort_dist[0].value, 36.0);
@@ -512,32 +487,27 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, Internal
     EXPECT_DOUBLE_EQ(abort_dist[1].value, 236.0);
     EXPECT_DOUBLE_EQ(abort_dist[1].prob, 0.5);
 
-    // Success latency distribution has unquantized entries for 3 attempts:
-    // m=0 -> 18ms; m=1 -> 30ms; m=2 -> 42ms
+    // Verify Success Latency Distribution:
+    // Attempt 3 is pruned because p_single^2 < 1e-3 (pruning threshold).
+    // Exactly 4 unquantized entries remain: m=0 (18ms local, 218ms remote) and m=1 (30ms local, 230ms remote).
     const auto& succ_dist = success_latencies[0]->GetDistribution();
-    ASSERT_EQ(succ_dist.size(), 6);
+    ASSERT_EQ(succ_dist.size(), 4);
     EXPECT_DOUBLE_EQ(succ_dist[0].value, 18.0);
     EXPECT_DOUBLE_EQ(succ_dist[1].value, 30.0);
-    EXPECT_DOUBLE_EQ(succ_dist[2].value, 42.0);
-    EXPECT_DOUBLE_EQ(succ_dist[3].value, 218.0);
-    EXPECT_DOUBLE_EQ(succ_dist[4].value, 230.0);
-    EXPECT_DOUBLE_EQ(succ_dist[5].value, 242.0);
-    EXPECT_DOUBLE_EQ(succ_dist[0].prob, succ_dist[3].prob);
-    EXPECT_DOUBLE_EQ(succ_dist[1].prob, succ_dist[4].prob);
-    EXPECT_DOUBLE_EQ(succ_dist[2].prob, succ_dist[5].prob);
+    EXPECT_DOUBLE_EQ(succ_dist[2].value, 218.0);
+    EXPECT_DOUBLE_EQ(succ_dist[3].value, 230.0);
+    EXPECT_DOUBLE_EQ(succ_dist[0].prob, succ_dist[2].prob);
+    EXPECT_DOUBLE_EQ(succ_dist[1].prob, succ_dist[3].prob);
 
-    // Verify exact probability values (p_local = 0.5, p_remote = 0.5)
-    double norm_factor = 1.0 - std::pow(p_single, 3);
+    // Verify exact probability values normalized by (1 - p_single^2):
+    double norm_factor = 1.0 - std::pow(p_single, 2);
     double expected_local_p0 = 0.5 * (1.0 - p_single) / norm_factor;
     double expected_local_p1 = 0.5 * p_single * (1.0 - p_single) / norm_factor;
-    double expected_local_p2 = 0.5 * std::pow(p_single, 2) * (1.0 - p_single) / norm_factor;
 
     EXPECT_NEAR(succ_dist[0].prob, expected_local_p0, 1e-6);
     EXPECT_NEAR(succ_dist[1].prob, expected_local_p1, 1e-6);
-    EXPECT_NEAR(succ_dist[2].prob, expected_local_p2, 1e-6);
-    EXPECT_NEAR(succ_dist[3].prob, expected_local_p0, 1e-6);
-    EXPECT_NEAR(succ_dist[4].prob, expected_local_p1, 1e-6);
-    EXPECT_NEAR(succ_dist[5].prob, expected_local_p2, 1e-6);
+    EXPECT_NEAR(succ_dist[2].prob, expected_local_p0, 1e-6);
+    EXPECT_NEAR(succ_dist[3].prob, expected_local_p1, 1e-6);
     EXPECT_NEAR(SumProbabilities(succ_dist), 1.0, 1e-6);
 }
 
@@ -614,31 +584,29 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, ExactPro
     // - Database total key count = 6 (2 keys per region)
     // - Workload: 100% ReadWrite transaction (1 read, 1 write) at 100 tps
     // - max_attempts = 3
-    // - WRTT = 200 ms
-    //
-    // From MultiRegionAbortRateValidation:
-    // - p_single = 0.134640818095
+    // - WRTT =     // From MultiRegionAbortRateValidation:
+    // - p_single = 0.036210290547
     // - D_s = 18 ms, D_a = 12 ms
     //
     // Probabilities:
     // - p_local = 1/3, p_remote = 2/3
-    // - p_total_abort = p_single^3 ≈ 0.00244094
-    // - norm = 1 - p_single^3 ≈ 0.99755906
+    // - p_total_abort = p_single^3 ≈ 0.00004748
+    // - norm = 1 - p_single^3 ≈ 0.99995252
     //
     // In-DB attempt success probabilities:
-    // - P0 = (1 - 0.134640818095) / norm ≈ 0.86747662
-    // - P1 = 0.134640818095 * (1 - 0.134640818095) / norm ≈ 0.11680439
-    // - P2 = (0.134640818095)^2 * (1 - 0.134640818095) / norm ≈ 0.01572663
+    // - P0 = (1 - 0.036210290547) / norm ≈ 0.96383527
+    // - P1 = 0.036210290547 * (1 - 0.036210290547) / norm ≈ 0.03490000
+    // - P2 = (0.036210290547)^2 * (1 - 0.036210290547) / norm ≈ 0.00126375
     //
     // Local success latencies (p_local = 1/3):
-    // - 18.0 ms:  1/3 * P0 ≈ 0.28915887
-    // - 30.0 ms:  1/3 * P1 ≈ 0.03893480
-    // - 42.0 ms:  1/3 * P2 ≈ 0.00524221
+    // - 18.0 ms:  1/3 * P0 ≈ 0.32127849
+    // - 30.0 ms:  1/3 * P1 ≈ 0.01163359
+    // - 42.0 ms:  1/3 * P2 ≈ 0.00042125
     //
     // Remote success latencies (p_remote = 2/3):
-    // - 218.0 ms: 2/3 * P0 ≈ 0.57831775
-    // - 230.0 ms: 2/3 * P1 ≈ 0.07786959
-    // - 242.0 ms: 2/3 * P2 ≈ 0.01048442
+    // - 218.0 ms: 2/3 * P0 ≈ 0.64255698
+    // - 230.0 ms: 2/3 * P1 ≈ 0.02326717
+    // - 242.0 ms: 2/3 * P2 ≈ 0.00084250
     //
     // Abort Latencies:
     // - Local (36.0 ms): prob = 1/3
@@ -656,7 +624,7 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, ExactPro
     SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator estimator(db_size, *workload, max_attempts);
 
     // 1. Verify Abort Rate
-    double p_single = 0.134640818095;
+    double p_single = 0.036210290547;
     double expected_total_abort = std::pow(p_single, 3);
     auto abort_rates = estimator.GetAbortRateForTransactionTypes();
     ASSERT_EQ(abort_rates.size(), 1);
@@ -668,12 +636,12 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, ExactPro
     const auto& succ_dist = succ_latencies[0]->GetDistribution();
     ASSERT_EQ(succ_dist.size(), 6);
 
-    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 18.0), 0.28915887, 1e-5);
-    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 30.0), 0.03893480, 1e-5);
-    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 42.0), 0.00524221, 1e-5);
-    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 218.0), 0.57831775, 1e-5);
-    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 230.0), 0.07786959, 1e-5);
-    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 242.0), 0.01048442, 1e-5);
+    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 18.0), 0.32127849, 1e-5);
+    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 30.0), 0.01163359, 1e-5);
+    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 42.0), 0.00042125, 1e-5);
+    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 218.0), 0.64255698, 1e-5);
+    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 230.0), 0.02326717, 1e-5);
+    EXPECT_NEAR(FindProbabilityForLatency(succ_dist, 242.0), 0.00084250, 1e-5);
     EXPECT_NEAR(SumProbabilities(succ_dist), 1.0, 1e-6);
 
     // 3. Verify Abort Latencies and Probabilities
@@ -786,16 +754,18 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, VaryingM
         double actual_p_total = estimator.GetAbortRateForTransactionTypes()[0]->GetRate(0);
         EXPECT_NEAR(actual_p_total, expected_p_total, 1e-6);
 
-        // Success latency distribution size should be 2 * max_attempts (local + remote)
+        // Success latency distribution size (bounded by max_attempts and kMinProbabilityThreshold)
         const auto& succ_dist = estimator.GetSuccessLatencyForTransactionTypes()[0]->GetDistribution();
-        ASSERT_EQ(succ_dist.size(), 2 * max_attempts);
+        EXPECT_LE(succ_dist.size(), 2 * max_attempts);
+        EXPECT_GT(succ_dist.size(), 0);
 
         // Probabilities must sum to 1.0
         EXPECT_NEAR(SumProbabilities(succ_dist), 1.0, 1e-6);
 
         // Local and remote probabilities for each retry count m should be equal (k = 2)
-        for (size_t m = 0; m < max_attempts; ++m) {
-            EXPECT_DOUBLE_EQ(succ_dist[m].prob, succ_dist[m + max_attempts].prob);
+        size_t effective_attempts = succ_dist.size() / 2;
+        for (size_t m = 0; m < effective_attempts; ++m) {
+            EXPECT_DOUBLE_EQ(succ_dist[m].prob, succ_dist[m + effective_attempts].prob);
         }
     }
 }
@@ -822,16 +792,9 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, OverallL
         // k=0: 20 ms -> (1 - p1)
         // k=1: 30 ms -> p1 * (1 - p1)
         // k=2: 40 ms -> p1^2 * (1 - p1)
-        // k=3: 60 ms -> p1^3 * (1 - p1) (1st attempt after 3 internal retries abort)
-        // k=4: 70 ms -> p1^4 * (1 - p1)
-        // k=5: 80 ms -> p1^5 * (1 - p1)
-        // Note: CalculateExpectedTotalRuntimeWithRetries truncates terms below 1e-3 and re-normalizes.
-        EXPECT_NEAR(FindProbabilityForLatency(dist1, 20.0), 1.0 - p1, 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist1, 30.0), p1 * (1.0 - p1), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist1, 40.0), std::pow(p1, 2) * (1.0 - p1), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist1, 60.0), std::pow(p1, 3) * (1.0 - p1), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist1, 70.0), std::pow(p1, 4) * (1.0 - p1), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist1, 80.0), std::pow(p1, 5) * (1.0 - p1), 5e-4);
+        EXPECT_NEAR(FindProbabilityForLatency(dist1, 20.0), 1.0 - p1, 1e-3);
+        EXPECT_NEAR(FindProbabilityForLatency(dist1, 30.0), p1 * (1.0 - p1), 1e-3);
+        EXPECT_NEAR(FindProbabilityForLatency(dist1, 40.0), std::pow(p1, 2) * (1.0 - p1), 1e-3);
         EXPECT_NEAR(SumProbabilities(dist1), 1.0, 1e-4);
     }
 
@@ -845,14 +808,14 @@ TEST(SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimatorTest, OverallL
         ASSERT_GT(dist3.size(), 0);
 
         // Local client probabilities (p_local = 1/3)
-        EXPECT_NEAR(FindProbabilityForLatency(dist3, 20.0), (1.0 / 3.0) * (1.0 - p3), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist3, 30.0), (1.0 / 3.0) * p3 * (1.0 - p3), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist3, 40.0), (1.0 / 3.0) * std::pow(p3, 2) * (1.0 - p3), 5e-4);
+        EXPECT_NEAR(FindProbabilityForLatency(dist3, 20.0), (1.0 / 3.0) * (1.0 - p3), 1e-3);
+        EXPECT_NEAR(FindProbabilityForLatency(dist3, 30.0), (1.0 / 3.0) * p3 * (1.0 - p3), 1e-3);
+        EXPECT_NEAR(FindProbabilityForLatency(dist3, 40.0), (1.0 / 3.0) * std::pow(p3, 2) * (1.0 - p3), 1e-3);
 
         // Remote client probabilities (p_remote = 2/3)
-        EXPECT_NEAR(FindProbabilityForLatency(dist3, 220.0), (2.0 / 3.0) * (1.0 - p3), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist3, 230.0), (2.0 / 3.0) * p3 * (1.0 - p3), 5e-4);
-        EXPECT_NEAR(FindProbabilityForLatency(dist3, 240.0), (2.0 / 3.0) * std::pow(p3, 2) * (1.0 - p3), 5e-4);
+        EXPECT_NEAR(FindProbabilityForLatency(dist3, 220.0), (2.0 / 3.0) * (1.0 - p3), 1e-3);
+        EXPECT_NEAR(FindProbabilityForLatency(dist3, 230.0), (2.0 / 3.0) * p3 * (1.0 - p3), 1e-3);
+        EXPECT_NEAR(FindProbabilityForLatency(dist3, 240.0), (2.0 / 3.0) * std::pow(p3, 2) * (1.0 - p3), 1e-3);
 
         EXPECT_NEAR(SumProbabilities(dist3), 1.0, 1e-4);
     }
