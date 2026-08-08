@@ -35,7 +35,6 @@ public:
         ReadSnapshot(txn, t_now_ms);
 
         for (const auto& key : txn->read_keys) {
-            // Only the local dependencies can be marked at this time.
             if (key.region != txn->home_region_id) {
                 continue;
             }
@@ -58,6 +57,36 @@ public:
 
             if (total_writers > 0 && (static_cast<double>(inactive_writers) / static_cast<double>(total_writers)) > 0.20) {
                 lock_data.cleanupWritersLocal();
+            }
+        }
+    }
+
+    void RequestWrite_Local(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+
+        for (const auto& key : txn->write_keys) {
+            if (key.region != txn->home_region_id) {
+                continue;
+            }
+
+            auto& lock_data = lock_table[key];
+
+            lock_data.writers_local.insert(txn);
+
+            size_t total_readers = lock_data.readers_local.size();
+            size_t inactive_readers = 0;
+
+            for (const auto& reader : lock_data.readers_local) {
+                bool is_active_or_prepared = reader && (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
+                if (!is_active_or_prepared) {
+                    inactive_readers++;
+                } else if (reader != txn) {
+                    txn->in_RW_conflicts.insert(reader);
+                }
+            }
+
+            if (total_readers > 0 && (static_cast<double>(inactive_readers) / static_cast<double>(total_readers)) > 0.20) {
+                lock_data.cleanupReadersLocal();
             }
         }
     }
