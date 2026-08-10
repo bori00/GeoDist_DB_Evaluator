@@ -51,35 +51,9 @@ public:
             return aborted_txns;
         }
 
-        uint32_t local_region = txn->home_region_id;
-
-        for (const auto& b : txn->in_RW_conflicts[local_region]) {
-            if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
-
-            bool chain_found = false;
-            for (const auto& a : b->in_RW_conflicts[local_region]) {
-                if (a && a != b && a->status != TxnStatus::ABORTED) {
-                    chain_found = true;
-                    break;
-                }
-            }
-
-            if (chain_found) {
-                if (b->status == TxnStatus::PREPARED) {
-                    txn->status = TxnStatus::ABORTED;
-                    txn->is_aborted = true;
-                    txn->clear_in_RW_conflicts();
-                    releaseLocks(txn);
-                    aborted_txns.insert(txn);
-                    return aborted_txns;
-                } else {
-                    b->status = TxnStatus::ABORTED;
-                    b->is_aborted = true;
-                    b->clear_in_RW_conflicts();
-                    releaseLocks(b);
-                    aborted_txns.insert(b);
-                }
-            }
+        aborted_txns = VerifyNoDangerousStructures(txn, txn->home_region_id);
+        if (txn->status == TxnStatus::ABORTED) {
+            return aborted_txns;
         }
 
         txn->status = TxnStatus::PREPARED;
@@ -104,6 +78,41 @@ public:
     }
 
 private:
+    std::set<std::shared_ptr<Transaction>> VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        std::set<std::shared_ptr<Transaction>> aborted_txns;
+        if (!txn) return aborted_txns;
+
+        for (const auto& b : txn->in_RW_conflicts[region_id]) {
+            if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
+
+            bool chain_found = false;
+            for (const auto& a : b->in_RW_conflicts[region_id]) {
+                if (a && a != b && a->status != TxnStatus::ABORTED) {
+                    chain_found = true;
+                    break;
+                }
+            }
+
+            if (chain_found) {
+                if (b->status == TxnStatus::PREPARED) {
+                    txn->status = TxnStatus::ABORTED;
+                    txn->is_aborted = true;
+                    txn->clear_in_RW_conflicts();
+                    releaseLocks(txn);
+                    aborted_txns.insert(txn);
+                    return aborted_txns;
+                } else {
+                    b->status = TxnStatus::ABORTED;
+                    b->is_aborted = true;
+                    b->clear_in_RW_conflicts();
+                    releaseLocks(b);
+                    aborted_txns.insert(b);
+                }
+            }
+        }
+        return aborted_txns;
+    }
+
     void RegisterReadAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id) {
         if (!txn) return;
 
