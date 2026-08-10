@@ -186,7 +186,7 @@ private:
         if (!txn) return aborted_txns;
 
         for (const auto& b : txn->in_RW_conflicts[region_id]) {
-            if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
+            if (!b || b->status == TxnStatus::ABORTED) continue;
 
             if ((txn->is_multi_region || b->is_multi_region) && b->status == TxnStatus::PREPARED) {
                 abortTxn(txn, aborted_txns);
@@ -202,7 +202,7 @@ private:
             }
 
             if (chain_found) {
-                if (b->status == TxnStatus::PREPARED) {
+                if (b->status == TxnStatus::PREPARED || b->status == TxnStatus::COMMITTED) {
                     abortTxn(txn, aborted_txns);
                     return aborted_txns;
                 } else {
