@@ -83,6 +83,7 @@ public:
                 if (txn->status != TxnStatus::ABORTED) {
                     if (!txn->is_multi_region) {
                         cc.Commit(txn, t_now);
+                        txn->end_timestamp = t_now + workload.write_time_ms;
                     } else {
                         double t_remote_event = t_now + 0.5 * workload.kWRTTMs;
                         event_queue.push(SunstormEvent{t_remote_event, SunstormEventType::RequestCommit_Remote, txn});
@@ -106,6 +107,7 @@ public:
             case SunstormEventType::Commit: {
                 if (txn->status == TxnStatus::PREPARED) {
                     cc.Commit(txn, t_now);
+                    txn->end_timestamp = t_now + workload.write_time_ms;
                 }
                 break;
             }

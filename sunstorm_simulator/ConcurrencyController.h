@@ -113,7 +113,6 @@ public:
         }
 
         txn->status = TxnStatus::COMMITTED;
-        txn->end_timestamp = t_now_ms;
         txn->is_aborted = false;
         releaseLocks(txn);
     }
