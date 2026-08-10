@@ -27,6 +27,7 @@ struct Transaction {
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
     TxnStatus status{TxnStatus::ACTIVE};
+    bool is_multi_region{false};
 
     TxnCategory category;
     std::vector<Key> read_keys;
@@ -58,11 +59,40 @@ struct Transaction {
           in_RW_conflicts(num_regions),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
-          attempt_count(1) {}
+          attempt_count(1) {
+        set_is_multi_region();
+    }
 
     void clear_in_RW_conflicts() {
         for (auto& set : in_RW_conflicts) {
             set.clear();
+        }
+    }
+
+private:
+    void set_is_multi_region() {
+        is_multi_region = false;
+        bool has_first = false;
+        uint32_t first_region = 0;
+
+        for (const auto& k : read_keys) {
+            if (!has_first) {
+                first_region = k.region;
+                has_first = true;
+            } else if (k.region != first_region) {
+                is_multi_region = true;
+                return;
+            }
+        }
+
+        for (const auto& k : write_keys) {
+            if (!has_first) {
+                first_region = k.region;
+                has_first = true;
+            } else if (k.region != first_region) {
+                is_multi_region = true;
+                return;
+            }
         }
     }
 };
