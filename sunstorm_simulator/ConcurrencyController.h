@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <memory>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #include "Database.h"
@@ -61,6 +63,30 @@ public:
         return aborted_txns;
     }
 
+    std::set<std::shared_ptr<Transaction>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn) {
+        std::set<std::shared_ptr<Transaction>> aborted_txns;
+        if (!txn) return aborted_txns;
+        if (txn->status == TxnStatus::ABORTED) {
+            txn->is_aborted = true;
+            return aborted_txns;
+        }
+
+        if (!VerifyValidAsyncSnapshot(txn)) {
+            txn->status = TxnStatus::ABORTED;
+            txn->is_aborted = true;
+            txn->clear_in_RW_conflicts();
+            releaseLocks(txn);
+            aborted_txns.insert(txn);
+            return aborted_txns;
+        }
+
+        // TODO: further verifications
+
+        txn->status = TxnStatus::PREPARED;
+        txn->is_aborted = false;
+        return aborted_txns;
+    }
+
     void releaseLocks(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
         for (const auto& key : txn->read_keys) {
@@ -78,6 +104,43 @@ public:
     }
 
 private:
+    bool VerifyValidAsyncSnapshot(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return true;
+
+        uint32_t home_region = txn->home_region_id;
+
+        auto no_write_to_key_since_snapshot = [&](const Key& key) -> bool {
+            if (key.region == home_region) {
+                return true;
+            }
+
+            auto it_snap = txn->kRWSetRegionToSnapshot.find(key.region);
+            if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
+                throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(key.region));
+            }
+            double snapshot_time = it_snap->second;
+
+            auto it_lock = lock_table.find(key);
+            if (it_lock != lock_table.end()) {
+                const auto& lock_data = it_lock->second;
+                if (lock_data.last_write_timestamp > snapshot_time) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        for (const auto& key : txn->read_keys) {
+            if (!no_write_to_key_since_snapshot(key)) return false;
+        }
+
+        for (const auto& key : txn->write_keys) {
+            if (!no_write_to_key_since_snapshot(key)) return false;
+        }
+
+        return true;
+    }
+
     std::set<std::shared_ptr<Transaction>> VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         std::set<std::shared_ptr<Transaction>> aborted_txns;
         if (!txn) return aborted_txns;

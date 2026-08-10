@@ -9,6 +9,8 @@ class LockData {
 public:
     std::unordered_set<std::shared_ptr<Transaction>> readers_local;
     std::unordered_set<std::shared_ptr<Transaction>> writers_local;
+    // TODO: update last write timestamp on commit
+    double last_write_timestamp{0.0};
 
     LockData() = default;
 
