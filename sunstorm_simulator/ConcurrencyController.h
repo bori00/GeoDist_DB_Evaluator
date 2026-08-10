@@ -58,7 +58,9 @@ public:
             return aborted_txns;
         }
 
-        txn->status = TxnStatus::PREPARED;
+        if (!txn->is_multi_region) {
+            txn->status = TxnStatus::PREPARED;
+        }
         txn->is_aborted = false;
         return aborted_txns;
     }
