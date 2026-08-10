@@ -75,6 +75,7 @@ public:
             txn->status = TxnStatus::ABORTED;
             txn->is_aborted = true;
             txn->clear_in_RW_conflicts();
+            txn->clear_out_RW_conflicts();
             releaseLocks(txn);
             aborted_txns.insert(txn);
             return aborted_txns;
@@ -167,6 +168,7 @@ private:
                 txn->status = TxnStatus::ABORTED;
                 txn->is_aborted = true;
                 txn->clear_in_RW_conflicts();
+                txn->clear_out_RW_conflicts();
                 releaseLocks(txn);
                 aborted_txns.insert(txn);
                 return aborted_txns;
@@ -185,6 +187,7 @@ private:
                     txn->status = TxnStatus::ABORTED;
                     txn->is_aborted = true;
                     txn->clear_in_RW_conflicts();
+                    txn->clear_out_RW_conflicts();
                     releaseLocks(txn);
                     aborted_txns.insert(txn);
                     return aborted_txns;
@@ -192,6 +195,7 @@ private:
                     b->status = TxnStatus::ABORTED;
                     b->is_aborted = true;
                     b->clear_in_RW_conflicts();
+                    b->clear_out_RW_conflicts();
                     releaseLocks(b);
                     aborted_txns.insert(b);
                 }
@@ -221,6 +225,7 @@ private:
                     inactive_writers++;
                 } else if (writer != txn) {
                     writer->in_RW_conflicts[key.region].insert(txn);
+                    txn->out_RW_conflicts[key.region].insert(writer);
                 }
             }
 
@@ -251,6 +256,7 @@ private:
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts[key.region].insert(reader);
+                    reader->out_RW_conflicts[key.region].insert(txn);
                 }
             }
 
