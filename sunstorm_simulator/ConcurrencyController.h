@@ -63,7 +63,7 @@ public:
         return aborted_txns;
     }
 
-    std::set<std::shared_ptr<Transaction>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn) {
+    std::set<std::shared_ptr<Transaction>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
         std::set<std::shared_ptr<Transaction>> aborted_txns;
         if (!txn) return aborted_txns;
         if (txn->status == TxnStatus::ABORTED) {
@@ -80,7 +80,12 @@ public:
             return aborted_txns;
         }
 
-        // TODO: further verifications
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            if (r != txn->home_region_id) {
+                RegisterReadAttempt(txn, t_now_ms, r);
+                RegisterWriteAttempt(txn, t_now_ms, r);
+            }
+        }
 
         txn->status = TxnStatus::PREPARED;
         txn->is_aborted = false;
