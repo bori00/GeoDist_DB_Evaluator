@@ -482,9 +482,7 @@ public:
                     if (workload.kTxnPerSecond > 0.0) {
                         double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                         double next_arrival = current_time_ + inter_arrival_ms;
-                        if (next_arrival <= workload.min_simulation_duration_ms) {
-                            events_.push(SSIEvent{next_arrival, SSIEventType::TxnArrival, nullptr});
-                        }
+                        events_.push(SSIEvent{next_arrival, SSIEventType::TxnArrival, nullptr});
                     }
 
                     double half_read_time = workload.read_time_ms / 2.0;

@@ -480,9 +480,7 @@ public:
                         if (workload.kTxnPerSecond > 0.0) {
                             double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                             double next_arrival = current_time_ + inter_arrival_ms;
-                            if (next_arrival <= workload.min_simulation_duration_ms) {
-                                events_.push(SunstormEvent{next_arrival, SunstormEventType::TxnArrival, nullptr});
-                            }
+                            events_.push(SunstormEvent{next_arrival, SunstormEventType::TxnArrival, nullptr});
                         }
                     }
 
