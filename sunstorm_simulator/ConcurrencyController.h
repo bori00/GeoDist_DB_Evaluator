@@ -163,6 +163,15 @@ private:
         for (const auto& b : txn->in_RW_conflicts[region_id]) {
             if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
+            if ((txn->is_multi_region || b->is_multi_region) && b->status == TxnStatus::PREPARED) {
+                txn->status = TxnStatus::ABORTED;
+                txn->is_aborted = true;
+                txn->clear_in_RW_conflicts();
+                releaseLocks(txn);
+                aborted_txns.insert(txn);
+                return aborted_txns;
+            }
+
             bool chain_found = false;
             for (const auto& a : b->in_RW_conflicts[region_id]) {
                 if (a && a != b && a->status != TxnStatus::ABORTED) {
