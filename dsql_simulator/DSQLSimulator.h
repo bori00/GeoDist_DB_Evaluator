@@ -208,9 +208,11 @@ class DSQLSimulator {
 public:
     const DSQLWorkload& workload;
     AdjudicatorSystem adjudicator;
+    const double max_simulation_time_ms;
 
     DSQLSimulator(const DSQLWorkload& wl)
-        : workload(wl), adjudicator(wl) {}
+        : workload(wl), adjudicator(wl),
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((500.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
     DSQLSimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
@@ -552,7 +554,7 @@ public:
             DSQLEvent event = events_.top();
             events_.pop();
 
-            if (event.timestamp > kMaxSimulationTimeMs) {
+            if (event.timestamp > max_simulation_time_ms) {
                 break;
             }
 

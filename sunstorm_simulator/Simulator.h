@@ -164,9 +164,11 @@ class Simulator {
 public:
     const Workload& workload;
     ConcurrencyController cc;
+    const double max_simulation_time_ms;
 
     Simulator(const Workload& wl)
-        : workload(wl), cc(wl.db, wl.kWRTTMs) {}
+        : workload(wl), cc(wl.db, wl.kWRTTMs),
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((500.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
     SunstormSimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
@@ -454,7 +456,7 @@ public:
             SunstormEvent event = events_.top();
             events_.pop();
 
-            if (event.timestamp > kMaxSimulationTimeMs) {
+            if (event.timestamp > max_simulation_time_ms) {
                 break;
             }
 
