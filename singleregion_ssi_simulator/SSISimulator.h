@@ -319,8 +319,8 @@ public:
                 }
             }
 
-            if (all_cat_attempt1_datapoints.empty()) {
-                continue;
+            if (all_cat_attempt1_datapoints.size() < kMinTxnsPerCategoryInStabilityWindow) {
+                return false;
             }
 
             double cat_window_start = default_window_start;
@@ -332,12 +332,8 @@ public:
             }
 
             if (count_in_default_window < kMinTxnsPerCategoryInStabilityWindow) {
-                if (all_cat_attempt1_datapoints.size() >= kMinTxnsPerCategoryInStabilityWindow) {
-                    size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
-                    cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
-                } else {
-                    cat_window_start = all_cat_attempt1_datapoints.front().timestamp;
-                }
+                size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
+                cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
             }
 
             if (cat_window_start < min_cat_window_start) {
