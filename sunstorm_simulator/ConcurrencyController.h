@@ -72,12 +72,7 @@ public:
         }
 
         if (!VerifyValidAsyncSnapshot(txn)) {
-            txn->status = TxnStatus::ABORTED;
-            txn->is_aborted = true;
-            txn->clear_in_RW_conflicts();
-            txn->clear_out_RW_conflicts();
-            releaseLocks(txn);
-            aborted_txns.insert(txn);
+            abortTxn(txn, aborted_txns);
             return aborted_txns;
         }
 
@@ -120,6 +115,16 @@ public:
     }
 
 private:
+    void abortTxn(const std::shared_ptr<Transaction>& target_txn, std::set<std::shared_ptr<Transaction>>& aborted_txns) {
+        if (!target_txn) return;
+        target_txn->status = TxnStatus::ABORTED;
+        target_txn->is_aborted = true;
+        target_txn->clear_in_RW_conflicts();
+        target_txn->clear_out_RW_conflicts();
+        releaseLocks(target_txn);
+        aborted_txns.insert(target_txn);
+    }
+
     bool VerifyValidAsyncSnapshot(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return true;
 
@@ -165,12 +170,7 @@ private:
             if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
             if ((txn->is_multi_region || b->is_multi_region) && b->status == TxnStatus::PREPARED) {
-                txn->status = TxnStatus::ABORTED;
-                txn->is_aborted = true;
-                txn->clear_in_RW_conflicts();
-                txn->clear_out_RW_conflicts();
-                releaseLocks(txn);
-                aborted_txns.insert(txn);
+                abortTxn(txn, aborted_txns);
                 return aborted_txns;
             }
 
@@ -184,20 +184,10 @@ private:
 
             if (chain_found) {
                 if (b->status == TxnStatus::PREPARED) {
-                    txn->status = TxnStatus::ABORTED;
-                    txn->is_aborted = true;
-                    txn->clear_in_RW_conflicts();
-                    txn->clear_out_RW_conflicts();
-                    releaseLocks(txn);
-                    aborted_txns.insert(txn);
+                    abortTxn(txn, aborted_txns);
                     return aborted_txns;
                 } else {
-                    b->status = TxnStatus::ABORTED;
-                    b->is_aborted = true;
-                    b->clear_in_RW_conflicts();
-                    b->clear_out_RW_conflicts();
-                    releaseLocks(b);
-                    aborted_txns.insert(b);
+                    abortTxn(b, aborted_txns);
                 }
             }
         }
@@ -207,12 +197,7 @@ private:
 
             if ((txn->is_multi_region || d->is_multi_region) &&
                 (d->status == TxnStatus::PREPARED || d->status == TxnStatus::COMMITTED)) {
-                txn->status = TxnStatus::ABORTED;
-                txn->is_aborted = true;
-                txn->clear_in_RW_conflicts();
-                txn->clear_out_RW_conflicts();
-                releaseLocks(txn);
-                aborted_txns.insert(txn);
+                abortTxn(txn, aborted_txns);
                 return aborted_txns;
             }
         }
