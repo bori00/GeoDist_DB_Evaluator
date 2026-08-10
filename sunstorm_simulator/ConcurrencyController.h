@@ -98,6 +98,24 @@ public:
         return aborted_txns;
     }
 
+    void Commit(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+        if (!txn) {
+            throw std::invalid_argument("Cannot commit null transaction");
+        }
+        if (txn->status != TxnStatus::PREPARED) {
+            throw std::runtime_error("Cannot commit transaction that is not in PREPARED state");
+        }
+
+        for (const auto& key : txn->write_keys) {
+            lock_table[key].last_write_timestamp = t_now_ms;
+        }
+
+        txn->status = TxnStatus::COMMITTED;
+        txn->end_timestamp = t_now_ms;
+        txn->is_aborted = false;
+        releaseLocks(txn);
+    }
+
     void releaseLocks(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
         for (const auto& key : txn->read_keys) {
