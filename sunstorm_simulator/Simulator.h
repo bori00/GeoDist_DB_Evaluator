@@ -13,7 +13,10 @@
 enum class SunstormEventType {
     TxnArrival,
     RequestRead_Local,
-    RequestWrite_Local
+    RequestWrite_Local,
+    RequestCommit_Local,
+    RequestCommit_Remote,
+    Commit
 };
 
 struct SunstormEvent {
@@ -41,6 +44,12 @@ public:
         event_queue.push(SunstormEvent{arrival_time, SunstormEventType::TxnArrival, txn});
     }
 
+    void RescheduleTxn(const std::shared_ptr<Transaction>& old_txn, double t_now) {
+        if (!old_txn) return;
+        auto new_txn = Transaction::CreateRetryTxn(old_txn, t_now);
+        event_queue.push(SunstormEvent{t_now, SunstormEventType::TxnArrival, new_txn});
+    }
+
     void HandleEvent(const SunstormEvent& event) {
         double t_now = event.timestamp;
         auto txn = event.txn;
@@ -60,6 +69,44 @@ public:
             }
             case SunstormEventType::RequestWrite_Local: {
                 cc.RequestWrite_Local(txn, t_now);
+                double t_commit_local_event = t_now + 1.0;
+                event_queue.push(SunstormEvent{t_commit_local_event, SunstormEventType::RequestCommit_Local, txn});
+                break;
+            }
+            case SunstormEventType::RequestCommit_Local: {
+                auto aborted_txns = cc.RequestCommit_Local(txn);
+
+                for (const auto& ab : aborted_txns) {
+                    RescheduleTxn(ab, t_now);
+                }
+
+                if (txn->status != TxnStatus::ABORTED) {
+                    if (!txn->is_multi_region) {
+                        cc.Commit(txn, t_now);
+                    } else {
+                        double t_remote_event = t_now + 0.5 * workload.kWRTTMs;
+                        event_queue.push(SunstormEvent{t_remote_event, SunstormEventType::RequestCommit_Remote, txn});
+                    }
+                }
+                break;
+            }
+            case SunstormEventType::RequestCommit_Remote: {
+                auto aborted_txns = cc.RequestCommit_Remote(txn, t_now);
+
+                for (const auto& ab : aborted_txns) {
+                    RescheduleTxn(ab, t_now);
+                }
+
+                if (txn->status == TxnStatus::PREPARED) {
+                    double t_commit_event = t_now + 0.5 * workload.kWRTTMs;
+                    event_queue.push(SunstormEvent{t_commit_event, SunstormEventType::Commit, txn});
+                }
+                break;
+            }
+            case SunstormEventType::Commit: {
+                if (txn->status == TxnStatus::PREPARED) {
+                    cc.Commit(txn, t_now);
+                }
                 break;
             }
         }

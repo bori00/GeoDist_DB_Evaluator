@@ -65,6 +65,21 @@ struct Transaction {
         set_is_multi_region();
     }
 
+    static std::shared_ptr<Transaction> CreateRetryTxn(const std::shared_ptr<Transaction>& old_txn, double retry_time) {
+        if (!old_txn) return nullptr;
+        auto new_txn = std::make_shared<Transaction>(
+            old_txn->txn_id,
+            old_txn->category,
+            old_txn->read_keys,
+            old_txn->write_keys,
+            retry_time,
+            old_txn->category_index,
+            old_txn->in_RW_conflicts.size()
+        );
+        new_txn->attempt_count = old_txn->attempt_count + 1;
+        return new_txn;
+    }
+
     void clear_in_RW_conflicts() {
         for (auto& set : in_RW_conflicts) {
             set.clear();
