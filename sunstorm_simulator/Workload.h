@@ -151,9 +151,23 @@ public:
             if (!cat_val.isMember("home_region_id") && !cat_val.isMember("home_region")) {
                 throw std::runtime_error("Missing required field 'home_region_id' in category object");
             }
-            uint32_t home_region_id = cat_val.isMember("home_region_id")
-                ? cat_val["home_region_id"].asUInt()
-                : cat_val["home_region"].asUInt();
+
+            const auto& hr_val = cat_val.isMember("home_region_id") ? cat_val["home_region_id"] : cat_val["home_region"];
+            uint32_t home_region_id = 0;
+            bool is_random_home_region = false;
+
+            if (hr_val.isIntegral() || hr_val.isUInt() || hr_val.isInt()) {
+                home_region_id = hr_val.asUInt();
+            } else if (hr_val.isString()) {
+                std::string str_val = hr_val.asString();
+                if (str_val == "random" || str_val == "RANDOM") {
+                    is_random_home_region = true;
+                } else {
+                    throw std::runtime_error("Invalid string value for 'home_region_id': '" + str_val + "'. Expected an integer or 'random'");
+                }
+            } else {
+                throw std::runtime_error("Invalid type for 'home_region_id'. Expected an integer or the string 'random'");
+            }
 
             if (!cat_val["access_patterns"].isArray()) {
                 throw std::runtime_error("Field 'access_patterns' in category object must be an array");
@@ -212,7 +226,7 @@ public:
                 }
             }
 
-            TxnCategory category(home_region_id, std::move(patterns));
+            TxnCategory category(home_region_id, std::move(patterns), is_random_home_region);
             cat_list.push_back({category, weight});
         }
 
@@ -239,7 +253,11 @@ public:
         }
 
         size_t cat_idx = dist_(rng_);
-        const auto& category = categories[cat_idx].first;
+        TxnCategory category = categories[cat_idx].first;
+        if (category.is_random_home_region && db.kNumRegions > 0) {
+            std::uniform_int_distribution<uint32_t> hr_dist(0, db.kNumRegions - 1);
+            category.home_region_id = hr_dist(rng_);
+        }
 
         std::vector<Key> read_keys;
         std::vector<Key> write_keys;

@@ -73,7 +73,7 @@ def main():
                     categories.append(cat)
             elif txn_name == "MR-Txn":
                 cat = {
-                    "home_region_id": 0,
+                    "home_region_id": "random",
                     "weight": proportion,
                     "access_patterns": [
                         {
