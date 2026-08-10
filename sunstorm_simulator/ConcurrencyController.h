@@ -87,6 +87,16 @@ public:
             }
         }
 
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            if (r != txn->home_region_id) {
+                auto remote_aborts = VerifyNoDangerousStructures(txn, r);
+                aborted_txns.insert(remote_aborts.begin(), remote_aborts.end());
+                if (txn->status == TxnStatus::ABORTED) {
+                    return aborted_txns;
+                }
+            }
+        }
+
         txn->status = TxnStatus::PREPARED;
         txn->is_aborted = false;
         return aborted_txns;
