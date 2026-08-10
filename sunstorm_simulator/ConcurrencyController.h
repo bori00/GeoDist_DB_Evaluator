@@ -201,6 +201,22 @@ private:
                 }
             }
         }
+
+        for (const auto& d : txn->out_RW_conflicts[region_id]) {
+            if (!d || d->status == TxnStatus::ABORTED) continue;
+
+            if ((txn->is_multi_region || d->is_multi_region) &&
+                (d->status == TxnStatus::PREPARED || d->status == TxnStatus::COMMITTED)) {
+                txn->status = TxnStatus::ABORTED;
+                txn->is_aborted = true;
+                txn->clear_in_RW_conflicts();
+                txn->clear_out_RW_conflicts();
+                releaseLocks(txn);
+                aborted_txns.insert(txn);
+                return aborted_txns;
+            }
+        }
+
         return aborted_txns;
     }
 
