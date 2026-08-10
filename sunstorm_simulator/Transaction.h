@@ -37,6 +37,7 @@ struct Transaction {
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> in_RW_conflicts;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> out_RW_conflicts;
 
+    double original_start_time_ms{0.0};
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};
@@ -53,6 +54,7 @@ struct Transaction {
           category_index(cat_idx),
           home_region_id(cat.home_region_id),
           start_timestamp(start_time),
+          original_start_time_ms(start_time),
           status(TxnStatus::ACTIVE),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
@@ -76,6 +78,7 @@ struct Transaction {
             old_txn->category_index,
             old_txn->in_RW_conflicts.size()
         );
+        new_txn->original_start_time_ms = old_txn->original_start_time_ms;
         new_txn->attempt_count = old_txn->attempt_count + 1;
         return new_txn;
     }
