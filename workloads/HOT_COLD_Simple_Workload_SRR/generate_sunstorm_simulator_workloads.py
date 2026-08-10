@@ -43,6 +43,7 @@ def main():
                 weight_per_region = proportion / float(num_regions)
                 for r in range(num_regions):
                     cat = {
+                        "home_region_id": r,
                         "weight": weight_per_region,
                         "access_patterns": [
                             {
@@ -72,6 +73,7 @@ def main():
                     categories.append(cat)
             elif txn_name == "MR-Txn":
                 cat = {
+                    "home_region_id": 0,
                     "weight": proportion,
                     "access_patterns": [
                         {
@@ -91,6 +93,7 @@ def main():
                 categories.append(cat)
             else:
                 cat = {
+                    "home_region_id": 0,
                     "weight": proportion,
                     "access_patterns": [
                         {
