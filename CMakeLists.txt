@@ -194,6 +194,20 @@ add_executable(ssi_eval_batch
 
 target_link_libraries(ssi_eval_batch PRIVATE PkgConfig::JSONCPP)
 
+add_executable(sunstorm_eval_batch
+        sunstorm_simulator/main_eval_sunstorm_batch.cpp
+        sunstorm_simulator/TxnCategory.h
+        sunstorm_simulator/Table.h
+        sunstorm_simulator/Database.h
+        sunstorm_simulator/ConcurrencyController.h
+        sunstorm_simulator/TxnTableDataAccessPattern.h
+        sunstorm_simulator/Key.h
+        sunstorm_simulator/Transaction.h
+        sunstorm_simulator/Workload.h
+        sunstorm_simulator/Simulator.h)
+
+target_link_libraries(sunstorm_eval_batch PRIVATE PkgConfig::JSONCPP)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(
