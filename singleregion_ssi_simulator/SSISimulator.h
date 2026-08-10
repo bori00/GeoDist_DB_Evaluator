@@ -170,7 +170,7 @@ public:
 
     SSISimulator(const Workload& wl)
         : workload(wl), ssi_manager(wl.db),
-          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((500.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
     SSISimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
