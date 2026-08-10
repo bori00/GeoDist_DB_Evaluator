@@ -107,90 +107,211 @@ void ExportPrunedResults(const Workload& wl, const fs::path& json_path, const fs
     if (plot_file.is_open()) {
         plot_file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
         for (size_t c = 0; c < wl.categories.size(); ++c) {
-            plot_file << c << ",1000.0,0.0,1.0,1000.0,1000.0\n";
+            plot_file << c << ",500.0,0.0,1.0,1000.0,1000.0\n";
         }
         plot_file.close();
         TryGeneratePlot(json_path, plot_csv_path);
     }
 }
 
+SunstormSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path) {
+    try {
+        Workload wl = Workload::LoadFromJsonFile(json_path.string());
+        std::cout << "Running SunStorm workload: " << wl.name
+                  << " (" << wl.categories.size() << " categories)..." << std::endl;
+        Simulator simulator(wl);
+        simulator.Run();
+
+        std::cout << "Simulation done. Status: " << SunstormSimulationStatusToString(simulator.GetStatus())
+                  << ", Time: " << simulator.GetCurrentTime()
+                  << " ms, Window: [" << simulator.GetTimespanStart()
+                  << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
+
+        if (simulator.ExportAbortRatesCsv(out_csv_path.string())) {
+            std::cout << "Exported abort rates to: " << out_csv_path << std::endl;
+        }
+        fs::path status_csv_path = out_csv_path.parent_path() / "sunstorm_simulation_status.csv";
+        if (simulator.ExportStatusCsv(status_csv_path.string())) {
+            std::cout << "Exported status to: " << status_csv_path << std::endl;
+        }
+        fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + "_plot.csv");
+        if (simulator.ExportCsvForPlotting(plot_csv_path.string())) {
+            std::cout << "Exported plot data to: " << plot_csv_path << std::endl;
+            TryGeneratePlot(json_path, plot_csv_path);
+        }
+        return simulator.GetStatus();
+    } catch (const std::exception& ex) {
+        std::cerr << "Error processing workload " << json_path << ": " << ex.what() << std::endl;
+        return SunstormSimulationStatus::NOT_CONVERGED;
+    }
+}
+
+struct ExistingStatusInfo {
+    std::set<std::string> evaluated_workloads;
+    std::vector<WorkloadParams> saturated_workloads;
+};
+
+ExistingStatusInfo LoadExistingStatusAndSaturated(const fs::path& input_dir, const fs::path& status_csv_path) {
+    ExistingStatusInfo info;
+    if (!fs::exists(status_csv_path)) return info;
+
+    std::ifstream file(status_csv_path);
+    if (!file.is_open()) return info;
+
+    std::string line;
+    bool is_header = true;
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name, status_str;
+        if (std::getline(ss, workload_name, ',') && std::getline(ss, status_str, ',')) {
+            if (!workload_name.empty()) {
+                info.evaluated_workloads.insert(workload_name);
+                if (workload_name.size() >= 5 && workload_name.substr(workload_name.size() - 5) == ".json") {
+                    info.evaluated_workloads.insert(workload_name.substr(0, workload_name.size() - 5));
+                } else {
+                    info.evaluated_workloads.insert(workload_name + ".json");
+                }
+                if (status_str == "ABORT_SATURATED") {
+                    fs::path json_path = input_dir / workload_name;
+                    if (!fs::exists(json_path)) {
+                        json_path = input_dir / (workload_name + ".json");
+                    }
+                    WorkloadParams p = ParseWorkloadParams(json_path);
+                    if (p.parsed_valid) {
+                        info.saturated_workloads.push_back(p);
+                    }
+                }
+            }
+        }
+    }
+    return info;
+}
+
+bool IsWorkloadEvaluated(const WorkloadParams& params, const std::set<std::string>& evaluated_workloads) {
+    return evaluated_workloads.count(params.name) > 0 ||
+           evaluated_workloads.count(params.file_path.filename().string()) > 0 ||
+           evaluated_workloads.count(params.file_path.stem().string()) > 0;
+}
+
 int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        std::cout << "Usage: " << argv[0] << " <workload_json_dir_or_file> [output_dir]" << std::endl;
+    std::cout << "SunStorm Batch Evaluator Initialized." << std::endl;
+    if (argc <= 1) {
+        std::cout << "Usage: " << argv[0] << " <workload_json_path_or_dir> [output_csv_path]" << std::endl;
         return 1;
     }
 
-    fs::path input_path(argv[1]);
-    fs::path output_dir = (argc >= 3) ? fs::path(argv[2]) : (fs::is_directory(input_path) ? input_path : input_path.parent_path());
-
-    std::vector<fs::path> json_files;
-    if (fs::is_directory(input_path)) {
-        for (const auto& entry : fs::directory_iterator(input_path)) {
-            if (entry.is_regular_file() && entry.path().extension() == ".json") {
-                json_files.push_back(entry.path());
-            }
-        }
-        std::sort(json_files.begin(), json_files.end());
-    } else if (fs::is_regular_file(input_path)) {
-        json_files.push_back(input_path);
-    } else {
+    fs::path input_path = argv[1];
+    if (!fs::exists(input_path)) {
         std::cerr << "Error: Input path does not exist: " << input_path << std::endl;
         return 1;
     }
 
-    fs::create_directories(output_dir);
+    if (fs::is_directory(input_path)) {
+        fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path / "sunstorm_simulation_abort_rates.csv");
+        fs::path out_status_csv = out_csv.parent_path() / "sunstorm_simulation_status.csv";
 
-    fs::path out_abort_csv = output_dir / "sunstorm_simulation_abort_rates.csv";
-    fs::path out_status_csv = output_dir / "sunstorm_simulation_status.csv";
+        ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated(input_path, out_status_csv);
+        std::set<std::string> evaluated_workloads = existing_info.evaluated_workloads;
+        std::vector<WorkloadParams> saturated_workloads = existing_info.saturated_workloads;
 
-    std::vector<WorkloadParams> failed_workloads;
+        if (!evaluated_workloads.empty()) {
+            std::cout << "Loaded previously evaluated workload(s) ("
+                      << saturated_workloads.size() << " saturated)." << std::endl;
+        }
 
-    for (const auto& json_file : json_files) {
-        WorkloadParams current_params = ParseWorkloadParams(json_file);
-
-        bool is_pruned = false;
-        for (const auto& failed_params : failed_workloads) {
-            if (IsEqualOrWorse(current_params, failed_params)) {
-                is_pruned = true;
-                break;
+        std::vector<WorkloadParams> workload_list;
+        for (const auto& entry : fs::directory_iterator(input_path)) {
+            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+                workload_list.push_back(ParseWorkloadParams(entry.path()));
             }
         }
 
-        if (is_pruned) {
-            std::cout << "[PRUNED] Skipping " << json_file.filename().string() << " (worse than known ABORT_SATURATED workload)" << std::endl;
-            try {
-                Workload wl = Workload::LoadFromJsonFile(json_file.string());
-                ExportPrunedResults(wl, json_file, out_abort_csv, out_status_csv);
-            } catch (...) {}
-            continue;
-        }
+        std::sort(workload_list.begin(), workload_list.end(),
+            [](const WorkloadParams& a, const WorkloadParams& b) {
+                if (a.tps != b.tps) return a.tps < b.tps;
+                if (a.mr_pct != b.mr_pct) return a.mr_pct < b.mr_pct;
+                return a.hot_keys > b.hot_keys;
+            });
 
-        std::cout << "Running SunStorm Simulation for: " << json_file.filename().string() << " ..." << std::endl;
-        try {
-            Workload wl = Workload::LoadFromJsonFile(json_file.string());
-            Simulator sim(wl);
-            sim.Run();
+        std::cout << "Found " << workload_list.size() << " workload file(s) in " << input_path << std::endl;
 
-            sim.ExportAbortRatesCsv(out_abort_csv.string());
-            sim.ExportStatusCsv(out_status_csv.string());
+        for (const auto& params : workload_list) {
+            if (IsWorkloadEvaluated(params, evaluated_workloads)) {
+                std::cout << "[SKIP] Workload already evaluated: " << params.name << std::endl;
+                fs::path plot_csv_path = params.file_path.parent_path() / (params.file_path.stem().string() + "_plot.csv");
+                fs::path plot_png_path = params.file_path.parent_path() / (params.file_path.stem().string() + "_plot.png");
+                if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                    TryGeneratePlot(params.file_path, plot_csv_path);
+                }
+                continue;
+            }
 
-            fs::path plot_csv_path = json_file.parent_path() / (json_file.stem().string() + "_plot.csv");
-            sim.ExportCsvForPlotting(plot_csv_path.string());
-            TryGeneratePlot(json_file, plot_csv_path);
-
-            std::cout << "  Status: " << SunstormSimulationStatusToString(sim.GetStatus())
-                      << " (Simulated Time: " << sim.GetCurrentTime() << " ms)" << std::endl;
-
-            if (sim.GetStatus() == SunstormSimulationStatus::ABORT_SATURATED) {
-                if (current_params.parsed_valid) {
-                    failed_workloads.push_back(current_params);
+            bool should_prune = false;
+            WorkloadParams cause;
+            for (const auto& sat : saturated_workloads) {
+                if (IsEqualOrWorse(params, sat)) {
+                    should_prune = true;
+                    cause = sat;
+                    break;
                 }
             }
-        } catch (const std::exception& ex) {
-            std::cerr << "  Error running simulation on " << json_file.filename().string() << ": " << ex.what() << std::endl;
+
+            if (should_prune) {
+                std::cout << "\n[SKIP PRUNED] Workload '" << params.name
+                          << "' pruned because easier workload '" << cause.name
+                          << "' saturated (TPS: " << cause.tps
+                          << ", MR: " << cause.mr_pct
+                          << "%, HOT: " << cause.hot_keys << ")." << std::endl;
+                try {
+                    Workload wl = Workload::LoadFromJsonFile(params.file_path.string());
+                    ExportPrunedResults(wl, params.file_path, out_csv, out_status_csv);
+                } catch (...) {}
+                saturated_workloads.push_back(params);
+                evaluated_workloads.insert(params.name);
+                evaluated_workloads.insert(params.file_path.stem().string());
+            } else {
+                SunstormSimulationStatus status = ProcessSingleWorkload(params.file_path, out_csv);
+                evaluated_workloads.insert(params.name);
+                evaluated_workloads.insert(params.file_path.stem().string());
+                if (status == SunstormSimulationStatus::ABORT_SATURATED) {
+                    saturated_workloads.push_back(params);
+                }
+            }
+        }
+    } else {
+        fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path.parent_path() / "sunstorm_simulation_abort_rates.csv");
+        fs::path out_status_csv = out_csv.parent_path() / "sunstorm_simulation_status.csv";
+
+        ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated(input_path.parent_path(), out_status_csv);
+        WorkloadParams params = ParseWorkloadParams(input_path);
+
+        bool is_evaluated = IsWorkloadEvaluated(params, existing_info.evaluated_workloads);
+        if (!is_evaluated) {
+            try {
+                Workload wl = Workload::LoadFromJsonFile(input_path.string());
+                if (!wl.name.empty() && (existing_info.evaluated_workloads.count(wl.name) > 0 ||
+                                         existing_info.evaluated_workloads.count(wl.name + ".json") > 0)) {
+                    is_evaluated = true;
+                }
+            } catch (...) {}
+        }
+
+        if (is_evaluated) {
+            std::cout << "[SKIP] Workload status data already available: " << params.name << std::endl;
+            fs::path plot_csv_path = input_path.parent_path() / (input_path.stem().string() + "_plot.csv");
+            fs::path plot_png_path = input_path.parent_path() / (input_path.stem().string() + "_plot.png");
+            if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                TryGeneratePlot(input_path, plot_csv_path);
+            }
+        } else {
+            ProcessSingleWorkload(input_path, out_csv);
         }
     }
 
-    std::cout << "\nBatch execution complete. Output CSVs written to: " << output_dir << std::endl;
     return 0;
 }
