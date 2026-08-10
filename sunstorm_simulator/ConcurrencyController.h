@@ -45,59 +45,47 @@ public:
         RegisterWriteAttempt(txn, t_now_ms, txn->home_region_id);
     }
 
-    std::set<std::shared_ptr<Transaction>> RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
-        std::set<std::shared_ptr<Transaction>> aborted_txns;
-        if (!txn) return aborted_txns;
-        if (txn->status == TxnStatus::ABORTED) {
-            txn->is_aborted = true;
-            return aborted_txns;
+    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
+        std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
+        if (!txn) return aborted_txns_map;
+
+        aborted_txns_map = VerifyNoDangerousStructures(txn, txn->home_region_id);
+        if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED) {
+            return aborted_txns_map;
         }
 
-        aborted_txns = VerifyNoDangerousStructures(txn, txn->home_region_id);
-        if (txn->status == TxnStatus::ABORTED) {
-            return aborted_txns;
-        }
-
+        txn->status_known_to_region[txn->home_region_id] = TxnStatus::PREPARED;
         if (!txn->is_multi_region) {
             txn->status = TxnStatus::PREPARED;
         }
-        txn->is_aborted = false;
-        return aborted_txns;
+        return aborted_txns_map;
     }
 
-    std::set<std::shared_ptr<Transaction>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
-        std::set<std::shared_ptr<Transaction>> aborted_txns;
-        if (!txn) return aborted_txns;
-        if (txn->status == TxnStatus::ABORTED) {
-            txn->is_aborted = true;
-            return aborted_txns;
-        }
 
-        if (!VerifyValidAsyncSnapshot(txn)) {
-            abortTxn(txn, aborted_txns);
-            return aborted_txns;
-        }
+
+    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
+        std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
+        if (!txn) return aborted_txns_map;
 
         for (uint32_t r = 0; r < num_regions; ++r) {
             if (r != txn->home_region_id) {
-                RegisterReadAttempt(txn, t_now_ms, r);
-                RegisterWriteAttempt(txn, t_now_ms, r);
+                RequestCommit_RemoteRegion(txn, r, t_now_ms, aborted_txns_map);
             }
         }
 
+        bool all_prepared = true;
         for (uint32_t r = 0; r < num_regions; ++r) {
-            if (r != txn->home_region_id) {
-                auto remote_aborts = VerifyNoDangerousStructures(txn, r);
-                aborted_txns.insert(remote_aborts.begin(), remote_aborts.end());
-                if (txn->status == TxnStatus::ABORTED) {
-                    return aborted_txns;
-                }
+            if (txn->status_known_to_region[r] != TxnStatus::PREPARED) {
+                all_prepared = false;
+                break;
             }
         }
 
-        txn->status = TxnStatus::PREPARED;
-        txn->is_aborted = false;
-        return aborted_txns;
+        if (all_prepared) {
+            txn->status = TxnStatus::PREPARED;
+        }
+
+        return aborted_txns_map;
     }
 
     void Commit(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
@@ -113,115 +101,178 @@ public:
         }
 
         txn->status = TxnStatus::COMMITTED;
-        txn->is_aborted = false;
+        for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
+            txn->status_known_to_region[r] = TxnStatus::COMMITTED;
+        }
         releaseLocks(txn);
     }
 
-    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+    void Abort(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
-        for (const auto& key : txn->read_keys) {
-            auto it = lock_table.find(key);
-            if (it != lock_table.end()) {
-                it->second.readers_local.erase(txn);
+        txn->status = TxnStatus::ABORTED;
+        for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
+            txn->status_known_to_region[r] = TxnStatus::ABORTED;
+        }
+        txn->clear_in_RW_conflicts();
+        txn->clear_out_RW_conflicts();
+        releaseLocks(txn);
+    }
+
+    void Abort(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        if (!txn) return;
+        txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
+        releaseLocksInRegion(txn, region_id);
+
+        bool all_aborted = true;
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            if (txn->status_known_to_region[r] != TxnStatus::ABORTED) {
+                all_aborted = false;
+                break;
             }
         }
-        for (const auto& key : txn->write_keys) {
-            auto it = lock_table.find(key);
-            if (it != lock_table.end()) {
-                it->second.writers_local.erase(txn);
-            }
+        if (all_aborted) {
+            Abort(txn);
         }
     }
 
 private:
-    void abortTxn(const std::shared_ptr<Transaction>& target_txn, std::set<std::shared_ptr<Transaction>>& aborted_txns) {
-        if (!target_txn) return;
-        target_txn->status = TxnStatus::ABORTED;
-        target_txn->is_aborted = true;
-        target_txn->clear_in_RW_conflicts();
-        target_txn->clear_out_RW_conflicts();
-        releaseLocks(target_txn);
-        aborted_txns.insert(target_txn);
+    void releaseLocksInRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        if (!txn) return;
+        for (const auto& key : txn->read_keys) {
+            if (key.region == region_id) {
+                auto it = lock_table.find(key);
+                if (it != lock_table.end()) {
+                    it->second.readers_local.erase(txn);
+                }
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            if (key.region == region_id) {
+                auto it = lock_table.find(key);
+                if (it != lock_table.end()) {
+                    it->second.writers_local.erase(txn);
+                }
+            }
+        }
     }
 
-    bool VerifyValidAsyncSnapshot(const std::shared_ptr<Transaction>& txn) {
+    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+        if (!txn) return;
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            releaseLocksInRegion(txn, r);
+        }
+    }
+
+    void RequestCommit_RemoteRegion(const std::shared_ptr<Transaction>& txn,
+                                   uint32_t region_id,
+                                   double t_now_ms,
+                                   std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map) {
+        if (!txn) return;
+
+        RegisterReadAttempt(txn, t_now_ms, region_id);
+        RegisterWriteAttempt(txn, t_now_ms, region_id);
+
+        if (!VerifyValidAsyncSnapshotPerRegion(txn, region_id)) {
+            abortTxnInRegion(txn, aborted_txns_map, region_id);
+            return;
+        }
+
+        auto remote_aborts = VerifyNoDangerousStructures(txn, region_id);
+        for (const auto& [ab_txn, reg_set] : remote_aborts) {
+            aborted_txns_map[ab_txn].insert(reg_set.begin(), reg_set.end());
+        }
+
+        if (txn->status_known_to_region[region_id] != TxnStatus::ABORTED) {
+            txn->status_known_to_region[region_id] = TxnStatus::PREPARED;
+        }
+    }
+
+    void abortTxnInRegion(const std::shared_ptr<Transaction>& target_txn,
+                          std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map,
+                          uint32_t region_id) {
+        if (!target_txn) return;
+        target_txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
+        releaseLocksInRegion(target_txn, region_id);
+        aborted_txns_map[target_txn].insert(region_id);
+    }
+
+    bool VerifyValidAsyncSnapshotPerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         if (!txn) return true;
 
-        uint32_t home_region = txn->home_region_id;
+        if (region_id == txn->home_region_id) {
+            return true;
+        }
 
-        auto no_write_to_key_since_snapshot = [&](const Key& key) -> bool {
-            if (key.region == home_region) {
-                return true;
-            }
+        auto it_snap = txn->kRWSetRegionToSnapshot.find(region_id);
+        if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
+            throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(region_id));
+        }
+        double snapshot_time = it_snap->second;
 
-            auto it_snap = txn->kRWSetRegionToSnapshot.find(key.region);
-            if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
-                throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(key.region));
-            }
-            double snapshot_time = it_snap->second;
-
-            auto it_lock = lock_table.find(key);
-            if (it_lock != lock_table.end()) {
-                const auto& lock_data = it_lock->second;
-                if (lock_data.last_write_timestamp > snapshot_time) {
+        for (const auto& key : txn->read_keys) {
+            if (key.region == region_id) {
+                auto it_lock = lock_table.find(key);
+                if (it_lock != lock_table.end() && it_lock->second.last_write_timestamp > snapshot_time) {
                     return false;
                 }
             }
-            return true;
-        };
-
-        for (const auto& key : txn->read_keys) {
-            if (!no_write_to_key_since_snapshot(key)) return false;
         }
 
         for (const auto& key : txn->write_keys) {
-            if (!no_write_to_key_since_snapshot(key)) return false;
+            if (key.region == region_id) {
+                auto it_lock = lock_table.find(key);
+                if (it_lock != lock_table.end() && it_lock->second.last_write_timestamp > snapshot_time) {
+                    return false;
+                }
+            }
         }
 
         return true;
     }
 
-    std::set<std::shared_ptr<Transaction>> VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        std::set<std::shared_ptr<Transaction>> aborted_txns;
-        if (!txn) return aborted_txns;
+    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
+        if (!txn || txn->status_known_to_region[region_id] == TxnStatus::ABORTED) return aborted_txns_map;
 
         for (const auto& b : txn->in_RW_conflicts[region_id]) {
-            if (!b || b->status == TxnStatus::ABORTED) continue;
+            if (!b || b->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
 
-            if ((txn->is_multi_region || b->is_multi_region) && b->status == TxnStatus::PREPARED) {
-                abortTxn(txn, aborted_txns);
-                return aborted_txns;
+            bool is_b_prep = (b->status_known_to_region[region_id] == TxnStatus::PREPARED);
+            if ((txn->is_multi_region || b->is_multi_region) && is_b_prep) {
+                abortTxnInRegion(txn, aborted_txns_map, region_id);
+                return aborted_txns_map;
             }
 
             bool chain_found = false;
             for (const auto& a : b->in_RW_conflicts[region_id]) {
-                if (a && a != b && a->status != TxnStatus::ABORTED) {
+                if (a && a != b && a->status_known_to_region[region_id] != TxnStatus::ABORTED) {
                     chain_found = true;
                     break;
                 }
             }
 
             if (chain_found) {
-                if (b->status == TxnStatus::PREPARED || b->status == TxnStatus::COMMITTED) {
-                    abortTxn(txn, aborted_txns);
-                    return aborted_txns;
+                if (is_b_prep || b->status_known_to_region[region_id] == TxnStatus::COMMITTED) {
+                    abortTxnInRegion(txn, aborted_txns_map, region_id);
+                    return aborted_txns_map;
                 } else {
-                    abortTxn(b, aborted_txns);
+                    abortTxnInRegion(b, aborted_txns_map, region_id);
                 }
             }
         }
 
         for (const auto& d : txn->out_RW_conflicts[region_id]) {
-            if (!d || d->status == TxnStatus::ABORTED) continue;
+            if (!d || d->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
 
-            if ((txn->is_multi_region || d->is_multi_region) &&
-                (d->status == TxnStatus::PREPARED || d->status == TxnStatus::COMMITTED)) {
-                abortTxn(txn, aborted_txns);
-                return aborted_txns;
+            bool is_d_prep = (d->status_known_to_region[region_id] == TxnStatus::PREPARED);
+            bool is_d_comm = (d->status_known_to_region[region_id] == TxnStatus::COMMITTED);
+            if ((txn->is_multi_region || d->is_multi_region) && (is_d_prep || is_d_comm)) {
+                abortTxnInRegion(txn, aborted_txns_map, region_id);
+                return aborted_txns_map;
             }
         }
 
-        return aborted_txns;
+        return aborted_txns_map;
     }
 
     void RegisterReadAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id) {

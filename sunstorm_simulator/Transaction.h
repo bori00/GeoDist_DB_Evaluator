@@ -25,8 +25,8 @@ struct Transaction {
     uint32_t home_region_id{0};
     const double start_timestamp{0.0};
     mutable std::optional<double> end_timestamp;
-    mutable bool is_aborted{false};
     TxnStatus status{TxnStatus::ACTIVE};
+    std::vector<TxnStatus> status_known_to_region;
     bool is_multi_region{false};
 
     TxnCategory category;
@@ -56,6 +56,7 @@ struct Transaction {
           start_timestamp(start_time),
           original_start_time_ms(start_time),
           status(TxnStatus::ACTIVE),
+          status_known_to_region(num_regions, TxnStatus::ACTIVE),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),
