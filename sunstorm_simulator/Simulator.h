@@ -103,6 +103,7 @@ enum class SunstormEventType {
     RequestCommit_Local,
     RequestCommit_Remote,
     Commit,
+    Abort,
     AbortRateSaturationCheck,
     StabilityCheck
 };
@@ -111,6 +112,7 @@ struct SunstormEvent {
     double timestamp{0.0};
     SunstormEventType type{SunstormEventType::TxnArrival};
     std::shared_ptr<Transaction> txn{nullptr};
+    uint32_t region_id{0};
 
     bool operator>(const SunstormEvent& other) const {
         return timestamp > other.timestamp;
@@ -512,13 +514,11 @@ public:
 
                 case SunstormEventType::RequestCommit_Local: {
                     auto txn = event.txn;
-                    auto aborted_txns = cc.RequestCommit_Local(txn);
+                    auto aborted_txns_map = cc.RequestCommit_Local(txn);
 
-                    for (const auto& ab : aborted_txns) {
-                        ScheduleRetry(ab);
-                    }
+                    ProcessAbortedTransactions(aborted_txns_map);
 
-                    if (txn->status != TxnStatus::ABORTED) {
+                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
                         if (!txn->is_multi_region) {
                             cc.Commit(txn, current_time_);
                             txn->end_timestamp = current_time_ + workload.write_time_ms;
@@ -542,15 +542,20 @@ public:
 
                 case SunstormEventType::RequestCommit_Remote: {
                     auto txn = event.txn;
-                    auto aborted_txns = cc.RequestCommit_Remote(txn, current_time_);
+                    auto aborted_txns_map = cc.RequestCommit_Remote(txn, current_time_);
 
-                    for (const auto& ab : aborted_txns) {
-                        ScheduleRetry(ab);
-                    }
+                    ProcessAbortedTransactions(aborted_txns_map);
 
                     if (txn->status == TxnStatus::PREPARED) {
                         double t_commit_event = current_time_ + 0.5 * workload.kWRTTMs;
                         events_.push(SunstormEvent{t_commit_event, SunstormEventType::Commit, txn});
+                    }
+                    break;
+                }
+
+                case SunstormEventType::Abort: {
+                    if (event.txn) {
+                        cc.Abort(event.txn);
                     }
                     break;
                 }
@@ -611,29 +616,37 @@ private:
     std::priority_queue<SunstormEvent, std::vector<SunstormEvent>, std::greater<SunstormEvent>> events_;
     std::vector<SunstormAttemptRecord> attempt_records_;
 
-    void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
-        txn->clear_in_RW_conflicts();
-        txn->clear_out_RW_conflicts();
-        cc.releaseLocks(txn);
-        if (txn->attempt_count == 1) {
-            attempt1_finished_txn_ids_.insert(txn->txn_id);
+    void ProcessAbortedTransactions(const std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map) {
+        for (const auto& [ab, abort_regions] : aborted_txns_map) {
+            if (!ab) continue;
+            uint32_t home = ab->home_region_id;
+
+            if (ab->attempt_count == 1) {
+                attempt1_finished_txn_ids_.insert(ab->txn_id);
+            }
+
+            attempt_records_.push_back(SunstormAttemptRecord{
+                ab->start_timestamp,
+                current_time_,
+                ab->category_index,
+                ab->attempt_count,
+                true
+            });
+
+            bool aborted_at_home = (abort_regions.count(home) > 0);
+
+            if (!ab->is_multi_region) {
+                cc.Abort(ab);
+            } else {
+                events_.push(SunstormEvent{current_time_ + 0.5 * workload.kWRTTMs, SunstormEventType::Abort, ab});
+            }
+
+            if (workload.restart_aborted_txns) {
+                double retry_delay = aborted_at_home ? 1.0 : (0.5 * workload.kWRTTMs + 1.0);
+                double retry_time = current_time_ + retry_delay;
+                auto new_txn = Transaction::CreateRetryTxn(ab, retry_time);
+                events_.push(SunstormEvent{retry_time, SunstormEventType::TxnArrival, new_txn});
+            }
         }
-
-        attempt_records_.push_back(SunstormAttemptRecord{
-            txn->start_timestamp,
-            current_time_,
-            txn->category_index,
-            txn->attempt_count,
-            true
-        });
-
-        if (!workload.restart_aborted_txns) return;
-
-        txn->status = TxnStatus::ABORTED;
-        txn->is_aborted = true;
-
-        auto new_txn = Transaction::CreateRetryTxn(txn, current_time_ + 1.0);
-        events_.push(SunstormEvent{current_time_ + 1.0, SunstormEventType::TxnArrival, new_txn});
     }
 };

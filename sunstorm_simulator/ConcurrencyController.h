@@ -118,23 +118,6 @@ public:
         releaseLocks(txn);
     }
 
-    void Abort(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        if (!txn) return;
-        txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
-        releaseLocksInRegion(txn, region_id);
-
-        bool all_aborted = true;
-        for (uint32_t r = 0; r < num_regions; ++r) {
-            if (txn->status_known_to_region[r] != TxnStatus::ABORTED) {
-                all_aborted = false;
-                break;
-            }
-        }
-        if (all_aborted) {
-            Abort(txn);
-        }
-    }
-
 private:
     void releaseLocksInRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         if (!txn) return;
