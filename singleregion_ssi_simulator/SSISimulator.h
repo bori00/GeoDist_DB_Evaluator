@@ -166,9 +166,11 @@ class SSISimulator {
 public:
     const Workload& workload;
     SSIManager ssi_manager;
+    const double max_simulation_time_ms;
 
     SSISimulator(const Workload& wl)
-        : workload(wl), ssi_manager(wl.db) {}
+        : workload(wl), ssi_manager(wl.db),
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
     SSISimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
@@ -192,12 +194,18 @@ public:
         if (status_ == SSISimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
             return converged_t_start_;
         }
+        if (status_ == SSISimulationStatus::ABORT_SATURATED && saturated_t_start_ > 0.0) {
+            return saturated_t_start_;
+        }
         return 1000.0;
     }
 
     double GetTimespanEnd() const {
         if (status_ == SSISimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
             return converged_t_end_;
+        }
+        if (status_ == SSISimulationStatus::ABORT_SATURATED && saturated_t_end_ > 0.0) {
+            return saturated_t_end_;
         }
         return GetUnfinishedAttempt1TimespanEnd();
     }
@@ -294,6 +302,8 @@ public:
             if (total >= kMinTxnsPerCategoryInSaturationWindow) {
                 double rate = static_cast<double>(aborted) / static_cast<double>(total);
                 if (rate > 0.99) {
+                    saturated_t_start_ = cat_window_start;
+                    saturated_t_end_ = window_end;
                     return true;
                 }
             }
@@ -319,8 +329,8 @@ public:
                 }
             }
 
-            if (all_cat_attempt1_datapoints.empty()) {
-                continue;
+            if (all_cat_attempt1_datapoints.size() < kMinTxnsPerCategoryInStabilityWindow) {
+                return false;
             }
 
             double cat_window_start = default_window_start;
@@ -332,12 +342,8 @@ public:
             }
 
             if (count_in_default_window < kMinTxnsPerCategoryInStabilityWindow) {
-                if (all_cat_attempt1_datapoints.size() >= kMinTxnsPerCategoryInStabilityWindow) {
-                    size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
-                    cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
-                } else {
-                    cat_window_start = all_cat_attempt1_datapoints.front().timestamp;
-                }
+                size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
+                cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
             }
 
             if (cat_window_start < min_cat_window_start) {
@@ -444,6 +450,8 @@ public:
         current_time_ = 0.0;
         converged_t_start_ = 0.0;
         converged_t_end_ = 0.0;
+        saturated_t_start_ = 0.0;
+        saturated_t_end_ = 0.0;
         status_ = SSISimulationStatus::NOT_CONVERGED;
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
@@ -461,7 +469,7 @@ public:
             SSIEvent event = events_.top();
             events_.pop();
 
-            if (event.timestamp > kMaxSimulationTimeMs) {
+            if (event.timestamp > max_simulation_time_ms) {
                 break;
             }
 
@@ -484,9 +492,7 @@ public:
                     if (workload.kTxnPerSecond > 0.0) {
                         double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                         double next_arrival = current_time_ + inter_arrival_ms;
-                        if (next_arrival <= workload.min_simulation_duration_ms) {
-                            events_.push(SSIEvent{next_arrival, SSIEventType::TxnArrival, nullptr});
-                        }
+                        events_.push(SSIEvent{next_arrival, SSIEventType::TxnArrival, nullptr});
                     }
 
                     double half_read_time = workload.read_time_ms / 2.0;
@@ -556,7 +562,6 @@ public:
 
                 case SSIEventType::TxnRetryArrival: {
                     auto ab = event.txn;
-                    if (!ab) break;
 
                     auto new_txn = std::make_shared<Transaction>(
                         ab->txn_id,
@@ -606,6 +611,8 @@ private:
     double current_time_{0.0};
     double converged_t_start_{0.0};
     double converged_t_end_{0.0};
+    mutable double saturated_t_start_{0.0};
+    mutable double saturated_t_end_{0.0};
     SSISimulationStatus status_{SSISimulationStatus::NOT_CONVERGED};
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
@@ -613,7 +620,6 @@ private:
     std::vector<SSIAttemptRecord> attempt_records_;
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
         txn->in_RW_conflicts.clear();
         ssi_manager.releaseLocks(txn);
         if (txn->attempt_count == 1) {

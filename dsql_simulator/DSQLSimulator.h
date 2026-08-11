@@ -208,9 +208,11 @@ class DSQLSimulator {
 public:
     const DSQLWorkload& workload;
     AdjudicatorSystem adjudicator;
+    const double max_simulation_time_ms;
 
     DSQLSimulator(const DSQLWorkload& wl)
-        : workload(wl), adjudicator(wl) {}
+        : workload(wl), adjudicator(wl),
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
     DSQLSimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
@@ -246,6 +248,9 @@ public:
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
             return converged_t_start_;
         }
+        if (status_ == DSQLSimulationStatus::ABORT_SATURATED && saturated_t_start_ > 0.0) {
+            return saturated_t_start_;
+        }
         return 1000.0;
     }
 
@@ -255,6 +260,9 @@ public:
     double GetTimespanEnd() const {
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
             return converged_t_end_;
+        }
+        if (status_ == DSQLSimulationStatus::ABORT_SATURATED && saturated_t_end_ > 0.0) {
+            return saturated_t_end_;
         }
         return GetUnfinishedAttempt1TimespanEnd();
     }
@@ -361,6 +369,8 @@ public:
             if (total >= kMinTxnsPerCategoryInSaturationWindow) {
                 double rate = static_cast<double>(aborted) / static_cast<double>(total);
                 if (rate > 0.99) {
+                    saturated_t_start_ = cat_window_start;
+                    saturated_t_end_ = window_end;
                     return true;
                 }
             }
@@ -392,8 +402,8 @@ public:
                 }
             }
 
-            if (all_cat_attempt1_datapoints.empty()) {
-                continue;
+            if (all_cat_attempt1_datapoints.size() < kMinTxnsPerCategoryInStabilityWindow) {
+                return false;
             }
 
             double cat_window_start = default_window_start;
@@ -405,12 +415,8 @@ public:
             }
 
             if (count_in_default_window < kMinTxnsPerCategoryInStabilityWindow) {
-                if (all_cat_attempt1_datapoints.size() >= kMinTxnsPerCategoryInStabilityWindow) {
-                    size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
-                    cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
-                } else {
-                    cat_window_start = all_cat_attempt1_datapoints.front().timestamp;
-                }
+                size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
+                cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
             }
 
             if (cat_window_start < min_cat_window_start) {
@@ -535,6 +541,8 @@ public:
         current_time_ = 0.0;
         converged_t_start_ = 0.0;
         converged_t_end_ = 0.0;
+        saturated_t_start_ = 0.0;
+        saturated_t_end_ = 0.0;
         status_ = DSQLSimulationStatus::NOT_CONVERGED;
         transactions_.clear();
         initial_txns_.clear();
@@ -556,7 +564,7 @@ public:
             DSQLEvent event = events_.top();
             events_.pop();
 
-            if (event.timestamp > kMaxSimulationTimeMs) {
+            if (event.timestamp > max_simulation_time_ms) {
                 break;
             }
 
@@ -586,7 +594,6 @@ public:
 
                 case DSQLEventType::PreCommitDecideDone: {
                     auto txn = event.txn;
-                    if (!txn) break;
 
                     bool success = adjudicator.AttemptCommit(*txn, current_time_);
                     if (success) {
@@ -621,7 +628,6 @@ public:
 
                 case DSQLEventType::TxnRetryArrival: {
                     auto ab = event.txn;
-                    if (!ab) break;
 
                     // Reschedule transaction from the beginning
                     auto new_txn = std::make_shared<DSQLTransaction>(
@@ -689,6 +695,8 @@ private:
     double current_time_{0.0};
     double converged_t_start_{0.0};
     double converged_t_end_{0.0};
+    mutable double saturated_t_start_{0.0};
+    mutable double saturated_t_end_{0.0};
     DSQLSimulationStatus status_{DSQLSimulationStatus::NOT_CONVERGED};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
     std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;

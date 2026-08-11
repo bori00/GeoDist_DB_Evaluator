@@ -28,7 +28,6 @@ public:
     }
 
     void releaseLocks(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
         for (const auto& key : txn->read_keys) {
             auto it = lock_table.find(key);
             if (it != lock_table.end()) {
@@ -44,8 +43,6 @@ public:
     }
 
     void readRequest(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
-
         for (const auto& key : txn->read_keys) {
             auto& lock_data = lock_table[key];
 
@@ -55,7 +52,7 @@ public:
             size_t inactive_writers = 0;
 
             for (const auto& writer : lock_data.writers) {
-                bool is_active_or_prepared = writer && (writer->status == TxnStatus::ACTIVE || writer->status == TxnStatus::PREPARED);
+                bool is_active_or_prepared = (writer->status == TxnStatus::ACTIVE || writer->status == TxnStatus::PREPARED);
                 if (!is_active_or_prepared) {
                     inactive_writers++;
                 } else if (writer != txn) {
@@ -70,8 +67,6 @@ public:
     }
 
     void writeRequest(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
-
         for (const auto& key : txn->write_keys) {
             auto& lock_data = lock_table[key];
 
@@ -81,7 +76,7 @@ public:
             size_t inactive_readers = 0;
 
             for (const auto& reader : lock_data.readers) {
-                bool is_active_or_prepared = reader && (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
+                bool is_active_or_prepared = (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
                 if (!is_active_or_prepared) {
                     inactive_readers++;
                 } else if (reader != txn) {
@@ -97,18 +92,17 @@ public:
 
     std::set<std::shared_ptr<Transaction>> commitRequest(const std::shared_ptr<Transaction>& txn) {
         std::set<std::shared_ptr<Transaction>> aborted_txns;
-        if (!txn) return aborted_txns;
         if (txn->status == TxnStatus::ABORTED) {
             txn->is_aborted = true;
             return aborted_txns;
         }
 
         for (const auto& b : txn->in_RW_conflicts) {
-            if (!b || b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
+            if (b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
             bool chain_found = false;
             for (const auto& a : b->in_RW_conflicts) {
-                if (a && a != b && a->status != TxnStatus::ABORTED) {
+                if (a != b && a->status != TxnStatus::ABORTED) {
                     chain_found = true;
                     break;
                 }
