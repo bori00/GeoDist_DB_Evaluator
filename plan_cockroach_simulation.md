@@ -24,31 +24,36 @@ flowchart TD
     A["Event: TxnDispatched"] -->|Scheduled at t_dispatched + phase_1_latency| B["Event: RequestRead"]
     B --> C{"Inspect Read Key K in Lock/MVCC Table"}
     
-    C -- "Uncommitted Intent B with T_intent < T_read" --> D["Stall Reader A in Wait-Queue"]
-    D --> E["B Commits / Aborts -> Resume A"]
+    C -- "Write B (Committed or Intent) with T_B > T_read in Uncertainty Window" --> D["Update Timestamp: Push T_read to T_B + eps"]
+    D -->|Schedule event at t_now + delay_refresh| E["Event: RequestReadRefresh"]
     
-    C -- "Write B (Committed or Intent) with T_B > T_read in Uncertainty Window" --> F["Update Timestamp: Push T_read to T_B + eps"]
-    F -->|Schedule event at t_now + delay_refresh| G["Event: RequestReadRefresh"]
+    E --> F{"Read Refresh Validation over [T_read, T_read']"}
+    F -- "Key Overwritten" --> G["Event: TxnAbort (Read Refresh Failed)"]
+    F -- "Keys Unmodified" --> H["Read Refresh 1 Succeeds -> Update T_read = T_read'"]
     
-    G --> H{"Read Refresh Validation over [T_read, T_read']"}
-    H -- "Keys Unmodified" --> I["Read Refresh Succeeds -> Continue at T_read'"]
-    H -- "Key Overwritten" --> J["Event: TxnAbort (Read Refresh Failed)"]
+    H --> I{"Re-evaluate Key K at T_read'"}
+    I -- "Requires 2nd Read Refresh (T_D > T_read')" --> G
+    I -- "Uncommitted Intent B with T_intent < T_read'" --> J["Stall Reader A in Wait-Queue"]
+    I -- "No Conflict" --> K["Continue to ComputePhaseEnd"]
     
-    C -- "No Conflict" --> I
-    E --> I
+    C -- "Uncommitted Intent B with T_intent < T_read (No Timestamp Push)" --> J
+    C -- "No Conflict" --> K
     
-    I --> K["Event: ComputePhaseEnd"]
-    K -->|Scheduled at t_compute_end + phase_2_latency| L["Event: RequestWriteIntent"]
+    J --> L["B Commits / Aborts -> Resume A"]
+    L --> K
     
-    L --> M{"WW Conflict / Lock Collision?"}
-    M -- "Deadlock Detected" --> J
-    M -- "No Collision / Lock Acquired" --> N["Register Write Intent in Lock Table"]
+    K --> M["Event: ComputePhaseEnd"]
+    M -->|Scheduled at t_compute_end + phase_2_latency| N["Event: RequestWriteIntent"]
     
-    N --> O["Event: RequestCommit (Transaction Record Commit)"]
-    O --> P["Update TxnRecord to COMMITTED"]
-    P --> Q["Event: TxnCommit (Success)"]
-    Q --> R["Async Event: IntentResolution (Cleanup)"]
-    J --> S["Schedule Txn Retry"]
+    N --> O{"WW Conflict / Lock Collision?"}
+    O -- "Deadlock Detected" --> G
+    O -- "No Collision / Lock Acquired" --> P["Register Write Intent in Lock Table"]
+    
+    P --> Q["Event: RequestCommit (Transaction Record Commit)"]
+    Q --> R["Update TxnRecord to COMMITTED"]
+    R --> S["Event: TxnCommit (Success)"]
+    S --> T["Async Event: IntentResolution (Cleanup)"]
+    G --> U["Schedule Txn Retry"]
 ```
 
 ---
@@ -66,17 +71,24 @@ flowchart TD
 - **Trigger**: Fired at leaseholder arrival time ($t_{\text{now}} = t_{\text{dispatched}} + \text{phase\_1\_latency}$).
 - **Physical Semantics**:
   - Inspect `lock_table` and MVCC write history for target read keys $K$:
-    1. **Uncommitted Write Intent $B$ with $T_{\text{intent, B}} < T_{\text{read, A}}$**:
-       - Transaction $B$ is uncommitted with a lower timestamp.
-       - Reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
-    2. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
+    1. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
        - Transaction $B$ wrote a committed value OR created an uncommitted write intent at a higher timestamp $T_B > T_{\text{read, A}}$ within $A$'s clock uncertainty window $[T_{\text{read, A}}, T_{\text{read, A}} + \text{MaxOffset}]$.
        - Reader $A$ **requires a timestamp update (push)**: advances $T_{\text{read, A}}' \leftarrow T_B + \epsilon$.
-       - Schedules a dedicated `RequestReadRefresh` event at:
-         $$t_{\text{RequestReadRefresh}} = t_{\text{now}} + \text{delay}_{\text{refresh}}$$
-         where $\text{delay}_{\text{refresh}}$ depends on read locality (see Section 3.3).
+       - Schedules a dedicated `RequestReadRefresh` event at $t_{\text{RequestReadRefresh}} = t_{\text{now}} + \text{delay}_{\text{refresh}}$ (see Section 3.3).
+    2. **Uncommitted Write Intent $B$ with $T_{\text{intent, B}} < T_{\text{read, A}}$ (No Timestamp Push)**:
+       - Transaction $B$ is uncommitted with a lower timestamp.
+       - If no higher-timestamp push occurred, reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
   - Record read keys in $A$'s `read_set`.
-  - If no timestamp push occurs, schedule `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{read}} + t_{\text{compute}}$.
+  - If no timestamp push and no stall occurs, schedule `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{read}} + t_{\text{compute}}$.
+
+#### 3.2.1 Dual Conflict Handling & Post-Refresh Loop Limit
+If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B}} < T_{\text{read, A}}$) AND a higher-timestamp write $C$ ($T_C > T_{\text{read, A}}$ in uncertainty window):
+1. **Phase 1 (Push & Read Refresh First)**: Reader $A$ pushes its timestamp $T_{\text{read, A}}' \leftarrow T_C + \epsilon$ and dispatches `RequestReadRefresh` scheduled at $t_{\text{now}} + \text{delay}_{\text{refresh}}$.
+2. **Phase 2 (Evaluation at `RequestReadRefresh`)**:
+   - **Read Refresh Fails**: If any key in $A$'s read set was overwritten in $[T_{\text{read, A}}, T_{\text{read, A}}']$, $A$ **immediately aborts** (`TxnAbort`). This completely avoids wasting time in $B$'s stall queue!
+   - **Read Refresh 1 Succeeds**: If no read key was overwritten, $A$ updates $T_{\text{read, A}} \leftarrow T_{\text{read, A}}'$ and re-evaluates key states at $T_{\text{read, A}}'$:
+     - **2nd Read Refresh Limit**: If another write $D$ is encountered at $T_D > T_{\text{read, A}}'$ requiring a 2nd Read Refresh, transaction $A$ **immediately aborts** (`TxnAbort`).
+     - **Stall Check**: If an uncommitted intent $B$ is still uncommitted at $T_{\text{intent, B}} < T_{\text{read, A}}'$, $A$ enters $B$'s wait queue and **stalls**.
 
 ### 3.3 `RequestReadRefresh` (Dedicated Read Refresh Event)
 - **Trigger**: Fired after Read Refresh network roundtrip delay:
@@ -84,7 +96,10 @@ flowchart TD
 - **Physical Semantics**:
   - Validates all keys in $A$'s `read_set` against MVCC write history over $[T_{\text{read, A}}, T_{\text{read, A}}']$.
   - **Read Refresh Fails**: If any key in `read_set` was overwritten during $[T_{\text{read, A}}, T_{\text{read, A}}']$, trigger `TxnAbort`.
-  - **Read Refresh Succeeds**: If no read key was overwritten, update $T_{\text{read, A}} \leftarrow T_{\text{read, A}}'$ and proceed to `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{compute}}$.
+  - **Read Refresh Succeeds**: Update $T_{\text{read, A}} \leftarrow T_{\text{read, A}}'$. Re-evaluate read key states:
+    - If a 2nd timestamp push/refresh would be required $\implies$ trigger `TxnAbort`.
+    - If uncommitted write intents $B$ exist with $T_{\text{intent, B}} < T_{\text{read, A}}' \implies$ stall $A$ in $B$'s wait queue.
+    - Otherwise $\implies$ proceed to `ComputePhaseEnd` at $t_{\text{now}} + t_{\text{compute}}$.
 
 ### 3.4 `ComputePhaseEnd`
 - **Trigger**: Business logic computation completes after reading keys.
