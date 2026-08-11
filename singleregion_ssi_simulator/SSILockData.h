@@ -15,7 +15,7 @@ public:
     void cleanupWriters() {
         for (auto it = writers.begin(); it != writers.end(); ) {
             const auto& w = *it;
-            if (!w || (w->status != TxnStatus::ACTIVE && w->status != TxnStatus::PREPARED)) {
+            if (w->status != TxnStatus::ACTIVE && w->status != TxnStatus::PREPARED) {
                 it = writers.erase(it);
             } else {
                 ++it;
@@ -26,7 +26,7 @@ public:
     void cleanupReaders() {
         for (auto it = readers.begin(); it != readers.end(); ) {
             const auto& r = *it;
-            if (!r || (r->status != TxnStatus::ACTIVE && r->status != TxnStatus::PREPARED)) {
+            if (r->status != TxnStatus::ACTIVE && r->status != TxnStatus::PREPARED) {
                 it = readers.erase(it);
             } else {
                 ++it;

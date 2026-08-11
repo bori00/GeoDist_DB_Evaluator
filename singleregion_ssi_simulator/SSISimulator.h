@@ -552,7 +552,6 @@ public:
 
                 case SSIEventType::TxnRetryArrival: {
                     auto ab = event.txn;
-                    if (!ab) break;
 
                     auto new_txn = std::make_shared<Transaction>(
                         ab->txn_id,
@@ -609,7 +608,6 @@ private:
     std::vector<SSIAttemptRecord> attempt_records_;
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
         txn->in_RW_conflicts.clear();
         ssi_manager.releaseLocks(txn);
         if (txn->attempt_count == 1) {
