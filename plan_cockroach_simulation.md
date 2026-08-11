@@ -22,27 +22,32 @@ Similarly to the Spanner and SunStorm simulators, base phase latencies (without 
 ```mermaid
 flowchart TD
     A["Event: TxnDispatched"] -->|Scheduled at t_dispatched + phase_1_latency| B["Event: RequestRead"]
-    B --> C{"Active Write Intent on Read Key?"}
+    B --> C{"Inspect Read Key K in Lock/MVCC Table"}
     
-    C -- "No Intent OR Intent > T_read" --> D["Read Keys & Set T_read"]
-    C -- "Uncommitted Intent < T_read" --> E["Stall in Wait-Queue / Push T_read"]
+    C -- "Uncommitted Intent B with T_intent < T_read" --> D["Stall Reader A in Wait-Queue"]
+    D --> E["B Commits / Aborts -> Resume A"]
     
-    E --> F{"Read Refresh Required?"}
-    F -- "Keys Unmodified" --> D
-    F -- "Key Overwritten" --> G["Event: TxnAbort (Read Refresh Failed)"]
+    C -- "Write B (Committed or Uncommitted) with T_B > T_read in Uncertainty Window" --> F["Update Timestamp: Push T_read to T_B + eps"]
+    F --> G{"Read Refresh Validation over [T_read, T_read']"}
     
-    D --> H["Event: ComputePhaseEnd"]
-    H -->|Scheduled at t_compute_end + phase_2_latency| I["Event: RequestWriteIntent"]
+    G -- "Keys Unmodified" --> H["Read Refresh Succeeds -> Continue at T_read'"]
+    G -- "Key Overwritten" --> I["Event: TxnAbort (Read Refresh Failed)"]
     
-    I --> J{"WW Conflict / Lock Collision?"}
-    J -- "Deadlock Detected" --> G
-    J -- "No Collision / Lock Acquired" --> K["Register Write Intent in Lock Table"]
+    C -- "No Conflict" --> H
+    E --> H
     
-    K --> L["Event: RequestCommit (Transaction Record Commit)"]
-    L --> M["Update TxnRecord to COMMITTED"]
-    M --> N["Event: TxnCommit (Success)"]
-    N --> O["Async Event: IntentResolution (Cleanup)"]
-    G --> P["Schedule Txn Retry"]
+    H --> J["Event: ComputePhaseEnd"]
+    J -->|Scheduled at t_compute_end + phase_2_latency| K["Event: RequestWriteIntent"]
+    
+    K --> L{"WW Conflict / Lock Collision?"}
+    L -- "Deadlock Detected" --> I
+    L -- "No Collision / Lock Acquired" --> M["Register Write Intent in Lock Table"]
+    
+    M --> N["Event: RequestCommit (Transaction Record Commit)"]
+    N --> O["Update TxnRecord to COMMITTED"]
+    O --> P["Event: TxnCommit (Success)"]
+    P --> Q["Async Event: IntentResolution (Cleanup)"]
+    I --> R["Schedule Txn Retry"]
 ```
 
 ---
@@ -59,10 +64,16 @@ flowchart TD
 ### 3.2 `RequestRead` (Unified Local & Remote Read Arrival)
 - **Trigger**: Fired at leaseholder arrival time ($t_{\text{now}} = t_{\text{dispatched}} + \text{phase\_1\_latency}$).
 - **Physical Semantics**:
-  - Inspect `lock_table` for active uncommitted write intents on target read keys.
-  - If an active write intent $B$ exists with $T_{\text{intent, B}} < T_{\text{read, A}}$:
-    - Reader $A$ stalls until $B$ commits/aborts, or reader $A$ pushes its read timestamp to $T_{\text{read, A}}' = T_{\text{intent, B}} + \epsilon$.
-    - Pushing $T_{\text{read, A}}$ triggers a **Read Refresh** validation.
+  - Inspect `lock_table` and MVCC write history for target read keys $K$:
+    1. **Uncommitted Write Intent $B$ with $T_{\text{intent, B}} < T_{\text{read, A}}$**:
+       - Transaction $B$ is uncommitted with a lower timestamp.
+       - Reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
+    2. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
+       - Transaction $B$ wrote a committed value OR created an uncommitted write intent at a higher timestamp $T_B > T_{\text{read, A}}$ within $A$'s clock uncertainty window $[T_{\text{read, A}}, T_{\text{read, A}} + \text{MaxOffset}]$.
+       - Regardless of whether $B$ is committed or uncommitted, reader $A$ **requires a timestamp update (push)**: advances $T_{\text{read, A}}' \leftarrow T_B + \epsilon$.
+       - Advancing $T_{\text{read, A}}$ triggers a **Read Refresh** validation over $[T_{\text{read, A}}, T_{\text{read, A}}']$:
+         - If any read key was overwritten during this interval $\implies$ Read Refresh fails $\implies$ trigger `TxnAbort`.
+         - If no read key was overwritten $\implies$ Read Refresh succeeds $\implies$ continue at $T_{\text{read, A}}'$.
   - Record read keys in $A$'s `read_set`.
   - Schedule `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{read}} + t_{\text{compute}}$.
 
@@ -117,8 +128,8 @@ struct LockData {
 };
 ```
 
-### 4.2 Read Refresh Validation
-When transaction $A$'s read timestamp is pushed from $T_{\text{read}}$ to $T_{\text{read}}'$:
+### 4.2 Read Refresh Validation & Timestamp Pushing
+When transaction $A$'s read timestamp is pushed from $T_{\text{read}}$ to $T_{\text{read}}'$ (due to encountering any write $B$ — committed value or uncommitted write intent — with $T_B > T_{\text{read, A}}$ within $A$'s uncertainty window):
 1. Simulator checks MVCC write history for all keys in $A$'s `read_set` within interval $[T_{\text{read}}, T_{\text{read}}']$.
 2. If **no key** was overwritten $\implies$ Read Refresh **succeeds**. $A$ updates $T_{\text{read}} \leftarrow T_{\text{read}}'$ and continues execution (incurring a small refresh latency penalty).
 3. If **any key** was overwritten $\implies$ Read Refresh **fails**. $A$ triggers `TxnAbort` and retries.
