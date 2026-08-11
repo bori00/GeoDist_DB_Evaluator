@@ -145,12 +145,11 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRu
 
             double nr_concurrent_prepared_B;
             if (B_is_mr) {
-                // transactions are prepared for:
-                // 1 WRTT in the home region (need to contact every other region and wait for their response)
-                // 0.5 WRTT in the other regions
-                // We average these into 0.75 WRTT
-                // TODO(bori00): make this more granular
-                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * 0.75);
+                // A multi-region transaction B stays in the PREPARED state for 1.0 * WRTT in its home region
+                // (sending Phase 2 vote requests and waiting for responses) and 0.5 * WRTT in the R-1 remote participant regions.
+                // Taking the region-weighted average yields: (1/R)*1.0*WRTT + ((R-1)/R)*0.5*WRTT = (0.5 + 0.5/R) * WRTT.
+                double r_count = (kDBSize && kDBSize->kRegionCount > 0) ? static_cast<double>(kDBSize->kRegionCount) : 3.0;
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * (0.5 + 0.5 / r_count));
             } else {
                 // SR-home transactions are prepared for as long as the writes have not succeeded
                 nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kInRegionTxnWriteTimeMs);
@@ -208,12 +207,11 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToPorstgreS
 
             double nr_concurrent_prepared_B;
             if (B_is_mr) {
-                // transactions are prepared for:
-                // 1 WRTT in the home region (need to contact every other region and wait for their response)
-                // 0.5 WRTT in the other regions
-                // We average these into 0.75 WRTT
-                // TODO(bori00): make this more granular
-                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * 0.75);
+                // A multi-region transaction B stays in the PREPARED state for 1.0 * WRTT in its home region
+                // (sending Phase 2 vote requests and waiting for responses) and 0.5 * WRTT in the R-1 remote participant regions.
+                // Taking the region-weighted average yields: (1/R)*1.0*WRTT + ((R-1)/R)*0.5*WRTT = (0.5 + 0.5/R) * WRTT.
+                double r_count = (kDBSize && kDBSize->kRegionCount > 0) ? static_cast<double>(kDBSize->kRegionCount) : 3.0;
+                nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * (0.5 + 0.5 / r_count));
             } else {
                 // SR-home transactions are prepared for as long as the writes have not succeeded
                 nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kInRegionTxnWriteTimeMs);
@@ -272,17 +270,40 @@ double SunstormLatencyAndAbortEstimator::CalculateProbInRWConflict(size_t txn_id
 
     size_t num_txns = kWorkload.kTxnTypes.size();
     auto success_latencies = GetSuccessLatencyForTransactionTypes();
-    double duration_i = success_latencies[txn_idx]->GetAverage();
+
+    // txn_idx is the WRITER (A) receiving an incoming RW conflict (B -> A)
+    const auto& txn_A_data = kWorkload.kTxnTypes[txn_idx];
+    const auto& geo_A = txn_A_data.kTxnType.kTxnGeoCategory;
+    bool A_is_mr = !(geo_A.kDistribution.write_value == TxnDataDistribution::SR &&
+                     geo_A.kLocality == TransactionLocality::Home);
+
+    TxnAccessType access_type_A = txn_A_data.kTxnType.GetAccessType();
+    double write_time_A = (access_type_A == TxnAccessType::RO) ? 0.0 : kEnvironment.kInRegionTxnWriteTimeMs;
+
+    double r_count = (kDBSize && kDBSize->kRegionCount > 0) ? static_cast<double>(kDBSize->kRegionCount) : 3.0;
+    double active_write_intent_i;
+    if (A_is_mr) {
+        active_write_intent_i = write_time_A + (0.5 + 0.5 / r_count) * kEnvironment.kWRTTMs;
+    } else {
+        active_write_intent_i = write_time_A;
+    }
 
     double prob_no_conflict = 1.0;
 
     for (size_t j = 0; j < num_txns; ++j) {
+        // j is the READER (B) forming the RW anti-dependency B -> A
         double p_rw = GetConflictProbability(j, txn_idx).prob_rw;
 
-        double duration_j = success_latencies[j]->GetAverage();
-        double overlap_time = duration_i + duration_j;
+        const auto& txn_B_data = kWorkload.kTxnTypes[j];
+        TxnAccessType access_type_B = txn_B_data.kTxnType.GetAccessType();
+        double read_time_B = (access_type_B == TxnAccessType::WO) ? 0.0 : kEnvironment.kInRegionTxnReadTimeMs;
 
-        double txn_j_tps = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[j].kProportion;
+        double duration_j = success_latencies[j]->GetAverage();
+        double active_read_lock_j = std::max(0.0, duration_j - (read_time_B / 2.0));
+
+        double overlap_time = active_read_lock_j + active_write_intent_i;
+
+        double txn_j_tps = kWorkload.kTxnPerSecond * txn_B_data.kProportion;
         double nr_concurrent_txn_j = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_j_tps, overlap_time);
 
         prob_no_conflict *= utils::GetNoConflictProbabilityForNTransactions(p_rw, nr_concurrent_txn_j);
