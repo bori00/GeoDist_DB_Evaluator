@@ -231,3 +231,10 @@ cockroach_simulator/
 - [ ] Add `cockroach_simulator/SimulationResult.h` with CSV exporter integration (`ExportAbortRatesCsv`).
 - [ ] Add CMake build target `cockroach_simulator` in `CMakeLists.txt`.
 - [ ] Add unit tests in `tests/cockroach_simulator/` verifying write intent locks, read refresh success/failure, and deadlock detection.
+
+---
+
+## 7. Model Notes
+
+- **Read Refresh Locality Note**:
+  For Read Refresh, we do not keep track of where the specific triggering key is located. Instead, the refresh latency delay is determined by transaction read locality (`IsReadLocal(txn_type)`). In practice, for local keys, the refresh is quicker ($t_{\text{read}} \approx 6.0\text{ ms}$), whereas for remote keys it is slower ($1.0 \times t_{\text{WRTT}} \approx 200.0\text{ ms}$).
