@@ -274,7 +274,9 @@ private:
             size_t inactive_writers = 0;
 
             for (const auto& writer : lock_data.writers_local) {
-                bool is_active_or_prepared = writer && (writer->status == TxnStatus::ACTIVE || writer->status == TxnStatus::PREPARED);
+                bool is_active_or_prepared = writer &&
+                                             (writer->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
+                                              writer->status_known_to_region[key.region] == TxnStatus::PREPARED);
                 if (!is_active_or_prepared) {
                     inactive_writers++;
                 } else if (writer != txn) {
@@ -305,7 +307,9 @@ private:
             size_t inactive_readers = 0;
 
             for (const auto& reader : lock_data.readers_local) {
-                bool is_active_or_prepared = reader && (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
+                bool is_active_or_prepared = reader &&
+                                             (reader->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
+                                              reader->status_known_to_region[key.region] == TxnStatus::PREPARED);
                 if (!is_active_or_prepared) {
                     inactive_readers++;
                 } else if (reader != txn) {
