@@ -584,7 +584,6 @@ public:
 
                 case DSQLEventType::PreCommitDecideDone: {
                     auto txn = event.txn;
-                    if (!txn) break;
 
                     bool success = adjudicator.AttemptCommit(*txn, current_time_);
                     if (success) {
@@ -619,7 +618,6 @@ public:
 
                 case DSQLEventType::TxnRetryArrival: {
                     auto ab = event.txn;
-                    if (!ab) break;
 
                     // Reschedule transaction from the beginning
                     auto new_txn = std::make_shared<DSQLTransaction>(
