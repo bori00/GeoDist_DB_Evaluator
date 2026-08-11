@@ -145,7 +145,9 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToMRTxnSIRu
 
             double nr_concurrent_prepared_B;
             if (B_is_mr) {
-                // Region-weighted average prepared duration: (0.5 + 0.5 / R) * WRTT
+                // A multi-region transaction B stays in the PREPARED state for 1.0 * WRTT in its home region
+                // (sending Phase 2 vote requests and waiting for responses) and 0.5 * WRTT in the R-1 remote participant regions.
+                // Taking the region-weighted average yields: (1/R)*1.0*WRTT + ((R-1)/R)*0.5*WRTT = (0.5 + 0.5/R) * WRTT.
                 double r_count = (kDBSize && kDBSize->kRegionCount > 0) ? static_cast<double>(kDBSize->kRegionCount) : 3.0;
                 nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * (0.5 + 0.5 / r_count));
             } else {
@@ -205,7 +207,9 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToPorstgreS
 
             double nr_concurrent_prepared_B;
             if (B_is_mr) {
-                // Region-weighted average prepared duration: (0.5 + 0.5 / R) * WRTT
+                // A multi-region transaction B stays in the PREPARED state for 1.0 * WRTT in its home region
+                // (sending Phase 2 vote requests and waiting for responses) and 0.5 * WRTT in the R-1 remote participant regions.
+                // Taking the region-weighted average yields: (1/R)*1.0*WRTT + ((R-1)/R)*0.5*WRTT = (0.5 + 0.5/R) * WRTT.
                 double r_count = (kDBSize && kDBSize->kRegionCount > 0) ? static_cast<double>(kDBSize->kRegionCount) : 3.0;
                 nr_concurrent_prepared_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, kEnvironment.kWRTTMs * (0.5 + 0.5 / r_count));
             } else {
