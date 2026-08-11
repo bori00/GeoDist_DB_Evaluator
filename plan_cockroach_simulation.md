@@ -110,8 +110,10 @@ flowchart TD
 
 ### 3.4 `RequestWriteIntent(region)` (Per-Region Write Intent Arrival & Order Randomization — Paper §3.3.2 & §3.3.3)
 - **Trigger**: Fired when write intent requests reach range leaders in a target region:
-  - **Home Region Keys**: Arrives **0.5 WRTT earlier** at $t_{\text{RequestWriteIntent, Home}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$.
-  - **Remote Region Keys**: Arrives after WAN transit at $t_{\text{RequestWriteIntent, Remote}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms} + 0.5 \times t_{\text{WRTT}}$.
+  - **Home Region Keys**: Arrives **0.5 WRTT earlier** at:
+    $$t_{\text{RequestWriteIntent, Home}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms} - 0.5 \times t_{\text{WRTT}}$$
+  - **Remote Region Keys**: Arrives **0.5 WRTT earlier** (after WAN transit) at:
+    $$t_{\text{RequestWriteIntent, Remote}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$$
 - **Intra-Region Key Order Randomization**:
   - Upon arrival at a region, the lock registration order for all write keys targeted **within that same region** is **randomized** (shuffled). This models realistic, non-deterministic intra-region lock acquisition order across concurrent transactions.
 - **Physical Semantics**:
