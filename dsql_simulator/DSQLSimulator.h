@@ -248,6 +248,9 @@ public:
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
             return converged_t_start_;
         }
+        if (status_ == DSQLSimulationStatus::ABORT_SATURATED && saturated_t_start_ > 0.0) {
+            return saturated_t_start_;
+        }
         return 1000.0;
     }
 
@@ -257,6 +260,9 @@ public:
     double GetTimespanEnd() const {
         if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
             return converged_t_end_;
+        }
+        if (status_ == DSQLSimulationStatus::ABORT_SATURATED && saturated_t_end_ > 0.0) {
+            return saturated_t_end_;
         }
         return GetUnfinishedAttempt1TimespanEnd();
     }
@@ -363,6 +369,8 @@ public:
             if (total >= kMinTxnsPerCategoryInSaturationWindow) {
                 double rate = static_cast<double>(aborted) / static_cast<double>(total);
                 if (rate > 0.99) {
+                    saturated_t_start_ = cat_window_start;
+                    saturated_t_end_ = window_end;
                     return true;
                 }
             }
@@ -533,6 +541,8 @@ public:
         current_time_ = 0.0;
         converged_t_start_ = 0.0;
         converged_t_end_ = 0.0;
+        saturated_t_start_ = 0.0;
+        saturated_t_end_ = 0.0;
         status_ = DSQLSimulationStatus::NOT_CONVERGED;
         transactions_.clear();
         initial_txns_.clear();
@@ -685,6 +695,8 @@ private:
     double current_time_{0.0};
     double converged_t_start_{0.0};
     double converged_t_end_{0.0};
+    mutable double saturated_t_start_{0.0};
+    mutable double saturated_t_end_{0.0};
     DSQLSimulationStatus status_{DSQLSimulationStatus::NOT_CONVERGED};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
     std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
