@@ -64,31 +64,15 @@ std::vector<TxnPtr> DeadlockDetector::AddEdge(const TxnPtr& src, const TxnPtr& d
     adj_out_[src].insert(dst);
     adj_in_[dst].insert(src);
 
-    // Perform BFS from dst to see if src is reachable (which indicates a cycle)
     std::unordered_map<TxnPtr, TxnPtr> parent;
+
+    // Check if adding edge src -> dst forms a deadlock cycle
     if (IsReachable(dst, src, parent)) {
-        // Reconstruct cycle nodes
-        std::vector<TxnPtr> cycle;
-        TxnPtr curr = src;
-        cycle.push_back(curr);
+        // Aborting either src or dst guarantees all cycles created by edge src -> dst are broken
+        std::uniform_int_distribution<int> dist(0, 1);
+        TxnPtr victim = (dist(rng_) == 0) ? src : dst;
 
-        while (curr != dst) {
-            auto pit = parent.find(curr);
-            if (pit != parent.end()) {
-                curr = pit->second;
-                cycle.push_back(curr);
-            } else {
-                break;
-            }
-        }
-
-        // Select a victim transaction to abort randomly from the cycle
-        std::uniform_int_distribution<size_t> dist(0, cycle.size() - 1);
-        TxnPtr victim = cycle[dist(rng_)];
-
-        // Remove victim node and its edges from graph
         RemoveNode(victim);
-
         return {victim};
     }
 
