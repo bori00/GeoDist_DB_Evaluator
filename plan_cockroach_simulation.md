@@ -34,7 +34,7 @@ flowchart TD
     H --> I{"Re-evaluate Key K at T_read'"}
     I -- "Requires 2nd Read Refresh (T_D > T_read')" --> G
     I -- "Uncommitted Intent B with T_intent < T_read'" --> J["Stall Reader A in Wait-Queue"]
-    I -- "No Conflict" --> K["Continue to ComputePhaseEnd"]
+    I -- "No Conflict" --> K["Schedule RequestWriteIntent"]
     
     C -- "Uncommitted Intent B with T_intent < T_read (No Timestamp Push)" --> J
     C -- "No Conflict" --> K
@@ -42,18 +42,26 @@ flowchart TD
     J --> L["B Commits / Aborts -> Resume A"]
     L --> K
     
-    K --> M["Event: ComputePhaseEnd"]
-    M -->|Scheduled at t_compute_end + phase_2_latency| N["Event: RequestWriteIntent"]
+    K -->|Scheduled at t_now + read_timestamp_marked_ms| M["Event: RequestWriteIntent"]
     
-    N --> O{"WW Conflict / Lock Collision?"}
-    O -- "Deadlock Detected" --> G
-    O -- "No Collision / Lock Acquired" --> P["Register Write Intent in Lock Table"]
+    M --> N{"Inspect Write Key K in Lock/MVCC Table"}
+    N -- "RW Conflict: Reader B has T_read_B > T_commit_A" --> O["Push Commit Timestamp T_commit_A to T_read_B + eps"]
+    N -- "WW Conflict: Committed Write B has T_B > T_commit_A" --> O
+    O -->|Schedule event at t_now + delay_refresh| E
     
-    P --> Q["Event: RequestCommit (Transaction Record Commit)"]
-    Q --> R["Update TxnRecord to COMMITTED"]
-    R --> S["Event: TxnCommit (Success)"]
-    S --> T["Async Event: IntentResolution (Cleanup)"]
-    G --> U["Schedule Txn Retry"]
+    N -- "WW Conflict: Uncommitted Intent B with T_intent < T_commit_A" --> P{"Deadlock Cycle in WFG?"}
+    P -- "Yes" --> G
+    P -- "No" --> Q["Stall Writer A in Wait-Queue"]
+    Q --> R["B Commits / Aborts -> Resume Writer A"]
+    
+    N -- "No Collision / Lock Acquired" --> S["Register Write Intent in Lock Table"]
+    R --> S
+    
+    S -->|Scheduled at t_now + write_intent_stored_ms| T["Event: RequestCommit (Transaction Record Commit)"]
+    T --> U["Update TxnRecord to COMMITTED"]
+    U --> V["Event: TxnCommit (Success)"]
+    V --> W["Async Event: IntentResolution (Cleanup)"]
+    G --> X["Schedule Txn Retry"]
 ```
 
 ---
@@ -68,7 +76,7 @@ flowchart TD
   - Schedule a single unified `RequestRead` event at $t_{\text{RequestRead}} = t_{\text{now}} + \text{no\_contention\_phase\_1\_ms}$ (which incorporates local/remote read locality WAN delays).
 
 ### 3.2 `RequestRead` (Unified Local & Remote Read Arrival)
-- **Trigger**: Fired at leaseholder arrival time ($t_{\text{now}} = t_{\text{dispatched}} + \text{phase\_1\_latency}$).
+- **Trigger**: Fired at leaseholder arrival time ($t_{\text{now}} = t_{\text{dispatched}} + \text{no\_contention\_phase\_1\_ms}$).
 - **Physical Semantics**:
   - Inspect `lock_table` and MVCC write history for target read keys $K$:
     1. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
@@ -79,7 +87,8 @@ flowchart TD
        - Transaction $B$ is uncommitted with a lower timestamp.
        - If no higher-timestamp push occurred, reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
   - Record read keys in $A$'s `read_set`.
-  - If no timestamp push and no stall occurs, schedule `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{read}} + t_{\text{compute}}$.
+  - If no timestamp push and no stall occurs, compute read processing and business logic, and schedule `RequestWriteIntent` directly at:
+    $$t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$$
 
 #### 3.2.1 Dual Conflict Handling & Post-Refresh Loop Limit
 If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B}} < T_{\text{read, A}}$) AND a higher-timestamp write $C$ ($T_C > T_{\text{read, A}}$ in uncertainty window):
@@ -99,23 +108,26 @@ If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B
   - **Read Refresh Succeeds**: Update $T_{\text{read, A}} \leftarrow T_{\text{read, A}}'$. Re-evaluate read key states:
     - If a 2nd timestamp push/refresh would be required $\implies$ trigger `TxnAbort`.
     - If uncommitted write intents $B$ exist with $T_{\text{intent, B}} < T_{\text{read, A}}' \implies$ stall $A$ in $B$'s wait queue.
-    - Otherwise $\implies$ proceed to `ComputePhaseEnd` at $t_{\text{now}} + t_{\text{compute}}$.
+    - Otherwise $\implies$ schedule `RequestWriteIntent` directly at:
+      $$t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$$
 
-### 3.4 `ComputePhaseEnd`
-- **Trigger**: Business logic computation completes after reading keys.
-- **Actions**:
-  - Compute write set values.
-  - Schedule unified `RequestWriteIntent` event at $t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{write\_intent\_stored\_ms}$ (which incorporates local/remote Raft consensus replication delays).
-
-### 3.5 `RequestWriteIntent` (Unified Write Intent Arrival)
-- **Trigger**: Fired at Raft range leader arrival time ($t_{\text{now}} = t_{\text{ComputePhaseEnd}} + \text{write\_intent\_stored\_ms}$).
+### 3.4 `RequestWriteIntent` (Unified Write Intent Arrival — Paper §3.3.2 & §3.3.3)
+- **Trigger**: Fired at Raft range leader arrival time ($t_{\text{now}} = t_{\text{RequestRead/Refresh}} + \text{read\_timestamp\_marked\_ms}$).
 - **Physical Semantics**:
-  - Inspect `lock_table` for write-write (WW) or read-write (RW) conflicts on target write keys:
-    - **WW Conflict**: If an active write intent $B$ exists, $A$ checks priority / HLC timestamp. If a cycle forms in the Wait-For Graph (WFG), trigger **Deadlock Abort**.
-  - Register provisional **Write Intent** ($A \in \text{writers\_local}[key]$). Write intents act as exclusive write locks.
-  - Schedule `RequestCommit` at $t_{\text{RequestCommit}} = t_{\text{now}} + \text{no\_contention\_phase\_2\_ms}$.
+  When writer $A$ attempts to write key $K$ at commit timestamp $T_{\text{commit, A}}$:
+  1. **Read-Write (RW) Conflict (Paper §3.3.2)**:
+     - If key $K$ was already read by transaction $B$ at a higher timestamp $T_{\text{read, B}} \ge T_{\text{commit, A}}$:
+     - Writer $A$ **forces its commit timestamp to advance**: $T_{\text{commit, A}}' \leftarrow T_{\text{read, B}} + \epsilon$.
+     - Advancing $T_{\text{commit, A}}$ **triggers a Read Refresh** on $A$'s read set over $[T_{\text{read, A}}, T_{\text{commit, A}}']$, scheduling `RequestReadRefresh`.
+  2. **Write-Write (WW) Conflict (Paper §3.3.3)**:
+     - **Uncommitted Intent $B$ with $T_{\text{intent, B}} < T_{\text{commit, A}}$**: Writer $A$ **stalls** in $B$'s wait queue until $B$ finalizes. Global WFG deadlock detector checks for cycle formation (triggers `TxnAbort` if cycle detected).
+     - **Committed Value / Intent $B$ with $T_B > T_{\text{commit, A}}$**: Writer $A$ **forces its commit timestamp to advance**: $T_{\text{commit, A}}' \leftarrow T_B + \epsilon$, triggering a Read Refresh on $A$'s read set.
+  3. **Write Intent Registration**:
+     - Once conflicts/stalls resolve and Read Refresh succeeds, writer $A$ registers provisional **Write Intent** on key $K$.
+     - Storage via Raft consensus takes **`write_intent_stored_ms`**.
+     - Schedules `RequestCommit` at $t_{\text{RequestCommit}} = t_{\text{now}} + \text{write\_intent\_stored\_ms}$.
 
-### 3.6 `RequestCommit`
+### 3.5 `RequestCommit`
 - **Trigger**: All write intents are stored and acknowledged by Raft consensus.
 - **Physical Semantics**:
   - Gateway sends commit request for the transaction's `Transaction Record` ($TxnRecord$).
@@ -123,13 +135,13 @@ If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B
   - Once $TxnRecord$ enters `COMMITTED`, transaction $A$ is **logically committed**!
   - Record success latency and schedule `IntentResolution`.
 
-### 3.7 `IntentResolution` (Async Background Cleanup)
+### 3.6 `IntentResolution` (Async Background Cleanup)
 - **Trigger**: Fired asynchronously after $TxnRecord$ commits.
 - **Physical Semantics**:
   - Converts provisional write intents into regular MVCC values.
   - Removes intents from `lock_table` and wakes up any stalled transactions waiting in queue.
 
-### 3.8 `TxnAbort`
+### 3.7 `TxnAbort`
 - **Trigger**: Read Refresh fails OR Deadlock detected.
 - **Physical Semantics**:
   - Update $TxnRecord$ to `ABORTED`.
