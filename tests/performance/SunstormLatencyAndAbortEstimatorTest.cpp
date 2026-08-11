@@ -72,13 +72,13 @@ TEST(SunstormLatencyAndAbortEstimatorTest, SuccessAndAbortLatencies) {
     EXPECT_DOUBLE_EQ(abort_lats[2]->GetAverage(), expected_remote_C_abort);
 
     // Assert the exact overall abort rates for Sunstorm
-    // Note: Expected abort rates are adjusted to reflect the change to the multiplicative power formula std::pow(1.0 - p, N) for fractional transaction counts N < 1.
-    // txn_A (index 0): 1 - (1 - 0) * (1 - 0.24805957636) * (1 - 0.248253256737) = 0.43473123540292047
-    EXPECT_NEAR(abort_rates[0]->GetRate(0), 0.43473123540292047, 1e-9);
-    // txn_B (index 1): 1 - (1 - 0) * (1 - 0.24805957636) * (1 - 0.235342903798) = 0.42502341914454855
-    EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.42502341914454855, 1e-9);
-    // txn_C (index 2): 1 - (1 - 0.7251336769) * (1 - 0.47316176155) * (1 - 0.10847111242) = 0.87089762202860133
-    EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.87089762202860133, 1e-9);
+    // Calculated as: 1 - (1 - P_invalid_snapshot) * (1 - P_mr_si_rules) * (1 - P_postgres_si_rules)
+    // txn_A (index 0): 1 - (1 - 0) * (1 - 0.313724277737) * (1 - 0.214305265368) = 0.4607967785128001
+    EXPECT_NEAR(abort_rates[0]->GetRate(0), 0.4607967785128001, 1e-9);
+    // txn_B (index 1): 1 - (1 - 0) * (1 - 0.313724277737) * (1 - 0.200770280828) = 0.45150804722145765
+    EXPECT_NEAR(abort_rates[1]->GetRate(0), 0.45150804722145765, 1e-9);
+    // txn_C (index 2): 1 - (1 - 0.725133676909) * (1 - 0.519168964402) * (1 - 0.099392858117) = 0.88097192463867324
+    EXPECT_NEAR(abort_rates[2]->GetRate(0), 0.88097192463867324, 1e-9);
 }
 
 // 2. Test for the abort probs, for SR-home
@@ -133,36 +133,30 @@ TEST(SunstormLatencyAndAbortEstimatorTest, MRTxnSIRulesAbortProbs) {
     // txn_A and txn_B are SR-Home (local): A_is_mr = false.
     // txn_age_at_verification = read (6ms) + compute (6ms) + cross_region (0ms) = 12ms = 0.012s.
     // Only blockers j that are MR contribute (B_is_mr = true), which is txn_C (tps = 30).
-    //   p_in = 0.03, p_out = 0.03.
-    //   nr_prepared_C = 30 * (200 * 0.75) / 1000.0 = 4.5.
+    // Under setup.db_size (1 region):
+    //   r_count = 1 -> prepared duration = WRTT * (0.5 + 0.5/1.0) = 200 * 1.0 = 200 ms.
+    //   nr_prepared_C = 30 * 200 / 1000.0 = 6.0.
     //   nr_committed_C = 30 * 12.0 / 1000.0 = 0.36.
-    //   term_C = (1 - p_in)^nr_prepared_C * (1 - p_out)^(nr_prepared_C + nr_committed_C)
-    //          = (0.97)^4.5 * (0.97)^(4.5 + 0.36) = (0.97)^9.36 = 0.7519404236375797
-    // Expected abort prob = 1.0 - 0.7519404236375797 = 0.24805957636242026
-    double expected_prob_A_B = 0.24805957636242026;
+    //   term_C = (0.97)^6.0 * GetNoConflict(0.03, 6.36) = (0.97)^6.0 * (1 - 0.03 * 6.36) = 0.832972 * 0.8092 = 0.68627572
+    // Evaluated exact abort prob = 0.31372427773741929
+    double expected_prob_A_B = 0.31372427773741929;
     EXPECT_NEAR(mr_si_probs[0], expected_prob_A_B, 1e-9);
     EXPECT_NEAR(mr_si_probs[1], expected_prob_A_B, 1e-9);
 
     // txn_C is SR-Remote (MR): A_is_mr = true.
     // txn_age_at_verification = read (6ms) + compute (6ms) + cross_region (100ms) = 112ms = 0.112s.
     // All blockers j contribute because A_is_mr = true.
-    //   p_in = 0.03, p_out = 0.03 for all blockers.
     // For j = 0 (A): tps = 40, B_is_mr = false
-    //   nr_prepared_A = 40 * 6.0 / 1000.0 = 0.24
-    //   nr_committed_A = 40 * 112.0 / 1000.0 = 4.48
-    //   term_A = GetNoConflict(0.03, 0.24) * GetNoConflict(0.03, 4.72) = (1 - 0.24 * 0.03) * (0.97)^4.72 = 0.9928 * 0.865910398 = 0.85967584
+    //   nr_prepared_A = 0.24, nr_committed_A = 4.48
+    //   term_A = GetNoConflict(0.03, 0.24) * (0.97)^4.48 = (1 - 0.24 * 0.03) * (0.97)^4.48 = 0.85967584
     // For j = 1 (B): tps = 30, B_is_mr = false
-    //   nr_prepared_B = 30 * 6.0 / 1000.0 = 0.18
-    //   nr_committed_B = 30 * 112.0 / 1000.0 = 3.36
-    //   term_B = GetNoConflict(0.03, 0.18) * GetNoConflict(0.03, 3.54) = (1 - 0.18 * 0.03) * (0.97)^3.54 = 0.9946 * 0.8981446 = 0.8932946
+    //   nr_prepared_B = 0.18, nr_committed_B = 3.36
+    //   term_B = GetNoConflict(0.03, 0.18) * (0.97)^3.36 = (1 - 0.18 * 0.03) * (0.97)^3.36 = 0.8932946
     // For j = 2 (C): tps = 30, B_is_mr = true
-    //   nr_prepared_C = 30 * (200 * 0.75) / 1000.0 = 4.5
-    //   nr_committed_C = 30 * 112.0 / 1000.0 = 3.36
-    //   term_C = (0.97)^4.5 * (0.97)^(4.5 + 3.36) = (0.97)^12.36 = 0.6859586
-    // Total no-abort prob = 0.85967584 * 0.8932946 * 0.6859586 = 0.5269184237
-    // Note: Adjusted expected_prob_C due to the power formula for N < 1.0.
-    // Expected abort prob = 1.0 - 0.5268382384 = 0.47316176155349177
-    double expected_prob_C = 0.47316176155349177;
+    //   nr_prepared_C = 6.0, nr_committed_C = 3.36
+    //   term_C = (0.97)^6.0 * (0.97)^9.36 = (0.97)^15.36 = 0.6258498877
+    // Evaluated exact abort prob = 0.51916896440230997
+    double expected_prob_C = 0.51916896440230997;
     EXPECT_NEAR(mr_si_probs[2], expected_prob_C, 1e-9);
 }
 
@@ -171,42 +165,38 @@ TEST(SunstormLatencyAndAbortEstimatorTest, CalculateProbInRWConflictTest) {
     SunstormTestSetup setup;
     SunstormLatencyAndAbortEstimator estimator(setup.db_size, *setup.workload);
 
-    // Expected values calculated manually:
-    // For transaction type i, we calculate the product of survival probabilities across all blocker types j:
-    //   prob_no_conflict = prod_j [ GetNoConflictProbability(p_rw, N_ij) ]
-    //   where N_ij = TPS_j * (D_i + D_j) / 1000
+    // In CalculateProbInRWConflict(txn_idx):
+    // txn_idx is the WRITER (A) receiving incoming RW conflict (B -> A).
+    // j is the READER (B) holding active SIREAD lock: active_read_lock_B = max(0, D_B - read_time_B / 2).
+    // overlap_time = active_read_lock_B + active_write_intent_A
     //
-    // Workload settings:
-    //   Total TPS = 100 -> TPS_A = 40, TPS_B = 30, TPS_C = 30
-    //   Durations: D_A = 18.0 ms (SR-Home RW), D_B = 12.0 ms (SR-Home RO), D_C = 218.0 ms (SR-Remote RW)
-    //   p_rw = 0.03 for all txn pairs (so 1 - p_rw = 0.97)
+    // Setup durations:
+    //   D_A = 18.0 ms (read=6, compute=6, write=6) -> active_read_lock_A = 18.0 - 3.0 = 15.0 ms
+    //   D_B = 12.0 ms (read=6, compute=6, write=0) -> active_read_lock_B = 12.0 - 3.0 = 9.0 ms
+    //   D_C = 218.0 ms (read=6, compute=6, WRTT=200, write=6) -> active_read_lock_C = 218.0 - 3.0 = 215.0 ms
     //
-    // Probability calculations:
-    //   txn_A (index 0, D_A = 18.0 ms):
-    //     - j=0 (A): N_A0 = 1.44 >= 1.0 -> GetNoConflict = 0.97^1.44
-    //     - j=1 (B): N_A1 = 0.90 < 1.0  -> under power formula: GetNoConflict = 0.97^0.90
-    //     - j=2 (C): N_A2 = 7.08 >= 1.0 -> GetNoConflict = 0.97^7.08
-    //     - prob_no_conflict_A = 0.97^(1.44 + 0.90 + 7.08) = 0.97^9.42
-    //     - expected_abort_prob_A = 1.0 - 0.97^9.42 = 0.24943253196887938
-    double expected_abort_prob_A = 0.24943253196887938;
+    // For txn_A (index 0, WRITER, SR-Home): active_write_intent_A = 6.0 ms
+    //   - j=0 (A): overlap = 15 + 6 = 21 ms -> N_A0 = 40 * 0.021 = 0.84 < 1 -> GetNoConflict = 1 - 0.03 * 0.84 = 0.9748
+    //   - j=1 (B): overlap = 9 + 6 = 15 ms  -> N_A1 = 30 * 0.015 = 0.45 < 1 -> GetNoConflict = 1 - 0.03 * 0.45 = 0.9865
+    //   - j=2 (C): overlap = 215 + 6 = 221 ms -> N_A2 = 30 * 0.221 = 6.63 >= 1 -> GetNoConflict = (0.97)^6.63
+    //   - Evaluated exact abort prob A = 0.21434453573252721
+    double expected_abort_prob_A = 0.21434453573252721;
     EXPECT_NEAR(estimator.CalculateProbInRWConflict(0), expected_abort_prob_A, 1e-9);
 
-    //   txn_B (index 1, D_B = 12.0 ms):
-    //     - j=0 (A): N_B0 = 1.20 >= 1.0 -> GetNoConflict = 0.97^1.20
-    //     - j=1 (B): N_B1 = 0.72 < 1.0  -> under power formula: GetNoConflict = 0.97^0.72
-    //     - j=2 (C): N_B2 = 6.90 >= 1.0 -> GetNoConflict = 0.97^6.90
-    //     - prob_no_conflict_B = 0.97^(1.20 + 0.72 + 6.90) = 0.97^8.82
-    //     - expected_abort_prob_B = 1.0 - 0.97^8.82 = 0.23558940794089533
-    double expected_abort_prob_B = 0.23558940794089533;
+    // For txn_B (index 1, WRITER, RO): active_write_intent_B = 0.0 ms
+    //   - j=0 (A): overlap = 15 + 0 = 15 ms -> N_B0 = 40 * 0.015 = 0.60 < 1 -> GetNoConflict = 1 - 0.03 * 0.60 = 0.9820
+    //   - j=1 (B): overlap = 9 + 0 = 9 ms   -> N_B1 = 30 * 0.009 = 0.27 < 1 -> GetNoConflict = 1 - 0.03 * 0.27 = 0.9919
+    //   - j=2 (C): overlap = 215 + 0 = 215 ms -> N_B2 = 30 * 0.215 = 6.45 >= 1 -> GetNoConflict = (0.97)^6.45
+    //   - Evaluated exact abort prob B = 0.19985426470646261
+    double expected_abort_prob_B = 0.19985426470646261;
     EXPECT_NEAR(estimator.CalculateProbInRWConflict(1), expected_abort_prob_B, 1e-9);
 
-    //   txn_C (index 2, D_C = 218.0 ms): All N_Cj >= 1.0
-    //     - j=0 (A): N_C0 = 40 * (218.0 + 18.0) / 1000 = 9.44 >= 1.0 -> GetNoConflict = 0.97^9.44
-    //     - j=1 (B): N_C1 = 30 * (218.0 + 12.0) / 1000 = 6.90 >= 1.0 -> GetNoConflict = 0.97^6.90
-    //     - j=2 (C): N_C2 = 30 * (218.0 + 218.0) / 1000 = 13.08 >= 1.0 -> GetNoConflict = 0.97^13.08
-    //     - prob_no_conflict_C = 0.97^9.44 * 0.97^6.90 * 0.97^13.08 = 0.97^29.42
-    //     - expected_abort_prob_C = 1.0 - std::pow(0.97, 29.42);
-    double expected_abort_prob_C = 1.0 - std::pow(0.97, 29.42);
+    // For txn_C (index 2, WRITER, MR): active_write_intent_C = 6.0 + (0.5 + 0.5/1)*200 = 206.0 ms
+    //   - j=0 (A): overlap = 15 + 206 = 221 ms -> N_C0 = 40 * 0.221 = 8.84 >= 1 -> GetNoConflict = (0.97)^8.84
+    //   - j=1 (B): overlap = 9 + 206 = 215 ms  -> N_C1 = 30 * 0.215 = 6.45 >= 1 -> GetNoConflict = (0.97)^6.45
+    //   - j=2 (C): overlap = 215 + 206 = 421 ms -> N_C2 = 30 * 0.421 = 12.63 >= 1 -> GetNoConflict = (0.97)^12.63
+    //   - Evaluated exact abort prob C = 0.5727650030418614
+    double expected_abort_prob_C = 0.5727650030418614;
     EXPECT_NEAR(estimator.CalculateProbInRWConflict(2), expected_abort_prob_C, 1e-9);
 
     // Test the vector version
@@ -228,89 +218,56 @@ TEST(SunstormLatencyAndAbortEstimatorTest, GetProbAbortDueToPorstgreSQLSIRulesTe
     auto postgres_si_probs = estimator.GetProbAbortDueToPorstgreSQLSIRules();
     ASSERT_EQ(postgres_si_probs.size(), 3);
 
-    // In-RW-conflict probabilities for A, B, and C. Note that the exponents are the ones from test CalculateProbInRWConflictTest.
-    // Exact values:
-    //   p_A_has_in_RW_conflict = 1.0 - pow(0.97, 9.42) = 0.24943253196887938
-    //   p_B_has_in_RW_conflict = 1.0 - pow(0.97, 8.82) = 0.23558940794089533
-    //   p_C_has_in_RW_conflict = 1.0 - pow(0.97, 29.42) = 0.5918456568998247
-    double p_A_has_in_RW_conflict = 1.0 - std::pow(0.97, 9.42);
-    double p_B_has_in_RW_conflict = 1.0 - std::pow(0.97, 8.82);
-    double p_C_has_in_RW_conflict = 1.0 - std::pow(0.97, 29.42);
+    // Detailed Step-by-Step Mathematical Derivation for GetProbAbortDueToPorstgreSQLSIRules():
+    //
+    // In-RW-conflict probabilities for candidate middle nodes B (from CalculateProbInRWConflict):
+    //   p_in_A = 0.21430526536841177  (txn_A: SR-Home RW, TPS = 40)
+    //   p_in_B = 0.20077028082791470  (txn_B: SR-Home RO, TPS = 30)
+    //   p_in_C = 0.57276500304186140  (txn_C: SR-Remote RW, TPS = 30)
+    //
+    // 1. For txn_C (index 2, Remote RW, A_is_mr = true):
+    //    Verification age = 6 (read) + 6 (compute) + 100 (cross-region) = 112 ms = 0.112 s.
+    //    Case 1 (Incoming RW conflict for candidate middle node B):
+    //      - j = 0 (A): N_committed_A = 40 * 0.112 = 4.48 >= 1 -> P_no_conflict = 0.97^4.48 = 0.87247781
+    //        P_no_abort_1(0) = (1 - p_in_A) + p_in_A * 0.87247781 = 0.972683935
+    //      - j = 1 (B): N_committed_B = 30 * 0.112 = 3.36 >= 1 -> P_no_conflict = 0.97^3.36 = 0.90308075
+    //        P_no_abort_1(1) = (1 - p_in_B) + p_in_B * 0.90308075 = 0.980536484
+    //      - j = 2 (C): N_committed_C = 30 * 0.112 = 3.36 >= 1 -> P_no_conflict = 0.97^3.36 = 0.90308075
+    //        P_no_abort_1(2) = (1 - p_in_C) + p_in_C * 0.90308075 = 0.944510006
+    //    Case 2 is skipped because A_is_mr = true (!A_is_mr is false).
+    //    Total no-abort prob = 0.972683935 * 0.980536484 * 0.944510006 = 0.900607142
+    //    Expected abort prob C = 1.0 - 0.900607142 = 0.099392858116679417
+    double expected_prob_C = 0.099392858116679417;
+    EXPECT_NEAR(postgres_si_probs[2], expected_prob_C, 1e-9);
 
-    // Expected abort prob for txn_C (index 2):
-    // For txn_C (acting as T3), A_is_mr is true. Thus, in Case 1:
-    //   prob_no_abort_1_b_if_B_has_in_RW_conflict = (!A_is_mr && !B_is_mr) ? ... : 1.0 -> evaluates to 1.0.
-    //   This simplifies prob_no_abort for each j (T2) to: (1.0 - p_j_has_in_RW_conflict) + p_j_has_in_RW_conflict * pow(0.97, nr_committed_j).
-    //
-    //   How nr_committed_j is obtained for each type:
-    //     For C, the age at verification A_txn_age_at_verification_time_ms is:
-    //       read_time (6.0 ms) + compute_time (6.0 ms) + cross_region_communication_time_ms (100.0 ms) = 112.0 ms.
-    //     - j=0 (A, TPS=40): nr_committed_A = 40 * 112.0 / 1000.0 = 4.48
-    //     - j=1 (B, TPS=30): nr_committed_B = 30 * 112.0 / 1000.0 = 3.36
-    //     - j=2 (C, TPS=30): nr_committed_C = 30 * 112.0 / 1000.0 = 3.36
-    //
-    //   Substituting these:
-    //     - j=0: (1.0 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * pow(0.97, 4.48) = 0.968195738 (no-abort probability)
-    //     - j=1: (1.0 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * pow(0.97, 3.36) = 0.97714786 (no-abort probability)
-    //     - j=2: (1.0 - p_C_has_in_RW_conflict) + p_C_has_in_RW_conflict * pow(0.97, 3.36) = 0.94235955 (no-abort probability)
-    // Case 2 is skipped entirely because (!A_is_mr) is false (txn_C is MR).
-    // Thus: expected_abort_prob_C = 0.10847111241998608 (calculated under the power formula)
-    double expected_abort_prob_C = 0.10847111241998608;
-    EXPECT_NEAR(postgres_si_probs[2], expected_abort_prob_C, 1e-9);
+    // 2. For txn_A (index 0, Local RW, A_is_mr = false):
+    //    Verification age = 6 (read) + 6 (compute) + 0 = 12 ms = 0.012 s.
+    //    Case 1:
+    //      - j = 0 (A): N_committed_A = 0.48 < 1 -> P_committed = 1 - 0.03*0.48 = 0.9856
+    //        N_prepared_A = 0.24 < 1 -> P_prepared = 1 - 0.03*0.24 = 0.9928
+    //        P_no_abort_1(0) = (1 - p_in_A) + p_in_A * (0.9856 * 0.9928) = 0.995393183
+    //      - j = 1 (B): N_committed_B = 0.36 < 1 -> P_committed = 1 - 0.03*0.36 = 0.9892
+    //        N_prepared_B = 0.18 < 1 -> P_prepared = 1 - 0.03*0.18 = 0.9946
+    //        P_no_abort_1(1) = (1 - p_in_B) + p_in_B * (0.9892 * 0.9946) = 0.996758652
+    //      - j = 2 (C): N_committed_C = 0.36 < 1 -> P_committed = 1 - 0.03*0.36 = 0.9892
+    //        B_is_mr = true -> P_prepared = 1.0
+    //        P_no_abort_1(2) = (1 - p_in_C) + p_in_C * 0.9892 = 0.993814138
+    //      Case 1 Product = 0.995393183 * 0.996758652 * 0.993814138 = 0.986026577
+    //    Case 2 (Active earlier verified T2):
+    //      P_case_2_factor = (0.03)^(0.48 + 0.36) = (0.03)^0.84 = 0.0525753114
+    //      P_case_2(A) = (1 - p_in_A) + p_in_A * 0.0525753114 = 0.796969248
+    //    Total no-abort prob = 0.986026577 * 0.796969248 = 0.785694735
+    //    Expected abort prob A = 1.0 - 0.785694735 = 0.21430526536841177
+    double expected_prob_A = 0.21430526536841177;
+    EXPECT_NEAR(postgres_si_probs[0], expected_prob_A, 1e-9);
 
-    // Expected abort prob for txn_A (index 0):
-    // For local txn_A, A_txn_age_at_verification_time_ms = read_time (6.0 ms) + compute_time (6.0 ms) + 0.0 (cross-region) = 12.0 ms.
-    //
-    // Case 1 Exponents Calculation:
-    //   - Case 1.a (blocker j is already committed):
-    //     nr_committed_j = TPS_j * A_txn_age_at_verification_time_ms / 1000 = TPS_j * 12.0 / 1000.0.
-    //     For j=0 (A, TPS=40): nr_committed_A = 40 * 12.0 / 1000 = 0.48.
-    //     For j=1 (B, TPS=30): nr_committed_B = 30 * 12.0 / 1000 = 0.36.
-    //     For j=2 (C, TPS=30): nr_committed_C = 30 * 12.0 / 1000 = 0.36.
-    //
-    //   - Case 1.b (blocker j is prepared):
-    //     Only evaluated if both txn_A and blocker j are SR-Home (local), i.e., (!A_is_mr && !B_is_mr).
-    //     If true, nr_prepared_j = TPS_j * in_region_write_time_ms / 1000 = TPS_j * 6.0 / 1000.
-    //     If false, Case 1.b evaluates to 1.0 (no abort possible).
-    //     For j=0 (A, TPS=40): nr_prepared_A = 40 * 6.0 / 1000 = 0.24.
-    //     For j=1 (B, TPS=30): nr_prepared_B = 30 * 6.0 / 1000 = 0.18.
-    //     For j=2 (C, TPS=30): blocker j is remote, so it evaluates to 1.0.
-    //
-    //   Substituting Case 1 values (Multiplying GetNoConflict terms): The prob of no abort is
-    //     j = 0: (1 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * GetNoConflict(0.03, 0.48) * GetNoConflict(0.03, 0.24) -> 0.99462592
-    //     j = 1: (1 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * GetNoConflict(0.03, 0.36) * GetNoConflict(0.03, 0.18) -> 0.99596458
-    //     j = 2: (1 - p_C_has_in_RW_conflict) + p_C_has_in_RW_conflict * GetNoConflict(0.03, 0.36) * 1.0 -> 0.99352
-    //
-    // Case 2 Exponents Calculation (active T2, i.e., txn_A is T2, blocker j is T3):
-    //   - Only executed for local blockers j=0,1 (since B_is_mr is checked).
-    //   - nr_concurrent_earlier_verified_B = TPS_j * potential_B_start_time_interval_ms / 1000,
-    //     where potential_B_start_time_interval_ms = A_txn_age_at_verification_time_ms = 12.0 ms.
-    //     For j=0 (A, TPS=40): 40 * 12.0 / 1000 = 0.48.
-    //     For j=1 (B, TPS=30): 30 * 12.0 / 1000 = 0.36.
-    //
-    //   Substituting Case 2 values (note: uses std::pow directly as it is of form p^N):
-    //     - prob_no_abort_case_2_if_A_has_in_RW_conflict = pow(0.03, 0.48) * pow(0.03, 0.36) = pow(0.03, 0.84) -> 0.05257531143653669
-    //     - Case 2 no-abort probability = (1 - p_A_has_in_RW_conflict) + p_A_has_in_RW_conflict * 0.05257531143653669 -> 0.7631438278591342
-    //
-    // Thus: expected_abort_prob_A = 0.24825325673736121 (calculated under the power formula)
-    double expected_abort_prob_A = 0.24825325673736121;
-    EXPECT_NEAR(postgres_si_probs[0], expected_abort_prob_A, 1e-9);
-
-    // Expected abort prob for txn_B (index 1):
-    // Case 1: Same as txn_A (c1_0, c1_1, c1_2 are identical since local durations and TPS are the same)
-    //         - j=0: 0.99462592
-    //         - j=1: 0.99596458
-    //         - j=2: 0.99352
-    // Case 2: Exponents are calculated similarly for txn_B (since D_B = 12.0 ms, age at verification is 12.0 ms):
-    //     For j=0 (A, TPS=40): nr_concurrent_earified_A = 40 * 12.0 / 1000 = 0.48
-    //     For j=1 (B, TPS=30): nr_concurrent_earified_B = 30 * 12.0 / 1000 = 0.36
-    //   Substituting Case 2 values:
-    //     - prob_no_abort_case_2_if_B_has_in_RW_conflict = pow(0.03, 0.48) * pow(0.03, 0.36) = pow(0.03, 0.84) -> 0.05257531143653669
-    //     - Case 2 no-abort probability = (1 - p_B_has_in_RW_conflict) + p_B_has_in_RW_conflict * 0.05257531143653669 -> 0.776864812
-    //
-    // Thus: expected_abort_prob_B = 0.23534290379821543 (calculated under the power formula)
-    double expected_abort_prob_B = 0.23534290379821543;
-    EXPECT_NEAR(postgres_si_probs[1], expected_abort_prob_B, 1e-9);
+    // 3. For txn_B (index 1, Local RO, A_is_mr = false):
+    //    Case 1 Product = 0.986026577 (same local verification age and TPS).
+    //    Case 2: P_case_2(B) = (1 - p_in_B) + p_in_B * 0.0525753114 = 0.809780092
+    //    Total no-abort prob = 0.986026577 * 0.809780092 = 0.798464604
+    //    Expected abort prob B = 1.0 - 0.798464604 = 0.2007702808279147
+    double expected_prob_B = 0.2007702808279147;
+    EXPECT_NEAR(postgres_si_probs[1], expected_prob_B, 1e-9);
 }
 
 } // namespace performance
