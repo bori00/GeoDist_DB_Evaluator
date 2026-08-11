@@ -33,21 +33,16 @@ public:
     }
 
     void RequestRead_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
-        if (!txn) return;
-
         ReadSnapshot(txn, t_now_ms);
         RegisterReadAttempt(txn, t_now_ms, txn->home_region_id);
     }
 
     void RequestWrite_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
-        if (!txn) return;
-
         RegisterWriteAttempt(txn, t_now_ms, txn->home_region_id);
     }
 
     std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
         std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
-        if (!txn) return aborted_txns_map;
 
         aborted_txns_map = VerifyNoDangerousStructures(txn, txn->home_region_id);
         if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED) {
@@ -65,7 +60,6 @@ public:
 
     std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
         std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
-        if (!txn) return aborted_txns_map;
 
         for (uint32_t r = 0; r < num_regions; ++r) {
             if (r != txn->home_region_id) {
@@ -89,9 +83,6 @@ public:
     }
 
     void Commit(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
-        if (!txn) {
-            throw std::invalid_argument("Cannot commit null transaction");
-        }
         if (txn->status != TxnStatus::PREPARED) {
             throw std::runtime_error("Cannot commit transaction that is not in PREPARED state");
         }
@@ -108,7 +99,6 @@ public:
     }
 
     void Abort(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
         txn->status = TxnStatus::ABORTED;
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
             txn->status_known_to_region[r] = TxnStatus::ABORTED;
@@ -120,7 +110,6 @@ public:
 
 private:
     void releaseLocksInRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        if (!txn) return;
         for (const auto& key : txn->read_keys) {
             if (key.region == region_id) {
                 auto it = lock_table.find(key);
@@ -140,7 +129,6 @@ private:
     }
 
     void releaseLocks(const std::shared_ptr<Transaction>& txn) {
-        if (!txn) return;
         for (uint32_t r = 0; r < num_regions; ++r) {
             releaseLocksInRegion(txn, r);
         }
@@ -150,8 +138,6 @@ private:
                                    uint32_t region_id,
                                    double t_now_ms,
                                    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map) {
-        if (!txn) return;
-
         RegisterReadAttempt(txn, t_now_ms, region_id);
         RegisterWriteAttempt(txn, t_now_ms, region_id);
 
@@ -173,15 +159,12 @@ private:
     void abortTxnInRegion(const std::shared_ptr<Transaction>& target_txn,
                           std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map,
                           uint32_t region_id) {
-        if (!target_txn) return;
         target_txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
         releaseLocksInRegion(target_txn, region_id);
         aborted_txns_map[target_txn].insert(region_id);
     }
 
     bool VerifyValidAsyncSnapshotPerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        if (!txn) return true;
-
         if (region_id == txn->home_region_id) {
             return true;
         }
@@ -215,10 +198,10 @@ private:
 
     std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
-        if (!txn || txn->status_known_to_region[region_id] == TxnStatus::ABORTED) return aborted_txns_map;
+        if (txn->status_known_to_region[region_id] == TxnStatus::ABORTED) return aborted_txns_map;
 
         for (const auto& b : txn->in_RW_conflicts[region_id]) {
-            if (!b || b->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
+            if (b->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
 
             bool is_b_prep = (b->status_known_to_region[region_id] == TxnStatus::PREPARED);
             if ((txn->is_multi_region || b->is_multi_region) && is_b_prep) {
@@ -228,7 +211,7 @@ private:
 
             bool chain_found = false;
             for (const auto& a : b->in_RW_conflicts[region_id]) {
-                if (a && a != b && a->status_known_to_region[region_id] != TxnStatus::ABORTED) {
+                if (a != b && a->status_known_to_region[region_id] != TxnStatus::ABORTED) {
                     chain_found = true;
                     break;
                 }
@@ -245,7 +228,7 @@ private:
         }
 
         for (const auto& d : txn->out_RW_conflicts[region_id]) {
-            if (!d || d->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
+            if (d->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
 
             bool is_d_prep = (d->status_known_to_region[region_id] == TxnStatus::PREPARED);
             bool is_d_comm = (d->status_known_to_region[region_id] == TxnStatus::COMMITTED);
@@ -259,8 +242,6 @@ private:
     }
 
     void RegisterReadAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id) {
-        if (!txn) return;
-
         for (const auto& key : txn->read_keys) {
             if (key.region != region_id) {
                 continue;
@@ -274,8 +255,7 @@ private:
             size_t inactive_writers = 0;
 
             for (const auto& writer : lock_data.writers_local) {
-                bool is_active_or_prepared = writer &&
-                                             (writer->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
+                bool is_active_or_prepared = (writer->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
                                               writer->status_known_to_region[key.region] == TxnStatus::PREPARED);
                 if (!is_active_or_prepared) {
                     inactive_writers++;
@@ -292,8 +272,6 @@ private:
     }
 
     void RegisterWriteAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id) {
-        if (!txn) return;
-
         for (const auto& key : txn->write_keys) {
             if (key.region != region_id) {
                 continue;
@@ -307,8 +285,7 @@ private:
             size_t inactive_readers = 0;
 
             for (const auto& reader : lock_data.readers_local) {
-                bool is_active_or_prepared = reader &&
-                                             (reader->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
+                bool is_active_or_prepared = (reader->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
                                               reader->status_known_to_region[key.region] == TxnStatus::PREPARED);
                 if (!is_active_or_prepared) {
                     inactive_readers++;
@@ -325,7 +302,6 @@ private:
     }
 
     void ReadSnapshot(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
-        if (!txn) return;
         for (uint32_t r = 0; r < num_regions; ++r) {
             if (r == txn->home_region_id) {
                 txn->kRWSetRegionToSnapshot[r] = t_now_ms;

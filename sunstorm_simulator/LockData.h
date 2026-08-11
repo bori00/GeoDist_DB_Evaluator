@@ -17,7 +17,7 @@ public:
     void cleanupWritersLocal() {
         for (auto it = writers_local.begin(); it != writers_local.end(); ) {
             const auto& w = *it;
-            if (!w || w->status == TxnStatus::ABORTED || w->end_timestamp.has_value()) {
+            if (w->status == TxnStatus::ABORTED || w->end_timestamp.has_value()) {
                 it = writers_local.erase(it);
             } else {
                 ++it;
@@ -28,7 +28,7 @@ public:
     void cleanupReadersLocal() {
         for (auto it = readers_local.begin(); it != readers_local.end(); ) {
             const auto& r = *it;
-            if (!r || r->status == TxnStatus::ABORTED || r->end_timestamp.has_value()) {
+            if (r->status == TxnStatus::ABORTED || r->end_timestamp.has_value()) {
                 it = readers_local.erase(it);
             } else {
                 ++it;

@@ -69,7 +69,6 @@ struct Transaction {
     }
 
     static std::shared_ptr<Transaction> CreateRetryTxn(const std::shared_ptr<Transaction>& old_txn, double retry_time) {
-        if (!old_txn) return nullptr;
         auto new_txn = std::make_shared<Transaction>(
             old_txn->txn_id,
             old_txn->category,

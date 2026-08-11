@@ -554,9 +554,7 @@ public:
                 }
 
                 case SunstormEventType::Abort: {
-                    if (event.txn) {
-                        cc.Abort(event.txn);
-                    }
+                    cc.Abort(event.txn);
                     break;
                 }
 
@@ -618,7 +616,6 @@ private:
 
     void ProcessAbortedTransactions(const std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map) {
         for (const auto& [ab, abort_regions] : aborted_txns_map) {
-            if (!ab) continue;
             uint32_t home = ab->home_region_id;
 
             if (ab->attempt_count == 1) {
