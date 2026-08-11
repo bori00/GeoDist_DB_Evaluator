@@ -27,27 +27,28 @@ flowchart TD
     C -- "Uncommitted Intent B with T_intent < T_read" --> D["Stall Reader A in Wait-Queue"]
     D --> E["B Commits / Aborts -> Resume A"]
     
-    C -- "Write B (Committed or Uncommitted) with T_B > T_read in Uncertainty Window" --> F["Update Timestamp: Push T_read to T_B + eps"]
-    F --> G{"Read Refresh Validation over [T_read, T_read']"}
+    C -- "Write B (Committed or Intent) with T_B > T_read in Uncertainty Window" --> F["Update Timestamp: Push T_read to T_B + eps"]
+    F -->|Schedule event at t_now + delay_refresh| G["Event: RequestReadRefresh"]
     
-    G -- "Keys Unmodified" --> H["Read Refresh Succeeds -> Continue at T_read'"]
-    G -- "Key Overwritten" --> I["Event: TxnAbort (Read Refresh Failed)"]
+    G --> H{"Read Refresh Validation over [T_read, T_read']"}
+    H -- "Keys Unmodified" --> I["Read Refresh Succeeds -> Continue at T_read'"]
+    H -- "Key Overwritten" --> J["Event: TxnAbort (Read Refresh Failed)"]
     
-    C -- "No Conflict" --> H
-    E --> H
+    C -- "No Conflict" --> I
+    E --> I
     
-    H --> J["Event: ComputePhaseEnd"]
-    J -->|Scheduled at t_compute_end + phase_2_latency| K["Event: RequestWriteIntent"]
+    I --> K["Event: ComputePhaseEnd"]
+    K -->|Scheduled at t_compute_end + phase_2_latency| L["Event: RequestWriteIntent"]
     
-    K --> L{"WW Conflict / Lock Collision?"}
-    L -- "Deadlock Detected" --> I
-    L -- "No Collision / Lock Acquired" --> M["Register Write Intent in Lock Table"]
+    L --> M{"WW Conflict / Lock Collision?"}
+    M -- "Deadlock Detected" --> J
+    M -- "No Collision / Lock Acquired" --> N["Register Write Intent in Lock Table"]
     
-    M --> N["Event: RequestCommit (Transaction Record Commit)"]
-    N --> O["Update TxnRecord to COMMITTED"]
-    O --> P["Event: TxnCommit (Success)"]
-    P --> Q["Async Event: IntentResolution (Cleanup)"]
-    I --> R["Schedule Txn Retry"]
+    N --> O["Event: RequestCommit (Transaction Record Commit)"]
+    O --> P["Update TxnRecord to COMMITTED"]
+    P --> Q["Event: TxnCommit (Success)"]
+    Q --> R["Async Event: IntentResolution (Cleanup)"]
+    J --> S["Schedule Txn Retry"]
 ```
 
 ---
@@ -70,20 +71,28 @@ flowchart TD
        - Reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
     2. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
        - Transaction $B$ wrote a committed value OR created an uncommitted write intent at a higher timestamp $T_B > T_{\text{read, A}}$ within $A$'s clock uncertainty window $[T_{\text{read, A}}, T_{\text{read, A}} + \text{MaxOffset}]$.
-       - Regardless of whether $B$ is committed or uncommitted, reader $A$ **requires a timestamp update (push)**: advances $T_{\text{read, A}}' \leftarrow T_B + \epsilon$.
-       - Advancing $T_{\text{read, A}}$ triggers a **Read Refresh** validation over $[T_{\text{read, A}}, T_{\text{read, A}}']$:
-         - If any read key was overwritten during this interval $\implies$ Read Refresh fails $\implies$ trigger `TxnAbort`.
-         - If no read key was overwritten $\implies$ Read Refresh succeeds $\implies$ continue at $T_{\text{read, A}}'$.
+       - Reader $A$ **requires a timestamp update (push)**: advances $T_{\text{read, A}}' \leftarrow T_B + \epsilon$.
+       - Schedules a dedicated `RequestReadRefresh` event at:
+         $$t_{\text{RequestReadRefresh}} = t_{\text{now}} + \text{delay}_{\text{refresh}}$$
+         where $\text{delay}_{\text{refresh}}$ depends on read locality (see Section 3.3).
   - Record read keys in $A$'s `read_set`.
-  - Schedule `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{read}} + t_{\text{compute}}$.
+  - If no timestamp push occurs, schedule `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{read}} + t_{\text{compute}}$.
 
-### 3.3 `ComputePhaseEnd`
+### 3.3 `RequestReadRefresh` (Dedicated Read Refresh Event)
+- **Trigger**: Fired after Read Refresh network roundtrip delay:
+  $$\text{delay}_{\text{refresh}} = \begin{cases} t_{\text{read}} \approx 6.0\text{ ms} & \text{if Read is Local } (\text{IsReadLocal} = \text{true}) \\ 1.0 \times t_{\text{WRTT}} \approx 200.0\text{ ms} & \text{if Read is Remote } (\text{IsReadLocal} = \text{false}) \end{cases}$$
+- **Physical Semantics**:
+  - Validates all keys in $A$'s `read_set` against MVCC write history over $[T_{\text{read, A}}, T_{\text{read, A}}']$.
+  - **Read Refresh Fails**: If any key in `read_set` was overwritten during $[T_{\text{read, A}}, T_{\text{read, A}}']$, trigger `TxnAbort`.
+  - **Read Refresh Succeeds**: If no read key was overwritten, update $T_{\text{read, A}} \leftarrow T_{\text{read, A}}'$ and proceed to `ComputePhaseEnd` at $t_{\text{ComputePhaseEnd}} = t_{\text{now}} + t_{\text{compute}}$.
+
+### 3.4 `ComputePhaseEnd`
 - **Trigger**: Business logic computation completes after reading keys.
 - **Actions**:
   - Compute write set values.
   - Schedule unified `RequestWriteIntent` event at $t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{write\_intent\_stored\_ms}$ (which incorporates local/remote Raft consensus replication delays).
 
-### 3.4 `RequestWriteIntent` (Unified Write Intent Arrival)
+### 3.5 `RequestWriteIntent` (Unified Write Intent Arrival)
 - **Trigger**: Fired at Raft range leader arrival time ($t_{\text{now}} = t_{\text{ComputePhaseEnd}} + \text{write\_intent\_stored\_ms}$).
 - **Physical Semantics**:
   - Inspect `lock_table` for write-write (WW) or read-write (RW) conflicts on target write keys:
@@ -91,7 +100,7 @@ flowchart TD
   - Register provisional **Write Intent** ($A \in \text{writers\_local}[key]$). Write intents act as exclusive write locks.
   - Schedule `RequestCommit` at $t_{\text{RequestCommit}} = t_{\text{now}} + \text{no\_contention\_phase\_2\_ms}$.
 
-### 3.5 `RequestCommit`
+### 3.6 `RequestCommit`
 - **Trigger**: All write intents are stored and acknowledged by Raft consensus.
 - **Physical Semantics**:
   - Gateway sends commit request for the transaction's `Transaction Record` ($TxnRecord$).
@@ -99,13 +108,13 @@ flowchart TD
   - Once $TxnRecord$ enters `COMMITTED`, transaction $A$ is **logically committed**!
   - Record success latency and schedule `IntentResolution`.
 
-### 3.6 `IntentResolution` (Async Background Cleanup)
+### 3.7 `IntentResolution` (Async Background Cleanup)
 - **Trigger**: Fired asynchronously after $TxnRecord$ commits.
 - **Physical Semantics**:
   - Converts provisional write intents into regular MVCC values.
   - Removes intents from `lock_table` and wakes up any stalled transactions waiting in queue.
 
-### 3.7 `TxnAbort`
+### 3.8 `TxnAbort`
 - **Trigger**: Read Refresh fails OR Deadlock detected.
 - **Physical Semantics**:
   - Update $TxnRecord$ to `ABORTED`.
