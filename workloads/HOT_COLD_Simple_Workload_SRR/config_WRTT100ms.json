@@ -11,9 +11,9 @@
       }
     ]
   },
-  "latency_output_filepath": "latency_results_WRTT100ms.csv",
-  "conflict_output_filepath": "conflict_results_WRTT100ms.csv",
-  "abort_output_filepath": "abort_probability_results_WRTT100ms.csv",
+  "latency_output_filepath": "sunstorm_latency_results_WRTT100ms.csv",
+  "conflict_output_filepath": "sunstorm_conflict_results_WRTT100ms.csv",
+  "abort_output_filepath": "sunstorm_abort_probability_results_WRTT100ms.csv",
   "workload_filepaths": [
     "simple_workload_1tps_100hot_0MR.json",
     "simple_workload_1tps_1000hot_0MR.json",
@@ -142,7 +142,6 @@
     "simple_workload_10000tps_1000000hot_50MR.json"
   ],
   "models": [
-    "SpannerNetworkingOnly",
-    "SpannerWithCC"
+    "Sunstorm"
   ]
 }
