@@ -25,7 +25,7 @@ flowchart TD
     B --> C{"Inspect Read Key K in Lock/MVCC Table"}
     
     C -- "Write B (Committed or Intent) with T_B > T_read in Uncertainty Window" --> D["Update Timestamp: Push T_read to T_B + eps"]
-    D -->|Schedule event at t_now + delay_refresh| E["Event: RequestReadRefresh"]
+    D -->|Schedule event at t_now + delay_refresh| E["Event: RequestReadRefresh_Read"]
     
     E --> F{"Read Refresh Validation over [T_read, T_read']"}
     F -- "Key Overwritten" --> G["Event: TxnAbort (Read Refresh Failed)"]
@@ -47,21 +47,29 @@ flowchart TD
     M --> N{"Inspect Write Key K in Lock/MVCC Table"}
     N -- "RW Conflict: Reader B has T_read_B > T_commit_A" --> O["Push Commit Timestamp T_commit_A to T_read_B + eps"]
     N -- "WW Conflict: Committed Write B has T_B > T_commit_A" --> O
-    O -->|Schedule event at t_now + delay_refresh| E
+    O -->|Schedule event at t_now + delay_refresh| P["Event: RequestReadRefresh_Write"]
     
-    N -- "WW Conflict: Uncommitted Intent B with T_intent < T_commit_A" --> P{"Deadlock Cycle in WFG?"}
-    P -- "Yes" --> G
-    P -- "No" --> Q["Stall Writer A in Wait-Queue"]
-    Q --> R["B Commits / Aborts -> Resume Writer A"]
+    P --> Q{"Read Refresh Validation over [T_read, T_commit_A']"}
+    Q -- "Key Overwritten" --> G
+    Q -- "Keys Unmodified" --> R["Read Refresh Succeeds -> Update T_commit_A = T_commit_A'"]
+    R --> S{"Re-evaluate Write Key K at T_commit_A'"}
+    S -- "Requires 2nd Read Refresh" --> G
+    S -- "Uncommitted Intent D with T_intent < T_commit_A'" --> T["Stall Writer A in Wait-Queue"]
+    S -- "No Conflict" --> U["Register Write Intent in Lock Table"]
     
-    N -- "No Collision / Lock Acquired" --> S["Register Write Intent in Lock Table"]
-    R --> S
+    N -- "WW Conflict: Uncommitted Intent B with T_intent < T_commit_A" --> V{"Deadlock Cycle in WFG?"}
+    V -- "Yes" --> G
+    V -- "No" --> T
+    T --> W["B/D Commits / Aborts -> Resume Writer A"]
     
-    S -->|Scheduled at t_now + write_intent_stored_ms| T["Event: RequestCommit (Transaction Record Commit)"]
-    T --> U["Update TxnRecord to COMMITTED"]
-    U --> V["Event: TxnCommit (Success)"]
-    V --> W["Async Event: IntentResolution (Cleanup)"]
-    G --> X["Schedule Txn Retry"]
+    N -- "No Collision / Lock Acquired" --> U
+    W --> U
+    
+    U -->|Scheduled at t_now + write_intent_stored_ms| X["Event: RequestCommit (Transaction Record Commit)"]
+    X --> Y["Update TxnRecord to COMMITTED"]
+    Y --> Z["Event: TxnCommit (Success)"]
+    Z --> AA["Async Event: IntentResolution (Cleanup)"]
+    G --> AB["Schedule Txn Retry"]
 ```
 
 ---
@@ -80,26 +88,15 @@ flowchart TD
 - **Physical Semantics**:
   - Inspect `lock_table` and MVCC write history for target read keys $K$:
     1. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
-       - Transaction $B$ wrote a committed value OR created an uncommitted write intent at a higher timestamp $T_B > T_{\text{read, A}}$ within $A$'s clock uncertainty window $[T_{\text{read, A}}, T_{\text{read, A}} + \text{MaxOffset}]$.
        - Reader $A$ **requires a timestamp update (push)**: advances $T_{\text{read, A}}' \leftarrow T_B + \epsilon$.
-       - Schedules a dedicated `RequestReadRefresh` event at $t_{\text{RequestReadRefresh}} = t_{\text{now}} + \text{delay}_{\text{refresh}}$ (see Section 3.3).
+       - Schedules `RequestReadRefresh_Read` event at $t_{\text{RequestReadRefresh\_Read}} = t_{\text{now}} + \text{delay}_{\text{refresh}}$.
     2. **Uncommitted Write Intent $B$ with $T_{\text{intent, B}} < T_{\text{read, A}}$ (No Timestamp Push)**:
-       - Transaction $B$ is uncommitted with a lower timestamp.
-       - If no higher-timestamp push occurred, reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
+       - Reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
   - Record read keys in $A$'s `read_set`.
   - If no timestamp push and no stall occurs, compute read processing and business logic, and schedule `RequestWriteIntent` directly at:
     $$t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$$
 
-#### 3.2.1 Dual Conflict Handling & Post-Refresh Loop Limit
-If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B}} < T_{\text{read, A}}$) AND a higher-timestamp write $C$ ($T_C > T_{\text{read, A}}$ in uncertainty window):
-1. **Phase 1 (Push & Read Refresh First)**: Reader $A$ pushes its timestamp $T_{\text{read, A}}' \leftarrow T_C + \epsilon$ and dispatches `RequestReadRefresh` scheduled at $t_{\text{now}} + \text{delay}_{\text{refresh}}$.
-2. **Phase 2 (Evaluation at `RequestReadRefresh`)**:
-   - **Read Refresh Fails**: If any key in $A$'s read set was overwritten in $[T_{\text{read, A}}, T_{\text{read, A}}']$, $A$ **immediately aborts** (`TxnAbort`). This completely avoids wasting time in $B$'s stall queue!
-   - **Read Refresh 1 Succeeds**: If no read key was overwritten, $A$ updates $T_{\text{read, A}} \leftarrow T_{\text{read, A}}'$ and re-evaluates key states at $T_{\text{read, A}}'$:
-     - **2nd Read Refresh Limit**: If another write $D$ is encountered at $T_D > T_{\text{read, A}}'$ requiring a 2nd Read Refresh, transaction $A$ **immediately aborts** (`TxnAbort`).
-     - **Stall Check**: If an uncommitted intent $B$ is still uncommitted at $T_{\text{intent, B}} < T_{\text{read, A}}'$, $A$ enters $B$'s wait queue and **stalls**.
-
-### 3.3 `RequestReadRefresh` (Dedicated Read Refresh Event)
+### 3.3 `RequestReadRefresh_Read` (Read-Phase Read Refresh Event)
 - **Trigger**: Fired after Read Refresh network roundtrip delay:
   $$\text{delay}_{\text{refresh}} = \begin{cases} t_{\text{read}} \approx 6.0\text{ ms} & \text{if Read is Local } (\text{IsReadLocal} = \text{true}) \\ 1.0 \times t_{\text{WRTT}} \approx 200.0\text{ ms} & \text{if Read is Remote } (\text{IsReadLocal} = \text{false}) \end{cases}$$
 - **Physical Semantics**:
@@ -111,23 +108,52 @@ If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B
     - Otherwise $\implies$ schedule `RequestWriteIntent` directly at:
       $$t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$$
 
-### 3.4 `RequestWriteIntent` (Unified Write Intent Arrival — Paper §3.3.2 & §3.3.3)
-- **Trigger**: Fired at Raft range leader arrival time ($t_{\text{now}} = t_{\text{RequestRead/Refresh}} + \text{read\_timestamp\_marked\_ms}$).
+### 3.4 `RequestWriteIntent(region)` (Per-Region Write Intent Arrival & Order Randomization — Paper §3.3.2 & §3.3.3)
+- **Trigger**: Fired when write intent requests reach range leaders in a target region:
+  - **Home Region Keys**: Arrives **0.5 WRTT earlier** at $t_{\text{RequestWriteIntent, Home}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$.
+  - **Remote Region Keys**: Arrives after WAN transit at $t_{\text{RequestWriteIntent, Remote}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms} + 0.5 \times t_{\text{WRTT}}$.
+- **Intra-Region Key Order Randomization**:
+  - Upon arrival at a region, the lock registration order for all write keys targeted **within that same region** is **randomized** (shuffled). This models realistic, non-deterministic intra-region lock acquisition order across concurrent transactions.
 - **Physical Semantics**:
-  When writer $A$ attempts to write key $K$ at commit timestamp $T_{\text{commit, A}}$:
-  1. **Read-Write (RW) Conflict (Paper §3.3.2)**:
+  For each targeted write key $K$ (processed in randomized intra-region order) at commit timestamp $T_{\text{commit, A}}$:
+  1. **Read-Write (RW) Anti-Dependency Conflict (Paper §3.3.2)**:
      - If key $K$ was already read by transaction $B$ at a higher timestamp $T_{\text{read, B}} \ge T_{\text{commit, A}}$:
      - Writer $A$ **forces its commit timestamp to advance**: $T_{\text{commit, A}}' \leftarrow T_{\text{read, B}} + \epsilon$.
-     - Advancing $T_{\text{commit, A}}$ **triggers a Read Refresh** on $A$'s read set over $[T_{\text{read, A}}, T_{\text{commit, A}}']$, scheduling `RequestReadRefresh`.
-  2. **Write-Write (WW) Conflict (Paper §3.3.3)**:
-     - **Uncommitted Intent $B$ with $T_{\text{intent, B}} < T_{\text{commit, A}}$**: Writer $A$ **stalls** in $B$'s wait queue until $B$ finalizes. Global WFG deadlock detector checks for cycle formation (triggers `TxnAbort` if cycle detected).
-     - **Committed Value / Intent $B$ with $T_B > T_{\text{commit, A}}$**: Writer $A$ **forces its commit timestamp to advance**: $T_{\text{commit, A}}' \leftarrow T_B + \epsilon$, triggering a Read Refresh on $A$'s read set.
+     - Advancing $T_{\text{commit, A}}$ **triggers a Read Refresh** on $A$'s read set over $[T_{\text{read, A}}, T_{\text{commit, A}}']$, scheduling `RequestReadRefresh_Write`.
+  2. **Write-Write (WW) Conflict & Deadlock Detection (Paper §3.3.3)**:
+     - **Uncommitted Intent $B$ with $T_{\text{intent, B}} < T_{\text{commit, A}}$**:
+       - Add edge $A \rightarrow B$ in the global Wait-For Graph (WFG).
+       - Run WFG DFS cycle detection. If a cycle forms (e.g. $A \rightarrow B \rightarrow A$), trigger **Deadlock Abort** (`TxnAbort`).
+       - If no cycle forms, writer $A$ **stalls** in $B$'s wait queue until $B$ finalizes.
+     - **Committed Value / Intent $B$ with $T_B > T_{\text{commit, A}}$**:
+       - Writer $A$ **forces its commit timestamp to advance**: $T_{\text{commit, A}}' \leftarrow T_B + \epsilon$, triggering `RequestReadRefresh_Write`.
   3. **Write Intent Registration**:
      - Once conflicts/stalls resolve and Read Refresh succeeds, writer $A$ registers provisional **Write Intent** on key $K$.
      - Storage via Raft consensus takes **`write_intent_stored_ms`**.
      - Schedules `RequestCommit` at $t_{\text{RequestCommit}} = t_{\text{now}} + \text{write\_intent\_stored\_ms}$.
 
-### 3.5 `RequestCommit`
+#### 3.4.1 Writer Dual Conflict Handling: Read Refresh First, Then Check Stalls
+If writer $A$ during `RequestWriteIntent(region)` encounters **BOTH** a conflict requiring a Read Refresh (due to a higher-timestamp reader $B$ with $T_{\text{read, B}} \ge T_{\text{commit, A}}$ or a higher-timestamp write $C$) AND an uncommitted intent $D$ ($T_{\text{intent, D}} < T_{\text{commit, A}}$):
+1. **Phase 1 (Push Timestamp & Read Refresh First)**: Writer $A$ pushes its commit timestamp $T_{\text{commit, A}}' \leftarrow \max(T_{\text{read, B}}, T_C) + \epsilon$ and dispatches `RequestReadRefresh_Write` scheduled at $t_{\text{now}} + \text{delay}_{\text{refresh}}$.
+2. **Phase 2 (Evaluation at `RequestReadRefresh_Write`)**:
+   - **Read Refresh Fails**: If any key in writer $A$'s read set was overwritten in $[T_{\text{read, A}}, T_{\text{commit, A}}']$, writer $A$ **immediately aborts** (`TxnAbort`). This completely avoids wasting time waiting in $D$'s stall queue!
+   - **Read Refresh 1 Succeeds**: Writer $A$ updates $T_{\text{commit, A}} \leftarrow T_{\text{commit, A}}'$. Writer $A$ re-evaluates key lock states at the new commit timestamp $T_{\text{commit, A}}'$:
+     - **2nd Read Refresh Limit**: If a 2nd Read Refresh would be required, writer $A$ **immediately aborts** (`TxnAbort`).
+     - **Stall Check**: If uncommitted intent $D$ is still uncommitted at $T_{\text{intent, D}} < T_{\text{commit, A}}'$, check WFG cycle (abort if cycle), else enter $D$'s wait queue and **stall**.
+
+### 3.5 `RequestReadRefresh_Write` (Write-Phase Read Refresh Event)
+- **Trigger**: Fired after Read Refresh network roundtrip delay:
+  $$\text{delay}_{\text{refresh}} = \begin{cases} t_{\text{read}} \approx 6.0\text{ ms} & \text{if Read is Local } (\text{IsReadLocal} = \text{true}) \\ 1.0 \times t_{\text{WRTT}} \approx 200.0\text{ ms} & \text{if Read is Remote } (\text{IsReadLocal} = \text{false}) \end{cases}$$
+- **Physical Semantics**:
+  - Validates all keys in writer $A$'s `read_set` against MVCC write history over $[T_{\text{read, A}}, T_{\text{commit, A}}']$.
+  - **Read Refresh Fails**: If any key in `read_set` was overwritten during $[T_{\text{read, A}}, T_{\text{commit, A}}']$, trigger `TxnAbort`.
+  - **Read Refresh Succeeds**: Update $T_{\text{commit, A}} \leftarrow T_{\text{commit, A}}'$. Re-evaluate write key states at $T_{\text{commit, A}}'$:
+    - If a 2nd timestamp push/refresh would be required $\implies$ trigger `TxnAbort`.
+    - If uncommitted write intents $D$ exist with $T_{\text{intent, D}} < T_{\text{commit, A}}' \implies$ check WFG cycle (abort if cycle), else stall writer $A$ in $D$'s wait queue.
+    - Otherwise $\implies$ register write intents in `lock_table` and schedule `RequestCommit` at:
+      $$t_{\text{RequestCommit}} = t_{\text{now}} + \text{write\_intent\_stored\_ms}$$
+
+### 3.6 `RequestCommit`
 - **Trigger**: All write intents are stored and acknowledged by Raft consensus.
 - **Physical Semantics**:
   - Gateway sends commit request for the transaction's `Transaction Record` ($TxnRecord$).
@@ -135,13 +161,13 @@ If reader $A$ encounters **BOTH** an uncommitted intent $B$ ($T_{\text{intent, B
   - Once $TxnRecord$ enters `COMMITTED`, transaction $A$ is **logically committed**!
   - Record success latency and schedule `IntentResolution`.
 
-### 3.6 `IntentResolution` (Async Background Cleanup)
+### 3.7 `IntentResolution` (Async Background Cleanup)
 - **Trigger**: Fired asynchronously after $TxnRecord$ commits.
 - **Physical Semantics**:
   - Converts provisional write intents into regular MVCC values.
   - Removes intents from `lock_table` and wakes up any stalled transactions waiting in queue.
 
-### 3.7 `TxnAbort`
+### 3.8 `TxnAbort`
 - **Trigger**: Read Refresh fails OR Deadlock detected.
 - **Physical Semantics**:
   - Update $TxnRecord$ to `ABORTED`.
@@ -170,11 +196,16 @@ When transaction $A$'s read timestamp is pushed from $T_{\text{read}}$ to $T_{\t
 2. If **no key** was overwritten $\implies$ Read Refresh **succeeds**. $A$ updates $T_{\text{read}} \leftarrow T_{\text{read}}'$ and continues execution (incurring a small refresh latency penalty).
 3. If **any key** was overwritten $\implies$ Read Refresh **fails**. $A$ triggers `TxnAbort` and retries.
 
-### 4.3 Deadlock Detection (Wait-For Graph)
-When transaction $A$ stalls waiting for write intent $B$:
+### 4.3 Per-Region Lock Allocation & Deadlock Victim Selection (Wait-For Graph)
+By partitioning write intent requests into per-region `RequestWriteIntent(region)` events and randomizing intra-region key lock orders, transactions acquire write intent locks asynchronously across regions and keys.
+
+When transaction $A$ encounters an active write intent held by $B$ on key $K$:
 1. Add edge $A \rightarrow B$ in the global `WaitForGraph`.
 2. Run Depth-First Search (DFS) cycle detection.
-3. If a cycle is detected (e.g. $A \rightarrow B \rightarrow A$), abort the transaction with the higher HLC timestamp / lower priority.
+3. **Random Deadlock Victim Selection**: If a cycle is detected (e.g. $A \rightarrow B \rightarrow A$):
+   - The simulator **randomly selects one transaction in the cycle** as the abort victim.
+   - The chosen victim triggers a **Deadlock Abort** (`TxnAbort`).
+4. If no cycle exists, stall transaction $A$ in $B$'s wait queue.
 
 ---
 
