@@ -71,6 +71,9 @@ public:
     // Global RequestRead across all regions present in txn->read_keys
     std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn);
 
+    // Regional RequestWrite: executes RequestWrite for write keys in region_id
+    std::vector<TxnStatusChange> RequestWrite(const TxnPtr& txn, uint32_t region_id);
+
     // Verifies whether Read Refresh is successful for txn up to target_timestamp.
     // Checks if any writes occurred on txn's read_keys in (txn->commit_timestamp, target_timestamp].
     // Returns true if no updates occurred (success), false if updates occurred (failure).

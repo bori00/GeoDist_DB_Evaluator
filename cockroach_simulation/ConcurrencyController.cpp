@@ -132,6 +132,105 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
 }
 
+std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& txn, uint32_t region_id) {
+    if (txn->status == TxnStatus::ABORTED) {
+        return {{txn, TxnEventStatus::ABORTED, 0.0}};
+    }
+
+    double max_pushed_timestamp = txn->commit_timestamp;
+
+    // 1. Check for RW Anti-Dependencies AND Higher Timestamp Writes (Committed or Uncommitted)
+    for (const auto& key : txn->write_keys) {
+        if (key.region != region_id) {
+            continue;
+        }
+
+        auto it = key_table_.find(key);
+        if (it != key_table_.end()) {
+            const KeyData& kd = it->second;
+
+            // Check RW Anti-Dependency (latest_read_timestamp)
+            if (kd.latest_read_timestamp > txn->commit_timestamp) {
+                max_pushed_timestamp = std::max(max_pushed_timestamp, kd.latest_read_timestamp + 0.000001);
+            }
+
+            // Check for higher COMMITTED timestamp writes in mvcc_history (> commit_timestamp)
+            auto upper_it = kd.mvcc_history.upper_bound(txn->commit_timestamp);
+            for (auto hist_it = upper_it; hist_it != kd.mvcc_history.end(); ++hist_it) {
+                double ts = hist_it->first;
+                const TxnPtr& writer = hist_it->second.writer;
+                if (writer && writer->status == TxnStatus::COMMITTED) {
+                    max_pushed_timestamp = std::max(max_pushed_timestamp, ts + 0.000001);
+                }
+            }
+        }
+    }
+
+    // If timestamp push is required (due to latest reader OR higher write), return READ_REFRESH_NEEDED_FOR_WRITE immediately
+    if (max_pushed_timestamp > txn->commit_timestamp) {
+        return {{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE, max_pushed_timestamp}};
+    }
+
+    std::unordered_set<TxnPtr> blockers;
+    std::vector<TxnStatusChange> abort_changes;
+
+    // 2. Check for Write-Write (WW) conflicts on active uncommitted write intents with lower timestamps (< commit_timestamp)
+    for (const auto& key : txn->write_keys) {
+        if (key.region != region_id) {
+            continue;
+        }
+
+        KeyData& kd = key_table_[key];
+        
+        auto lower_bound_it = kd.mvcc_history.lower_bound(txn->commit_timestamp);
+        for (auto hist_it = kd.mvcc_history.begin(); hist_it != lower_bound_it; ++hist_it) {
+            const TxnPtr& writer = hist_it->second.writer;
+            if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
+                // Add Wait-For edge in DeadlockDetector
+                auto aborts = deadlock_detector_.AddEdge(txn, writer);
+                for (const auto& aborted_txn : aborts) {
+                    aborted_txn->status = TxnStatus::ABORTED;
+                    abort_changes.push_back({aborted_txn, TxnEventStatus::ABORTED, 0.0});
+                    if (aborted_txn == txn) {
+                        // Current transaction was selected as deadlock victim!
+                        return abort_changes;
+                    }
+                }
+                blockers.insert(writer);
+            }
+        }
+    }
+
+    // If uncommitted write intents exist -> stall writer and register dependencies
+    if (!blockers.empty()) {
+        BlockedTxnInfo info;
+        info.txn = txn;
+        info.stall_type = StallType::STALLED_ON_WRITE;
+        info.region_id = region_id;
+        info.remaining_blockers_count = static_cast<int>(blockers.size());
+
+        blocked_txns_[txn] = info;
+
+        for (const auto& blocker : blockers) {
+            dependents_of_[blocker].push_back(txn);
+        }
+
+        // Return any deadlock aborts of OTHER transactions if any, otherwise empty
+        return abort_changes;
+    }
+
+    // No push, no deadlock abort, no stall -> Write intent succeeds for region_id!
+    for (const auto& key : txn->write_keys) {
+        if (key.region == region_id) {
+            KeyData& kd = key_table_[key];
+            kd.mvcc_history[txn->commit_timestamp] = MvccValue{txn};
+        }
+    }
+
+    abort_changes.push_back({txn, TxnEventStatus::WRITE_SUCCESS, txn->commit_timestamp});
+    return abort_changes;
+}
+
 bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, double target_timestamp) {
     double start_ts = txn->commit_timestamp;
 
@@ -196,6 +295,9 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
                         if (reeval_res.has_value()) {
                             status_changes.push_back(*reeval_res);
                         }
+                    } else if (stall_type == StallType::STALLED_ON_WRITE) {
+                        auto reeval_changes = RequestWrite(dep_txn, reg_id);
+                        status_changes.insert(status_changes.end(), reeval_changes.begin(), reeval_changes.end());
                     }
                 }
             }
