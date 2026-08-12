@@ -30,12 +30,6 @@ void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr&
     event_queue_.push(evt);
 }
 
-void Simulator::DispatchTxn(const TxnPtr& txn, double dispatch_time_ms) {
-    if (!txn) return;
-    total_dispatched_txns_++;
-    ScheduleEvent(dispatch_time_ms, EventType::TXN_DISPATCH, txn);
-}
-
 void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_time_ms) {
     if (!change.txn || change.txn->status == TxnStatus::ABORTED) return;
 
@@ -50,34 +44,35 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
             for (const auto& res_change : resolved_changes) {
                 HandleStatusChange(res_change, event_time_ms);
             }
-        } else {
-            // Read-Write Transaction: transition to per-region Write Intent Phase!
-            std::vector<uint32_t> write_regions;
-            for (const auto& key : change.txn->write_keys) {
-                if (std::find(write_regions.begin(), write_regions.end(), key.region) == write_regions.end()) {
-                    write_regions.push_back(key.region);
-                }
+            return;
+        }
+
+        // Read-Write Transaction transitions to Write Phase
+        std::vector<uint32_t> write_regions;
+        for (const auto& key : change.txn->write_keys) {
+            if (std::find(write_regions.begin(), write_regions.end(), key.region) == write_regions.end()) {
+                write_regions.push_back(key.region);
             }
+        }
 
-            change.txn->total_write_regions_count = static_cast<int>(write_regions.size());
-            change.txn->completed_write_regions_count = 0;
+        change.txn->total_write_regions_count = static_cast<int>(write_regions.size());
+        change.txn->completed_write_regions_count = 0;
 
-            double marked_delay = change.txn->category.read_timestamp_marked;
+        double marked_delay = change.txn->category.read_timestamp_marked;
 
-            bool is_multi_region_write = (write_regions.size() > 1);
+        bool is_multi_region_write = (write_regions.size() > 1);
 
-            for (uint32_t reg_id : write_regions) {
-                double arrival_delay = marked_delay;
-                // Home region write intent arrives 0.5 WRTT earlier than remote regions for multi-region transactions
-                if (is_multi_region_write && reg_id == change.txn->home_region_id) {
-                    arrival_delay = std::max(0.0, marked_delay - 0.5 * workload_.wrtt_ms);
-                }
-                ScheduleEvent(event_time_ms + arrival_delay,
-                              EventType::REQUEST_WRITE_INTENT,
-                              change.txn,
-                              0.0,
-                              reg_id);
+        for (uint32_t reg_id : write_regions) {
+            double arrival_delay = marked_delay;
+            // Home region write intent arrives 0.5 WRTT earlier than remote regions for multi-region transactions
+            if (is_multi_region_write && reg_id == change.txn->home_region_id) {
+                arrival_delay = std::max(0.0, marked_delay - 0.5 * workload_.wrtt_ms);
             }
+            ScheduleEvent(event_time_ms + arrival_delay,
+                          EventType::REQUEST_WRITE_INTENT,
+                          change.txn,
+                          0.0,
+                          reg_id);
         }
     } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
         double refresh_delay = GetReadRefreshLatency(change.txn);
@@ -120,24 +115,33 @@ bool Simulator::Step() {
     current_time_ms_ = evt.timestamp_ms;
     const TxnPtr& txn = evt.txn;
 
-    if (!txn || txn->status == TxnStatus::ABORTED) {
+    if (txn && txn->status == TxnStatus::ABORTED) {
         return true;
     }
 
     switch (evt.type) {
         case EventType::TXN_DISPATCH: {
-            txn->start_timestamp = current_time_ms_;
-            txn->commit_timestamp = current_time_ms_;
-            txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
-            txn->status = TxnStatus::ACTIVE;
-            txn->total_write_regions_count = 0;
-            txn->completed_write_regions_count = 0;
+            if (workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
+                auto new_txn = std::make_shared<Transaction>(workload_.GetNextTxn(current_time_ms_));
+                transactions_.push_back(new_txn);
+                total_dispatched_txns_++;
 
-            double p1_latency = txn->category.no_contention_phase_1;
+                new_txn->start_timestamp = current_time_ms_;
+                new_txn->commit_timestamp = current_time_ms_;
+                new_txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
+                new_txn->status = TxnStatus::ACTIVE;
+                new_txn->total_write_regions_count = 0;
+                new_txn->completed_write_regions_count = 0;
 
-            ScheduleEvent(current_time_ms_ + p1_latency,
-                          EventType::REQUEST_READ,
-                          txn);
+                double p1_latency = new_txn->category.no_contention_phase_1;
+                ScheduleEvent(current_time_ms_ + p1_latency, EventType::REQUEST_READ, new_txn);
+
+                double inter_arrival_ms = 1000.0 / workload_.kTxnPerSecond;
+                double next_arrival_time = current_time_ms_ + inter_arrival_ms;
+                if (next_arrival_time <= workload_.min_simulation_duration_ms) {
+                    ScheduleEvent(next_arrival_time, EventType::TXN_DISPATCH, nullptr);
+                }
+            }
             break;
         }
 
@@ -280,8 +284,14 @@ bool Simulator::Step() {
 }
 
 void Simulator::Run(double max_time_ms) {
+    double cutoff_time = (max_time_ms >= 0.0) ? max_time_ms : workload_.min_simulation_duration_ms;
+
+    if (event_queue_.empty() && current_time_ms_ == 0.0 && workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
+        ScheduleEvent(0.0, EventType::TXN_DISPATCH, nullptr);
+    }
+
     while (!event_queue_.empty()) {
-        if (max_time_ms >= 0.0 && event_queue_.top().timestamp_ms > max_time_ms) {
+        if (cutoff_time >= 0.0 && event_queue_.top().timestamp_ms > cutoff_time) {
             break;
         }
         Step();

@@ -43,6 +43,8 @@ private:
     uint64_t next_event_id_{1};
     double current_time_ms_{0.0};
 
+    std::vector<TxnPtr> transactions_;
+
     // Metrics tracking
     uint64_t total_dispatched_txns_{0};
     uint64_t read_phase_success_count_{0};
@@ -63,9 +65,6 @@ public:
     // Determines read refresh latency based on transaction read locality (local vs remote)
     double GetReadRefreshLatency(const TxnPtr& txn) const;
 
-    // Add transaction to be dispatched at dispatch_time_ms
-    void DispatchTxn(const TxnPtr& txn, double dispatch_time_ms);
-
     // Run simulation until event queue is empty or max_time_ms is reached
     void Run(double max_time_ms = -1.0);
 
@@ -83,6 +82,7 @@ public:
     uint64_t GetWriteRefreshSuccessCount() const { return write_refresh_success_count_; }
     uint64_t GetCommittedTxnsCount() const { return committed_txns_count_; }
     uint64_t GetAbortedTxnsCount() const { return aborted_txns_count_; }
+    const std::vector<TxnPtr>& GetTransactions() const { return transactions_; }
     const Workload& GetWorkload() const { return workload_; }
     ConcurrencyController& GetConcurrencyController() { return cc_; }
 };
