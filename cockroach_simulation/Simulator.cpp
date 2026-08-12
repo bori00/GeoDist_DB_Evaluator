@@ -109,22 +109,6 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
     }
 }
 
-void Simulator::DispatchTxn(const TxnPtr& txn, double dispatch_time_ms) {
-    if (!txn) return;
-    total_dispatched_txns_++;
-    transactions_.push_back(txn);
-
-    txn->start_timestamp = dispatch_time_ms;
-    txn->commit_timestamp = dispatch_time_ms;
-    txn->uncertainty_window_end_ms_ = dispatch_time_ms + workload_.max_clock_offset_ms;
-    txn->status = TxnStatus::ACTIVE;
-    txn->total_write_regions_count = 0;
-    txn->completed_write_regions_count = 0;
-
-    double p1_latency = txn->category.no_contention_phase_1;
-    ScheduleEvent(dispatch_time_ms + p1_latency, EventType::REQUEST_READ, txn);
-}
-
 bool Simulator::Step() {
     if (event_queue_.empty()) {
         return false;

@@ -248,7 +248,8 @@ add_executable(reliability_tests
         cockroach_simulation/DeadlockDetector.cpp
         tests/cockroach_simulation/DeadlockDetectorTest.cpp
         cockroach_simulation/ConcurrencyController.cpp
-        tests/cockroach_simulation/ConcurrencyControllerTest.cpp)
+        tests/cockroach_simulation/ConcurrencyControllerTest.cpp
+        cockroach_simulation/Simulator.cpp)
 
 target_link_libraries(reliability_tests
         reliability

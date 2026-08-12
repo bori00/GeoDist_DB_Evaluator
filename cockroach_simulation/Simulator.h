@@ -82,9 +82,6 @@ public:
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
 
-    // Explicitly dispatches a transaction into the simulator
-    void DispatchTxn(const TxnPtr& txn, double dispatch_time_ms = 0.0);
-
     // Queries
     double GetCurrentTimeMs() const { return current_time_ms_; }
     size_t GetQueueSize() const { return event_queue_.size(); }
