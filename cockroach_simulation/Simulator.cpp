@@ -100,12 +100,30 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
                           change.txn);
         }
     } else if (change.status == TxnEventStatus::ABORTED) {
-        change.txn->status = TxnStatus::ABORTED;
-        aborted_txns_count_++;
-        auto resolved_changes = cc_.OnTxnFinalized(change.txn);
-        for (const auto& res_change : resolved_changes) {
-            HandleStatusChange(res_change, event_time_ms);
-        }
+        AbortTransaction(change.txn, event_time_ms);
+    }
+}
+
+void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
+    if (!txn || txn->status == TxnStatus::ABORTED) return;
+
+    txn->status = TxnStatus::ABORTED;
+    aborted_txns_count_++;
+
+    auto resolved_changes = cc_.RemoveTxnWriteIntents(txn);
+    for (const auto& res_change : resolved_changes) {
+        HandleStatusChange(res_change, event_time_ms);
+    }
+
+    if (workload_.restart_aborted_txns) {
+        auto retry_txn = std::make_shared<Transaction>(
+            txn->CreateRetryTxn(event_time_ms, workload_.max_clock_offset_ms)
+        );
+        total_dispatched_txns_++;
+        transactions_.push_back(retry_txn);
+
+        double p1_latency = retry_txn->category.no_contention_phase_1;
+        ScheduleEvent(event_time_ms + p1_latency, EventType::REQUEST_READ, retry_txn);
     }
 }
 
@@ -131,6 +149,7 @@ bool Simulator::Step() {
                 transactions_.push_back(new_txn);
                 total_dispatched_txns_++;
 
+                new_txn->original_start_timestamp = current_time_ms_;
                 new_txn->start_timestamp = current_time_ms_;
                 new_txn->commit_timestamp = current_time_ms_;
                 new_txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
@@ -173,24 +192,14 @@ bool Simulator::Step() {
                         HandleStatusChange(*reeval_res, current_time_ms_);
                     } else if (reeval_res->status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
                         // CockroachDB rule: A second timestamp push during read phase triggers an ABORT!
-                        txn->status = TxnStatus::ABORTED;
-                        aborted_txns_count_++;
-                        auto resolved_changes = cc_.OnTxnFinalized(txn);
-                        for (const auto& res_change : resolved_changes) {
-                            HandleStatusChange(res_change, current_time_ms_);
-                        }
+                        AbortTransaction(txn, current_time_ms_);
                     } else if (reeval_res->status == TxnEventStatus::ABORTED) {
                         HandleStatusChange(*reeval_res, current_time_ms_);
                     }
                 }
             } else {
                 // Read refresh failed due to overwrite
-                txn->status = TxnStatus::ABORTED;
-                aborted_txns_count_++;
-                auto resolved_changes = cc_.OnTxnFinalized(txn);
-                for (const auto& res_change : resolved_changes) {
-                    HandleStatusChange(res_change, current_time_ms_);
-                }
+                AbortTransaction(txn, current_time_ms_);
             }
             break;
         }
@@ -231,12 +240,7 @@ bool Simulator::Step() {
                     auto write_changes = cc_.RequestWrite(txn, reg_id);
                     for (const auto& change : write_changes) {
                         if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE) {
-                            txn->status = TxnStatus::ABORTED;
-                            aborted_txns_count_++;
-                            auto resolved_changes = cc_.OnTxnFinalized(txn);
-                            for (const auto& res_change : resolved_changes) {
-                                HandleStatusChange(res_change, current_time_ms_);
-                            }
+                            AbortTransaction(txn, current_time_ms_);
                             break;
                         }
                         HandleStatusChange(change, current_time_ms_);
@@ -244,12 +248,7 @@ bool Simulator::Step() {
                     if (txn->status == TxnStatus::ABORTED) break;
                 }
             } else {
-                txn->status = TxnStatus::ABORTED;
-                aborted_txns_count_++;
-                auto resolved_changes = cc_.OnTxnFinalized(txn);
-                for (const auto& res_change : resolved_changes) {
-                    HandleStatusChange(res_change, current_time_ms_);
-                }
+                AbortTransaction(txn, current_time_ms_);
             }
             break;
         }
@@ -273,14 +272,7 @@ bool Simulator::Step() {
         }
 
         case EventType::TXN_ABORT: {
-            if (txn->status != TxnStatus::ABORTED) {
-                txn->status = TxnStatus::ABORTED;
-                aborted_txns_count_++;
-                auto resolved_changes = cc_.OnTxnFinalized(txn);
-                for (const auto& res_change : resolved_changes) {
-                    HandleStatusChange(res_change, current_time_ms_);
-                }
-            }
+            AbortTransaction(txn, current_time_ms_);
             break;
         }
     }

@@ -18,7 +18,8 @@ enum class TxnStatus {
 
 struct Transaction {
     TxnId txn_id{0};
-    double start_timestamp{0.0}; // HLC read timestamp
+    double original_start_timestamp{0.0}; // Initial start timestamp (fixed across retries)
+    double start_timestamp{0.0}; // Current attempt HLC read timestamp
     double commit_timestamp{0.0}; // HLC commit timestamp
     double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: start_timestamp + max_clock_offset
     TxnStatus status{TxnStatus::ACTIVE};
@@ -40,10 +41,30 @@ struct Transaction {
         return total_write_regions_count > 0 && 
                completed_write_regions_count == total_write_regions_count;
     }
+
+    Transaction CreateRetryTxn(double new_timestamp, double max_clock_offset_ms = 500.0) const {
+        Transaction retry_txn;
+        retry_txn.txn_id = txn_id;
+        retry_txn.original_start_timestamp = original_start_timestamp;
+        retry_txn.start_timestamp = new_timestamp;
+        retry_txn.commit_timestamp = new_timestamp;
+        retry_txn.uncertainty_window_end_ms_ = new_timestamp + max_clock_offset_ms;
+        retry_txn.status = TxnStatus::ACTIVE;
+        retry_txn.category = category;
+        retry_txn.home_region_id = home_region_id;
+        retry_txn.read_keys = read_keys;
+        retry_txn.write_keys = write_keys;
+        retry_txn.successfully_read_keys = {};
+        retry_txn.attempt_count = attempt_count + 1;
+        retry_txn.total_write_regions_count = 0;
+        retry_txn.completed_write_regions_count = 0;
+        return retry_txn;
+    }
     
     Transaction() = default;
     Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 500.0)
         : txn_id(id),
+          original_start_timestamp(start_time),
           start_timestamp(start_time),
           commit_timestamp(start_time),
           uncertainty_window_end_ms_(start_time + max_clock_offset_ms),

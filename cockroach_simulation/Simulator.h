@@ -65,6 +65,7 @@ private:
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
     void CheckAndRunMVCCGarbageCollection();
+    void AbortTransaction(const TxnPtr& txn, double event_time_ms);
 
 public:
     Simulator();
