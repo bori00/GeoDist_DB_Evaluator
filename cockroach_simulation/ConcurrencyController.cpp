@@ -132,6 +132,31 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
 }
 
+bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, double target_timestamp) {
+    double start_ts = txn->commit_timestamp;
+
+    for (const auto& key : txn->read_keys) {
+        auto it = key_table_.find(key);
+        if (it == key_table_.end()) {
+            continue;
+        }
+
+        const KeyData& kd = it->second;
+        auto upper_it = kd.mvcc_history.upper_bound(start_ts);
+        for (auto hist_it = upper_it; hist_it != kd.mvcc_history.end(); ++hist_it) {
+            double ts = hist_it->first;
+            if (ts <= target_timestamp) {
+                // An update occurred on read_key in range (commit_timestamp, target_timestamp] -> Read Refresh Fails!
+                return false;
+            } else {
+                break;
+            }
+        }
+    }
+
+    return true; // No updates occurred on read_keys -> Read Refresh Succeeds!
+}
+
 std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr& finalized_txn) {
     if (!finalized_txn) {
         return {};

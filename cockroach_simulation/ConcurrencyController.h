@@ -71,6 +71,11 @@ public:
     // Global RequestRead across all regions present in txn->read_keys
     std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn);
 
+    // Verifies whether Read Refresh is successful for txn up to target_timestamp.
+    // Checks if any writes occurred on txn's read_keys in (txn->commit_timestamp, target_timestamp].
+    // Returns true if no updates occurred (success), false if updates occurred (failure).
+    bool VerifyReadRefreshSuccessful(const TxnPtr& txn, double target_timestamp);
+
     // Called when a transaction finalizes (commits or aborts).
     // Decrements remaining blocker counts for dependents and re-evaluates them when blockers reach 0.
     std::vector<TxnStatusChange> OnTxnFinalized(const TxnPtr& finalized_txn);
