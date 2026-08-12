@@ -10,7 +10,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         return TxnStatusChange{txn, TxnEventStatus::ABORTED, 0.0};
     }
 
-    double max_pushed_timestamp = txn->start_timestamp;
+    double max_pushed_timestamp = txn->commit_timestamp;
 
     // Inspect read keys for region_id (ignore keys in other regions)
     for (const auto& key : txn->read_keys) {
@@ -20,8 +20,8 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
 
         KeyData& kd = key_table_[key];
         
-        // 1. Check for higher timestamps (> start_ts) within uncertainty window (<= uncertainty_window_end_ms_)
-        auto upper_it = kd.mvcc_history.upper_bound(txn->start_timestamp);
+        // 1. Check for higher timestamps (> commit_ts) within uncertainty window (<= uncertainty_window_end_ms_)
+        auto upper_it = kd.mvcc_history.upper_bound(txn->commit_timestamp);
         for (auto it = upper_it; it != kd.mvcc_history.end(); ++it) {
             double ts = it->first;
             if (ts <= txn->uncertainty_window_end_ms_) {
@@ -34,7 +34,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     }
 
     // Rule: Read Refresh first. If a timestamp push is required, return READ_REFRESH_NEEDED_FOR_READ immediately
-    if (max_pushed_timestamp > txn->start_timestamp) {
+    if (max_pushed_timestamp > txn->commit_timestamp) {
         return TxnStatusChange{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp};
     }
 
@@ -47,9 +47,9 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         }
 
         KeyData& kd = key_table_[key];
-        auto lower_it = kd.mvcc_history.lower_bound(txn->start_timestamp);
+        auto lower_it = kd.mvcc_history.lower_bound(txn->commit_timestamp);
         if (lower_it != kd.mvcc_history.begin()) {
-            --lower_it; // Points to the highest timestamp strictly lower than start_ts
+            --lower_it; // Points to the highest timestamp strictly lower than commit_ts
             const TxnPtr& writer = lower_it->second.writer;
 
             if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
@@ -79,11 +79,11 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     for (const auto& key : txn->read_keys) {
         if (key.region == region_id) {
             KeyData& kd = key_table_[key];
-            kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->start_timestamp);
+            kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->commit_timestamp);
         }
     }
 
-    return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
+    return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->commit_timestamp};
 }
 
 std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn) {
@@ -100,12 +100,12 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     }
 
     if (regions.empty()) {
-        return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
+        return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->commit_timestamp};
     }
 
     bool any_refresh_needed = false;
     bool any_stalled = false;
-    double max_pushed_timestamp = txn->start_timestamp;
+    double max_pushed_timestamp = txn->commit_timestamp;
 
     for (uint32_t reg_id : regions) {
         auto reg_res = RequestRead(txn, reg_id);
@@ -128,7 +128,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     }
 
     // Priority 3: All regions succeeded
-    return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
+    return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->commit_timestamp};
 }
 
 std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& txn, uint32_t region_id) {

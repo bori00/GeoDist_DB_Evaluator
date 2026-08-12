@@ -155,9 +155,7 @@ bool Simulator::Step() {
 
             if (refresh_ok) {
                 read_refresh_success_count_++;
-                txn->start_timestamp = evt.target_timestamp;
                 txn->commit_timestamp = evt.target_timestamp;
-                txn->uncertainty_window_end_ms_ = evt.target_timestamp + config_.max_clock_offset_ms;
 
                 // Re-evaluate RequestRead at new timestamp
                 auto reeval_res = cc_.RequestRead(txn);
