@@ -80,6 +80,9 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         if (key.region == region_id) {
             KeyData& kd = key_table_[key];
             kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->commit_timestamp);
+            if (std::find(txn->successfully_read_keys.begin(), txn->successfully_read_keys.end(), key) == txn->successfully_read_keys.end()) {
+                txn->successfully_read_keys.push_back(key);
+            }
         }
     }
 
@@ -231,7 +234,8 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
 bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, double target_timestamp) {
     double start_ts = txn->commit_timestamp;
 
-    for (const auto& key : txn->read_keys) {
+    // Check ONLY keys that were successfully read prior to this push attempt
+    for (const auto& key : txn->successfully_read_keys) {
         auto it = key_table_.find(key);
         if (it == key_table_.end()) {
             continue;
@@ -242,7 +246,7 @@ bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, doubl
         for (auto hist_it = upper_it; hist_it != kd.mvcc_history.end(); ++hist_it) {
             double ts = hist_it->first;
             if (ts <= target_timestamp) {
-                // An update occurred on read_key in range (commit_timestamp, target_timestamp] -> Read Refresh Fails!
+                // Key read prior to push was updated in (commit_timestamp, target_timestamp] -> Read Refresh Fails!
                 return false;
             } else {
                 break;
@@ -250,7 +254,7 @@ bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, doubl
         }
     }
 
-    return true; // No updates occurred on read_keys -> Read Refresh Succeeds!
+    return true; // No updates occurred on previously read keys -> Read Refresh Succeeds!
 }
 
 std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr& finalized_txn) {
