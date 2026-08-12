@@ -4,19 +4,19 @@
 
 #include <stdexcept>
 
-Simulator::Simulator() : cc_(1337) {}
+Simulator::Simulator() : workload_(), cc_(workload_.seed) {}
 
-Simulator::Simulator(const SimulatorConfig& config)
-    : config_(config), cc_(config.seed) {}
+Simulator::Simulator(Workload workload)
+    : workload_(std::move(workload)), cc_(workload_.seed) {}
 
 double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
     if (!txn) {
         throw std::invalid_argument("GetReadRefreshLatency called with nullptr transaction");
     }
     if (!txn->category.is_read_local) {
-        return config_.remote_read_refresh_latency_ms;
+        return workload_.remote_read_refresh_latency_ms;
     }
-    return config_.uncertainty_refresh_latency_ms;
+    return workload_.uncertainty_refresh_latency_ms;
 }
 
 void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id) {
@@ -70,7 +70,7 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
                 double arrival_delay = marked_delay;
                 // Home region write intent arrives 0.5 WRTT earlier than remote regions for multi-region transactions
                 if (is_multi_region_write && reg_id == change.txn->home_region_id) {
-                    arrival_delay = std::max(0.0, marked_delay - 0.5 * config_.wrtt_ms);
+                    arrival_delay = std::max(0.0, marked_delay - 0.5 * workload_.wrtt_ms);
                 }
                 ScheduleEvent(event_time_ms + arrival_delay,
                               EventType::REQUEST_WRITE_INTENT,
@@ -128,7 +128,7 @@ bool Simulator::Step() {
         case EventType::TXN_DISPATCH: {
             txn->start_timestamp = current_time_ms_;
             txn->commit_timestamp = current_time_ms_;
-            txn->uncertainty_window_end_ms_ = current_time_ms_ + config_.max_clock_offset_ms;
+            txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
             txn->status = TxnStatus::ACTIVE;
             txn->total_write_regions_count = 0;
             txn->completed_write_regions_count = 0;

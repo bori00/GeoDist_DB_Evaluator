@@ -6,6 +6,7 @@
 #include <cstdint>
 #include "ConcurrencyController.h"
 #include "Transaction.h"
+#include "Workload.h"
 
 enum class EventType {
     TXN_DISPATCH,
@@ -34,18 +35,9 @@ struct Event {
     }
 };
 
-struct SimulatorConfig {
-    double max_clock_offset_ms{500.0};
-    double uncertainty_refresh_latency_ms{15.0};
-    double local_read_refresh_latency_ms{6.0};
-    double remote_read_refresh_latency_ms{200.0};
-    double wrtt_ms{200.0};
-    uint32_t seed{42};
-};
-
 class Simulator {
 private:
-    SimulatorConfig config_;
+    Workload workload_;
     ConcurrencyController cc_;
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> event_queue_;
     uint64_t next_event_id_{1};
@@ -66,7 +58,7 @@ private:
 
 public:
     Simulator();
-    explicit Simulator(const SimulatorConfig& config);
+    explicit Simulator(Workload workload);
 
     // Determines read refresh latency based on transaction read locality (local vs remote)
     double GetReadRefreshLatency(const TxnPtr& txn) const;
@@ -91,5 +83,6 @@ public:
     uint64_t GetWriteRefreshSuccessCount() const { return write_refresh_success_count_; }
     uint64_t GetCommittedTxnsCount() const { return committed_txns_count_; }
     uint64_t GetAbortedTxnsCount() const { return aborted_txns_count_; }
+    const Workload& GetWorkload() const { return workload_; }
     ConcurrencyController& GetConcurrencyController() { return cc_; }
 };
