@@ -81,6 +81,9 @@ public:
     // Decrements remaining blocker counts for read and write dependents and re-evaluates them when blockers reach 0.
     std::vector<TxnStatusChange> OnTxnFinalized(const TxnPtr& finalized_txn);
 
+    // Removes any write intents previously placed by txn in key_table_ and unblocks dependents
+    std::vector<TxnStatusChange> RemoveTxnWriteIntents(const TxnPtr& txn);
+
     // Key data & stall queries
     const KeyData* GetKeyData(const Key& key) const;
     KeyData* GetKeyDataMutable(const Key& key);

@@ -329,6 +329,28 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
     return status_changes;
 }
 
+std::vector<TxnStatusChange> ConcurrencyController::RemoveTxnWriteIntents(const TxnPtr& txn) {
+    if (!txn) {
+        return {};
+    }
+
+    for (const auto& key : txn->write_keys) {
+        auto it = key_table_.find(key);
+        if (it != key_table_.end()) {
+            KeyData& kd = it->second;
+            for (auto hist_it = kd.mvcc_history.begin(); hist_it != kd.mvcc_history.end(); ) {
+                if (hist_it->second.writer == txn) {
+                    hist_it = kd.mvcc_history.erase(hist_it);
+                } else {
+                    ++hist_it;
+                }
+            }
+        }
+    }
+
+    return OnTxnFinalized(txn);
+}
+
 const KeyData* ConcurrencyController::GetKeyData(const Key& key) const {
     auto it = key_table_.find(key);
     if (it != key_table_.end()) {

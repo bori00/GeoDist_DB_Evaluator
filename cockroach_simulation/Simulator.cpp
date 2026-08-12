@@ -200,6 +200,13 @@ bool Simulator::Step() {
 
             if (refresh_ok) {
                 write_refresh_success_count_++;
+
+                // Remove old write intents placed at old commit_timestamp and unblock dependents
+                auto old_intent_changes = cc_.RemoveTxnWriteIntents(txn);
+                for (const auto& res_change : old_intent_changes) {
+                    HandleStatusChange(res_change, current_time_ms_);
+                }
+
                 txn->commit_timestamp = evt.target_timestamp;
 
                 std::vector<uint32_t> write_regions;
