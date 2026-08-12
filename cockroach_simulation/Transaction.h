@@ -28,6 +28,7 @@ struct Transaction {
     
     std::vector<Key> read_keys;
     std::vector<Key> write_keys;
+    std::vector<Key> successfully_read_keys; // Keys successfully read prior to current step
     
     int attempt_count{1};
     
