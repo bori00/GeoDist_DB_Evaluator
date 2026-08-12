@@ -4,6 +4,7 @@
 #include <vector>
 #include <memory>
 #include <cstdint>
+#include <random>
 #include "ConcurrencyController.h"
 #include "Transaction.h"
 #include "Workload.h"
@@ -45,6 +46,7 @@ private:
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> event_queue_;
     uint64_t next_event_id_{1};
     double current_time_ms_{0.0};
+    std::mt19937 rng_;
 
     std::vector<TxnPtr> transactions_;
 
@@ -79,6 +81,9 @@ public:
 
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
+
+    // Explicitly dispatches a transaction into the simulator
+    void DispatchTxn(const TxnPtr& txn, double dispatch_time_ms = 0.0);
 
     // Queries
     double GetCurrentTimeMs() const { return current_time_ms_; }

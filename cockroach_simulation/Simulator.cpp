@@ -22,6 +22,11 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
 void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id) {
     Event evt;
     evt.timestamp_ms = timestamp_ms;
+    if (type == EventType::REQUEST_WRITE_INTENT) {
+        // Add a random delay between 0 and 5 ms to see how many deadlocks are formed
+        std::uniform_real_distribution<double> dist(0.0, 5.0);
+        evt.timestamp_ms += dist(rng_);
+    }
     evt.event_id = next_event_id_++;
     evt.type = type;
     evt.txn = txn;
@@ -102,6 +107,22 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
             HandleStatusChange(res_change, event_time_ms);
         }
     }
+}
+
+void Simulator::DispatchTxn(const TxnPtr& txn, double dispatch_time_ms) {
+    if (!txn) return;
+    total_dispatched_txns_++;
+    transactions_.push_back(txn);
+
+    txn->start_timestamp = dispatch_time_ms;
+    txn->commit_timestamp = dispatch_time_ms;
+    txn->uncertainty_window_end_ms_ = dispatch_time_ms + workload_.max_clock_offset_ms;
+    txn->status = TxnStatus::ACTIVE;
+    txn->total_write_regions_count = 0;
+    txn->completed_write_regions_count = 0;
+
+    double p1_latency = txn->category.no_contention_phase_1;
+    ScheduleEvent(dispatch_time_ms + p1_latency, EventType::REQUEST_READ, txn);
 }
 
 bool Simulator::Step() {
