@@ -20,9 +20,6 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& tx
 
         KeyData& kd = key_table_[key];
         
-        // Update latest reader timestamp on key
-        kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->start_timestamp);
-
         // 1. Check for higher timestamps (> start_ts) within uncertainty window (<= uncertainty_window_end_ms_)
         auto upper_it = kd.mvcc_history.upper_bound(txn->start_timestamp);
         for (auto it = upper_it; it != kd.mvcc_history.end(); ++it) {
@@ -79,7 +76,14 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& tx
         return {};
     }
 
-    // No timestamp push, no stall -> Read succeeds
+    // No timestamp push, no stall -> Read succeeds! Update latest_read_timestamp for keys in region_id
+    for (const auto& key : txn->read_keys) {
+        if (key.region == region_id) {
+            KeyData& kd = key_table_[key];
+            kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->start_timestamp);
+        }
+    }
+
     return {{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp}};
 }
 
