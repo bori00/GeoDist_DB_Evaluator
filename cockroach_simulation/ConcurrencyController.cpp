@@ -386,6 +386,30 @@ const BlockedTxnInfo* ConcurrencyController::GetWriteBlockedTxnInfo(const TxnPtr
     return nullptr;
 }
 
+void ConcurrencyController::GarbageCollectMVCC(double watermark_timestamp) {
+    for (auto& [key, kd] : key_table_) {
+        auto& history = kd.mvcc_history;
+        if (history.empty()) continue;
+
+        // Find first element with timestamp > watermark_timestamp
+        auto upper = history.upper_bound(watermark_timestamp);
+
+        // If no element <= watermark_timestamp exists, nothing to clean up
+        if (upper == history.begin()) {
+            continue;
+        }
+
+        // The element immediately preceding 'upper' is the latest version <= watermark_timestamp.
+        // We keep this element (at most 1 entry <= watermark_timestamp per key).
+        auto keep_it = std::prev(upper);
+
+        // Erase all older entries before keep_it
+        if (keep_it != history.begin()) {
+            history.erase(history.begin(), keep_it);
+        }
+    }
+}
+
 void ConcurrencyController::Clear() {
     key_table_.clear();
     read_blocked_txns_.clear();

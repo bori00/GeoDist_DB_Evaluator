@@ -35,6 +35,9 @@ struct Event {
     }
 };
 
+/// Watermark interval in ms for MVCC history garbage collection.
+constexpr double kMvccGcWatermarkIntervalMs = 250.0;
+
 class Simulator {
 private:
     Workload workload_;
@@ -55,12 +58,18 @@ private:
     uint64_t committed_txns_count_{0};
     uint64_t aborted_txns_count_{0};
 
+    double last_mvcc_gc_watermark_ts_{0.0};
+
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
+    void CheckAndRunMVCCGarbageCollection();
 
 public:
     Simulator();
     explicit Simulator(Workload workload);
+
+    // Returns the lowest commit_timestamp among all ACTIVE transactions in simulation (or current_time_ms_ if none active)
+    double GetLowestActiveTxnTimestamp() const;
 
     // Determines read refresh latency based on transaction read locality (local vs remote)
     double GetReadRefreshLatency(const TxnPtr& txn) const;

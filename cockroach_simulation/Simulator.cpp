@@ -280,7 +280,26 @@ bool Simulator::Step() {
         }
     }
 
+    CheckAndRunMVCCGarbageCollection();
     return true;
+}
+
+double Simulator::GetLowestActiveTxnTimestamp() const {
+    double lowest_ts = current_time_ms_;
+    for (const auto& txn : transactions_) {
+        if (txn && txn->status == TxnStatus::ACTIVE) {
+            lowest_ts = std::min(lowest_ts, txn->commit_timestamp);
+        }
+    }
+    return lowest_ts;
+}
+
+void Simulator::CheckAndRunMVCCGarbageCollection() {
+    double lowest_active_ts = GetLowestActiveTxnTimestamp();
+    if (lowest_active_ts - last_mvcc_gc_watermark_ts_ >= kMvccGcWatermarkIntervalMs) {
+        cc_.GarbageCollectMVCC(lowest_active_ts);
+        last_mvcc_gc_watermark_ts_ = lowest_active_ts;
+    }
 }
 
 void Simulator::Run(double max_time_ms) {
