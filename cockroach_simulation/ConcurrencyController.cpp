@@ -5,13 +5,12 @@ ConcurrencyController::ConcurrencyController() : deadlock_detector_(1337) {}
 
 ConcurrencyController::ConcurrencyController(uint32_t seed) : deadlock_detector_(seed) {}
 
-ReadResult ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region_id) {
+std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region_id) {
     if (txn->status == TxnStatus::ABORTED) {
-        return {ReadResultStatus::ABORTED, 0.0, nullptr, {}};
+        return {{txn, TxnEventStatus::ABORTED, 0.0}};
     }
 
     double max_pushed_timestamp = txn->start_timestamp;
-    TxnPtr stalling_writer = nullptr;
 
     // Inspect read keys for region_id (ignore keys in other regions)
     for (const auto& key : txn->read_keys) {
@@ -37,12 +36,15 @@ ReadResult ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region
         }
     }
 
-    // Rule: Read Refresh first. If a timestamp push is required, return REFRESH_REQUIRED immediately
+    // Rule: Read Refresh first. If a timestamp push is required, return READ_REFRESH_NEEDED_FOR_READ immediately
     if (max_pushed_timestamp > txn->start_timestamp) {
-        return {ReadResultStatus::REFRESH_REQUIRED, max_pushed_timestamp, nullptr, {}};
+        return {{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp}};
     }
 
-    // 2. Only if no timestamp push is needed, check for stalling on lower uncommitted intents
+    bool is_stalled = false;
+
+    // 2. Only if no timestamp push is needed, check for stalling on lower uncommitted intents.
+    // Note: Readers do NOT hold locks, so RW conflicts cannot form deadlock cycles.
     for (const auto& key : txn->read_keys) {
         if (key.region != region_id) {
             continue;
@@ -55,30 +57,19 @@ ReadResult ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region
             const TxnPtr& writer = lower_it->second.writer;
 
             if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
-                if (!stalling_writer) {
-                    stalling_writer = writer;
-                }
+                is_stalled = true;
+                break;
             }
         }
     }
 
-    // If no timestamp push, but uncommitted intent exists -> stall reader
-    if (stalling_writer) {
-        auto aborts = deadlock_detector_.AddEdge(txn, stalling_writer);
-
-        // Check if deadlock detector selected current txn as abort victim
-        for (const auto& aborted_txn : aborts) {
-            if (aborted_txn == txn) {
-                txn->status = TxnStatus::ABORTED;
-                return {ReadResultStatus::ABORTED, txn->start_timestamp, stalling_writer, aborts};
-            }
-        }
-
-        return {ReadResultStatus::STALLED, txn->start_timestamp, stalling_writer, aborts};
+    // If uncommitted intents exist on read keys -> stall reader (no client notification for stalled txns)
+    if (is_stalled) {
+        return {};
     }
 
     // No timestamp push, no stall -> Read succeeds
-    return {ReadResultStatus::SUCCESS, txn->start_timestamp, nullptr, {}};
+    return {{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp}};
 }
 
 const KeyData* ConcurrencyController::GetKeyData(const Key& key) const {

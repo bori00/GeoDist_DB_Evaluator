@@ -84,15 +84,17 @@ flowchart TD
   - Schedule a single unified `RequestRead` event at $t_{\text{RequestRead}} = t_{\text{now}} + \text{no\_contention\_phase\_1\_ms}$ (which incorporates local/remote read locality WAN delays).
 
 ### 3.2 `RequestRead` (Unified Local & Remote Read Arrival)
-- **Trigger**: Fired at leaseholder arrival time ($t_{\text{now}} = t_{\text{dispatched}} + \text{no\_contention\_phase\_1\_ms}$).
+- **Trigger**: Fired at leaseholder arrival time ($t_{\text{now}} = t_{\text{dispatched}} + \text{no\_contention\_phase\_1\_ms}$) or upon **Stall Resolution** (when all blocking write intents finalize).
 - **Physical Semantics**:
-  - Inspect `lock_table` and MVCC write history for target read keys $K$:
-    1. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B > T_{\text{read, A}}$ (within Uncertainty Window)**:
+  - Inspect `key_table` and MVCC write history for target read keys $K$ in the target region:
+    1. **Write $B$ (Committed Value OR Uncommitted Intent) with $T_B \in (T_{\text{read, A}}, \text{uncertainty\_window\_end\_ms\_}]$ (within Uncertainty Window)**:
        - Reader $A$ **requires a timestamp update (push)**: advances $T_{\text{read, A}}' \leftarrow T_B + \epsilon$.
        - Schedules `RequestReadRefresh_Read` event at $t_{\text{RequestReadRefresh\_Read}} = t_{\text{now}} + \text{delay}_{\text{refresh}}$.
     2. **Uncommitted Write Intent $B$ with $T_{\text{intent, B}} < T_{\text{read, A}}$ (No Timestamp Push)**:
        - Reader $A$ **gets stalled** in $B$'s wait queue until $B$ commits or aborts.
-  - Record read keys in $A$'s `read_set`.
+  - **Stall Resolution Re-Verification Rule**:
+    - When all blocking write intents for reader $A$ finalize (commit or abort), reader $A$ **re-evaluates the complete `RequestRead` verification sequence from the beginning**.
+    - This ensures reader $A$ re-verifies if any new write within its uncertainty window $(T_{\text{read, A}}, \text{uncertainty\_window\_end\_ms\_}]$ requires an Uncertainty Read Refresh before proceeding.
   - If no timestamp push and no stall occurs, compute read processing and business logic, and schedule `RequestWriteIntent` directly at:
     $$t_{\text{RequestWriteIntent}} = t_{\text{now}} + \text{read\_timestamp\_marked\_ms}$$
 

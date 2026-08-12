@@ -9,18 +9,22 @@
 #include "Transaction.h"
 #include "DeadlockDetector.h"
 
-enum class ReadResultStatus {
-    SUCCESS,
-    STALLED,
-    REFRESH_REQUIRED,
+enum class TxnEventStatus {
+    READ_SUCCESS,
+    READ_REFRESH_NEEDED_FOR_READ,
+    WRITE_SUCCESS,
+    READ_REFRESH_NEEDED_FOR_WRITE,
     ABORTED
 };
 
-struct ReadResult {
-    ReadResultStatus status{ReadResultStatus::SUCCESS};
+struct TxnStatusChange {
+    TxnPtr txn{nullptr};
+    TxnEventStatus status{TxnEventStatus::READ_SUCCESS};
     double new_pushed_timestamp{0.0};
-    TxnPtr blocking_txn{nullptr};
-    std::vector<TxnPtr> deadlock_aborts;
+
+    bool operator==(const TxnStatusChange& other) const {
+        return txn == other.txn && status == other.status && new_pushed_timestamp == other.new_pushed_timestamp;
+    }
 };
 
 struct MvccValue {
@@ -44,8 +48,9 @@ public:
     explicit ConcurrencyController(uint32_t seed);
 
     // Executes RequestRead for a transaction in a specified region.
-    // Ignores keys that do not belong to region_id.
-    ReadResult RequestRead(const TxnPtr& txn, uint32_t region_id);
+    // Returns a vector of TxnStatusChange for transactions whose status changed.
+    // Ignores keys that do not belong to region_id. Stalled transactions are not reported.
+    std::vector<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
 
     // Key data queries
     const KeyData* GetKeyData(const Key& key) const;
