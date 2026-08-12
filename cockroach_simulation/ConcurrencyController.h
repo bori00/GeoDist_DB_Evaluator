@@ -4,6 +4,7 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <map>
 #include "Key.h"
 #include "Transaction.h"
@@ -27,6 +28,18 @@ struct TxnStatusChange {
     }
 };
 
+enum class StallType {
+    STALLED_ON_READ,
+    STALLED_ON_WRITE
+};
+
+struct BlockedTxnInfo {
+    std::weak_ptr<Transaction> txn;
+    StallType stall_type{StallType::STALLED_ON_READ};
+    uint32_t region_id{0};
+    int remaining_blockers_count{0};
+};
+
 struct MvccValue {
     TxnPtr writer{nullptr};
 };
@@ -43,6 +56,10 @@ private:
     std::unordered_map<Key, KeyData> key_table_;
     DeadlockDetector deadlock_detector_;
 
+    // Stall dependency tracking using dependents_of_
+    std::unordered_map<TxnPtr, BlockedTxnInfo> blocked_txns_;
+    std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> dependents_of_;
+
 public:
     ConcurrencyController();
     explicit ConcurrencyController(uint32_t seed);
@@ -52,9 +69,14 @@ public:
     // Ignores keys that do not belong to region_id. Stalled transactions are not reported.
     std::vector<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
 
-    // Key data queries
+    // Called when a transaction finalizes (commits or aborts).
+    // Decrements remaining blocker counts for dependents and re-evaluates them when blockers reach 0.
+    std::vector<TxnStatusChange> OnTxnFinalized(const TxnPtr& finalized_txn);
+
+    // Key data & stall queries
     const KeyData* GetKeyData(const Key& key) const;
     KeyData* GetKeyDataMutable(const Key& key);
+    const BlockedTxnInfo* GetBlockedTxnInfo(const TxnPtr& txn) const;
     DeadlockDetector& GetDeadlockDetector() { return deadlock_detector_; }
     void Clear();
 };
