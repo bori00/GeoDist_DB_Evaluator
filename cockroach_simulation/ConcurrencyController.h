@@ -55,6 +55,10 @@ private:
     std::unordered_map<TxnPtr, BlockedTxnInfo> read_blocked_txns_;
     std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> read_dependents_of_;
 
+    // Dependency tracking for WRITE stalls (handled per region: region_id -> map)
+    std::unordered_map<uint32_t, std::unordered_map<TxnPtr, BlockedTxnInfo>> write_blocked_txns_;
+    std::unordered_map<uint32_t, std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>>> write_dependents_of_;
+
     // Regional RequestRead helper: executes RequestRead for keys in region_id
     std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
 
@@ -74,13 +78,14 @@ public:
     bool VerifyReadRefreshSuccessful(const TxnPtr& txn, double target_timestamp);
 
     // Called when a transaction finalizes (commits or aborts).
-    // Decrements remaining blocker counts for read dependents and re-evaluates them when blockers reach 0.
+    // Decrements remaining blocker counts for read and write dependents and re-evaluates them when blockers reach 0.
     std::vector<TxnStatusChange> OnTxnFinalized(const TxnPtr& finalized_txn);
 
     // Key data & stall queries
     const KeyData* GetKeyData(const Key& key) const;
     KeyData* GetKeyDataMutable(const Key& key);
     const BlockedTxnInfo* GetReadBlockedTxnInfo(const TxnPtr& txn) const;
+    const BlockedTxnInfo* GetWriteBlockedTxnInfo(const TxnPtr& txn, uint32_t region_id) const;
     DeadlockDetector& GetDeadlockDetector() { return deadlock_detector_; }
     void Clear();
 };

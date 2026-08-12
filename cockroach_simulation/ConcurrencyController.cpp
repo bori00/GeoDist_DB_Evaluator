@@ -200,8 +200,19 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
         }
     }
 
-    // If uncommitted write intents exist -> return abort_changes (write stall for region_id is handled per-region)
+    // If uncommitted write intents exist -> register per-region write dependencies
     if (!blockers.empty()) {
+        BlockedTxnInfo info;
+        info.txn = txn;
+        info.region_id = region_id;
+        info.remaining_blockers_count = static_cast<int>(blockers.size());
+
+        write_blocked_txns_[region_id][txn] = info;
+
+        for (const auto& blocker : blockers) {
+            write_dependents_of_[region_id][blocker].push_back(txn);
+        }
+
         return abort_changes;
     }
 
@@ -252,11 +263,11 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
     std::vector<TxnStatusChange> status_changes;
 
-    // Notify dependents waiting on finalized_txn for READ stalls
-    auto dep_it = read_dependents_of_.find(finalized_txn);
-    if (dep_it != read_dependents_of_.end()) {
-        auto dependents_copy = dep_it->second;
-        read_dependents_of_.erase(dep_it);
+    // 1. Notify dependents waiting on finalized_txn for READ stalls (global)
+    auto read_dep_it = read_dependents_of_.find(finalized_txn);
+    if (read_dep_it != read_dependents_of_.end()) {
+        auto dependents_copy = read_dep_it->second;
+        read_dependents_of_.erase(read_dep_it);
 
         for (const auto& weak_dep : dependents_copy) {
             auto dep_txn = weak_dep.lock();
@@ -276,6 +287,39 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
                     auto reeval_res = RequestRead(dep_txn);
                     if (reeval_res.has_value()) {
                         status_changes.push_back(*reeval_res);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Notify dependents waiting on finalized_txn for WRITE stalls (per-region)
+    for (auto& [reg_id, dep_map] : write_dependents_of_) {
+        auto write_dep_it = dep_map.find(finalized_txn);
+        if (write_dep_it != dep_map.end()) {
+            auto dependents_copy = write_dep_it->second;
+            dep_map.erase(write_dep_it);
+
+            for (const auto& weak_dep : dependents_copy) {
+                auto dep_txn = weak_dep.lock();
+                if (!dep_txn || dep_txn->status == TxnStatus::ABORTED) {
+                    continue;
+                }
+
+                auto block_map_it = write_blocked_txns_.find(reg_id);
+                if (block_map_it != write_blocked_txns_.end()) {
+                    auto block_it = block_map_it->second.find(dep_txn);
+                    if (block_it != block_map_it->second.end()) {
+                        BlockedTxnInfo& info = block_it->second;
+                        info.remaining_blockers_count--;
+
+                        if (info.remaining_blockers_count <= 0) {
+                            block_map_it->second.erase(block_it);
+
+                            // Re-evaluate regional RequestWrite when write blockers resolve!
+                            auto reeval_changes = RequestWrite(dep_txn, reg_id);
+                            status_changes.insert(status_changes.end(), reeval_changes.begin(), reeval_changes.end());
+                        }
                     }
                 }
             }
@@ -305,9 +349,22 @@ const BlockedTxnInfo* ConcurrencyController::GetReadBlockedTxnInfo(const TxnPtr&
     return nullptr;
 }
 
+const BlockedTxnInfo* ConcurrencyController::GetWriteBlockedTxnInfo(const TxnPtr& txn, uint32_t region_id) const {
+    auto reg_it = write_blocked_txns_.find(region_id);
+    if (reg_it != write_blocked_txns_.end()) {
+        auto it = reg_it->second.find(txn);
+        if (it != reg_it->second.end()) {
+            return &it->second;
+        }
+    }
+    return nullptr;
+}
+
 void ConcurrencyController::Clear() {
     key_table_.clear();
     read_blocked_txns_.clear();
     read_dependents_of_.clear();
+    write_blocked_txns_.clear();
+    write_dependents_of_.clear();
     deadlock_detector_.Clear();
 }
