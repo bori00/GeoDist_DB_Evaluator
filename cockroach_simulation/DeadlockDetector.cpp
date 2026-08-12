@@ -10,10 +10,6 @@ DeadlockDetector::DeadlockDetector(uint32_t seed) : rng_(seed) {}
 bool DeadlockDetector::IsReachable(const TxnPtr& start,
                                    const TxnPtr& target,
                                    std::unordered_map<TxnPtr, TxnPtr>& out_parent) const {
-    if (!start || !target) {
-        return false;
-    }
-
     out_parent.clear();
     std::queue<TxnPtr> q;
     std::unordered_set<TxnPtr> visited;
@@ -45,10 +41,6 @@ bool DeadlockDetector::IsReachable(const TxnPtr& start,
 }
 
 std::vector<TxnPtr> DeadlockDetector::AddEdge(const TxnPtr& src, const TxnPtr& dst) {
-    if (!src || !dst) {
-        return {};
-    }
-
     // Check if self-loop deadlock
     if (src == dst) {
         throw std::invalid_argument("Self loops are not allowed in DeadlockDetector (src == dst).");
@@ -80,10 +72,6 @@ std::vector<TxnPtr> DeadlockDetector::AddEdge(const TxnPtr& src, const TxnPtr& d
 }
 
 void DeadlockDetector::RemoveNode(const TxnPtr& node) {
-    if (!node) {
-        return;
-    }
-
     // Remove outgoing edges node -> dst
     auto out_it = adj_out_.find(node);
     if (out_it != adj_out_.end()) {
@@ -121,12 +109,10 @@ void DeadlockDetector::Clear() {
 }
 
 bool DeadlockDetector::HasNode(const TxnPtr& node) const {
-    if (!node) return false;
     return adj_out_.find(node) != adj_out_.end() || adj_in_.find(node) != adj_in_.end();
 }
 
 bool DeadlockDetector::HasEdge(const TxnPtr& src, const TxnPtr& dst) const {
-    if (!src || !dst) return false;
     auto it = adj_out_.find(src);
     if (it == adj_out_.end()) return false;
     return it->second.find(dst) != it->second.end();

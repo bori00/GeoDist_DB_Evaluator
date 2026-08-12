@@ -5,6 +5,7 @@
 #include <vector>
 #include <string>
 #include <optional>
+#include "Key.h"
 #include "TxnCategory.h"
 
 using TxnId = uint64_t;
@@ -19,21 +20,23 @@ struct Transaction {
     TxnId txn_id{0};
     double start_timestamp{0.0}; // HLC read timestamp
     double commit_timestamp{0.0}; // HLC commit timestamp
+    double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: start_timestamp + max_clock_offset
     TxnStatus status{TxnStatus::ACTIVE};
     
     TxnCategory category;
     uint32_t home_region_id{0};
     
-    std::vector<std::string> read_keys;
-    std::vector<std::string> write_keys;
+    std::vector<Key> read_keys;
+    std::vector<Key> write_keys;
     
     int attempt_count{1};
     
     Transaction() = default;
-    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0)
+    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 25.0)
         : txn_id(id),
           start_timestamp(start_time),
           commit_timestamp(start_time),
+          uncertainty_window_end_ms_(start_time + max_clock_offset_ms),
           status(TxnStatus::ACTIVE),
           category(std::move(cat)),
           home_region_id(home_region) {}
