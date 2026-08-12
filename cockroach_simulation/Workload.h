@@ -286,7 +286,7 @@ public:
             category.home_region_id = home_dist(rng_);
         }
 
-        Transaction txn(next_txn_id_++, category, start_time, category.home_region_id, max_clock_offset_ms);
+        Transaction txn(next_txn_id_++, category, start_time, category.home_region_id, max_clock_offset_ms, cat_idx);
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);
