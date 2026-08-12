@@ -18,10 +18,13 @@ enum class TxnStatus {
 
 struct Transaction {
     TxnId txn_id{0};
+    size_t category_index{0};
     double original_start_timestamp{0.0}; // Initial start timestamp (fixed across retries)
     double start_timestamp{0.0}; // Current attempt HLC read timestamp
     double commit_timestamp{0.0}; // HLC commit timestamp
     double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: start_timestamp + max_clock_offset
+    mutable std::optional<double> end_timestamp;
+    mutable bool is_aborted{false};
     TxnStatus status{TxnStatus::ACTIVE};
     
     TxnCategory category;
@@ -45,6 +48,7 @@ struct Transaction {
     Transaction CreateRetryTxn(double new_timestamp, double max_clock_offset_ms = 500.0) const {
         Transaction retry_txn;
         retry_txn.txn_id = txn_id;
+        retry_txn.category_index = category_index;
         retry_txn.original_start_timestamp = original_start_timestamp;
         retry_txn.start_timestamp = new_timestamp;
         retry_txn.commit_timestamp = new_timestamp;
@@ -62,8 +66,9 @@ struct Transaction {
     }
     
     Transaction() = default;
-    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 500.0)
+    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 500.0, size_t cat_idx = 0)
         : txn_id(id),
+          category_index(cat_idx),
           original_start_timestamp(start_time),
           start_timestamp(start_time),
           commit_timestamp(start_time),

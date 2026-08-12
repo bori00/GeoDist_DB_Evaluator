@@ -44,6 +44,8 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
         if (change.txn->write_keys.empty()) {
             // Read-Only Transaction completes and commits!
             change.txn->status = TxnStatus::COMMITTED;
+            change.txn->end_timestamp = event_time_ms;
+            change.txn->is_aborted = false;
             committed_txns_count_++;
             auto resolved_changes = cc_.OnTxnFinalized(change.txn);
             for (const auto& res_change : resolved_changes) {
@@ -108,6 +110,8 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     if (!txn || txn->status == TxnStatus::ABORTED) return;
 
     txn->status = TxnStatus::ABORTED;
+    txn->end_timestamp = event_time_ms;
+    txn->is_aborted = true;
     aborted_txns_count_++;
 
     auto resolved_changes = cc_.RemoveTxnWriteIntents(txn);
@@ -255,6 +259,8 @@ bool Simulator::Step() {
 
         case EventType::REQUEST_COMMIT: {
             txn->status = TxnStatus::COMMITTED;
+            txn->end_timestamp = current_time_ms_;
+            txn->is_aborted = false;
             committed_txns_count_++;
 
             double commit_delay = txn->category.no_contention_phase_2;
@@ -299,17 +305,296 @@ void Simulator::CheckAndRunMVCCGarbageCollection() {
     }
 }
 
-void Simulator::Run(double max_time_ms) {
-    double cutoff_time = (max_time_ms >= 0.0) ? max_time_ms : workload_.min_simulation_duration_ms;
+double Simulator::GetTCompletedUpTo() const {
+    double max_end = 0.0;
+    for (const auto& txn : transactions_) {
+        if (!txn->is_aborted && txn->end_timestamp.has_value()) {
+            if (txn->end_timestamp.value() > max_end) {
+                max_end = txn->end_timestamp.value();
+            }
+        }
+    }
+    return max_end;
+}
+
+double Simulator::GetTResolvedUpTo() const {
+    double earliest_unresolved = current_time_ms_;
+    for (const auto& txn : transactions_) {
+        if (!txn->end_timestamp.has_value() && txn->status == TxnStatus::ACTIVE) {
+            if (txn->start_timestamp < earliest_unresolved) {
+                earliest_unresolved = txn->start_timestamp;
+            }
+        }
+    }
+    return earliest_unresolved;
+}
+
+bool Simulator::CheckAbortRateSaturation(double default_window_start, double window_end) const {
+    size_t num_cats = workload_.categories.size();
+    if (num_cats == 0) return false;
+
+    for (size_t c = 0; c < num_cats; ++c) {
+        std::vector<double> all_cat_attempt1_starts;
+        std::vector<bool> all_cat_attempt1_aborted;
+
+        for (const auto& txn : transactions_) {
+            if (txn->category_index == c && txn->start_timestamp <= window_end) {
+                all_cat_attempt1_starts.push_back(txn->start_timestamp);
+                all_cat_attempt1_aborted.push_back(txn->is_aborted || txn->attempt_count > 1);
+            }
+        }
+
+        if (all_cat_attempt1_starts.size() < kMinTxnsPerCategoryInSaturationWindow) {
+            continue;
+        }
+
+        double cat_window_start = default_window_start;
+        size_t count_in_default_window = 0;
+        for (double ts : all_cat_attempt1_starts) {
+            if (ts >= default_window_start) {
+                count_in_default_window++;
+            }
+        }
+
+        if (count_in_default_window < kMinTxnsPerCategoryInSaturationWindow) {
+            size_t target_idx = all_cat_attempt1_starts.size() - kMinTxnsPerCategoryInSaturationWindow;
+            cat_window_start = all_cat_attempt1_starts[target_idx];
+        }
+
+        uint64_t total = 0;
+        uint64_t aborted = 0;
+        for (size_t i = 0; i < all_cat_attempt1_starts.size(); ++i) {
+            if (all_cat_attempt1_starts[i] >= cat_window_start) {
+                total++;
+                if (all_cat_attempt1_aborted[i]) {
+                    aborted++;
+                }
+            }
+        }
+
+        if (total >= kMinTxnsPerCategoryInSaturationWindow) {
+            double rate = static_cast<double>(aborted) / static_cast<double>(total);
+            if (rate > 0.99) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool Simulator::CheckStabilityTrends(double window_start, double window_end) const {
+    size_t num_cats = workload_.categories.size();
+    if (num_cats == 0) return false;
+
+    std::vector<std::vector<DataPoint>> cat_latencies(num_cats);
+    std::vector<std::vector<DataPoint>> cat_aborts(num_cats);
+
+    for (const auto& txn : transactions_) {
+        if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+            size_t c = txn->category_index;
+            if (c < num_cats) {
+                if (!txn->is_aborted && txn->end_timestamp.has_value()) {
+                    double lat = txn->end_timestamp.value() - txn->start_timestamp;
+                    cat_latencies[c].push_back(DataPoint{txn->start_timestamp, lat});
+                    cat_aborts[c].push_back(DataPoint{txn->start_timestamp, txn->attempt_count > 1 ? 1.0 : 0.0});
+                } else if (txn->is_aborted) {
+                    cat_aborts[c].push_back(DataPoint{txn->start_timestamp, 1.0});
+                }
+            }
+        }
+    }
+
+    for (size_t c = 0; c < num_cats; ++c) {
+        auto bucketed_lat = aggregate_into_time_buckets(cat_latencies[c], 100.0);
+        if (is_significantly_increasing_time_aware(bucketed_lat)) {
+            return true;
+        }
+        auto bucketed_ab = aggregate_into_time_buckets(cat_aborts[c], 100.0);
+        if (is_significantly_increasing_time_aware(bucketed_ab)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Simulator::HasEnoughTxnsPerCategory(double window_start, double window_end, size_t min_count) const {
+    size_t num_cats = workload_.categories.size();
+    if (num_cats == 0) return true;
+
+    std::vector<size_t> cat_counts(num_cats, 0);
+    for (const auto& txn : transactions_) {
+        if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+            size_t c = txn->category_index;
+            if (c < num_cats) {
+                cat_counts[c]++;
+            }
+        }
+    }
+
+    for (size_t c = 0; c < num_cats; ++c) {
+        if (workload_.categories[c].second > 0.0 && cat_counts[c] < min_count) {
+            return false;
+        }
+    }
+    return true;
+}
+
+double Simulator::GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const {
+    size_t num_cats = workload_.categories.size();
+    if (num_cats == 0) return t_start;
+
+    std::vector<size_t> cat_window_counts(num_cats, 0);
+    for (const auto& txn : transactions_) {
+        if (txn->start_timestamp >= t_start && txn->start_timestamp <= t_end) {
+            size_t c = txn->category_index;
+            if (c < num_cats) {
+                cat_window_counts[c]++;
+            }
+        }
+    }
+
+    bool all_sufficient = true;
+    for (size_t c = 0; c < num_cats; ++c) {
+        if (cat_window_counts[c] < kMinTxnsPerCategoryInStabilityWindow) {
+            all_sufficient = false;
+            break;
+        }
+    }
+
+    if (all_sufficient) {
+        return t_start;
+    }
+
+    std::vector<std::vector<double>> cat_txn_starts(num_cats);
+    for (const auto& txn : transactions_) {
+        if (txn->start_timestamp <= t_end) {
+            size_t c = txn->category_index;
+            if (c < num_cats) {
+                cat_txn_starts[c].push_back(txn->start_timestamp);
+            }
+        }
+    }
+
+    double new_t_start = t_start;
+
+    for (size_t c = 0; c < num_cats; ++c) {
+        if (cat_window_counts[c] >= kMinTxnsPerCategoryInStabilityWindow) continue;
+
+        auto& starts = cat_txn_starts[c];
+        if (starts.empty()) continue;
+        std::sort(starts.begin(), starts.end());
+
+        if (starts.size() >= kMinTxnsPerCategoryInStabilityWindow) {
+            double req_start = starts[starts.size() - kMinTxnsPerCategoryInStabilityWindow];
+            if (req_start < new_t_start) {
+                new_t_start = req_start;
+            }
+        } else {
+            double req_start = starts.front();
+            if (req_start < new_t_start) {
+                new_t_start = req_start;
+            }
+        }
+    }
+
+    return std::max(0.0, new_t_start);
+}
+
+SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
+    SimulationResult result(current_time_ms_,
+                             transactions_.size(),
+                             workload_.restart_aborted_txns,
+                             t_start,
+                             t_end,
+                             workload_.kTxnPerSecond,
+                             workload_.categories,
+                             is_saturated,
+                             is_converged);
+
+    for (const auto& txn : transactions_) {
+        result.Record(txn);
+    }
+
+    result.FinalizeAnalysis();
+    return result;
+}
+
+SimulationResult Simulator::Run(double max_time_cutoff_ms) {
+    double cutoff = (max_time_cutoff_ms >= 0.0) ? max_time_cutoff_ms : max_simulation_time_cutoff_ms;
+    double next_check_time_ms = check_interim_time_ms;
+    bool is_saturated = false;
+    bool is_converged = false;
+    double t_start = 0.0;
+    double t_end = 0.0;
+    bool stopped = false;
 
     if (event_queue_.empty() && current_time_ms_ == 0.0 && workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
         ScheduleEvent(0.0, EventType::TXN_DISPATCH, nullptr);
     }
 
     while (!event_queue_.empty()) {
-        if (cutoff_time >= 0.0 && event_queue_.top().timestamp_ms > cutoff_time) {
+        if (current_time_ms_ >= cutoff) {
+            double t_comp = GetTCompletedUpTo();
+            t_end = t_comp;
+            t_start = std::max(0.0, t_comp - stability_interval_ms);
+            t_start = GetAdjustedTStartForMinTxnCount(t_start, t_end);
+            stopped = true;
+            is_saturated = false;
+            is_converged = false;
             break;
         }
+
+        if (current_time_ms_ >= next_check_time_ms) {
+            double t_res = GetTResolvedUpTo();
+            if (t_res >= check_abort_rate_saturation_ms) {
+                double sat_start = t_res - check_abort_rate_saturation_ms;
+                if (CheckAbortRateSaturation(sat_start, t_res)) {
+                    is_saturated = true;
+                    is_converged = false;
+                    t_start = 0.0;
+                    t_end = current_time_ms_;
+                    stopped = true;
+                    std::cout << "[SATURATION] Abort rate > 0.99 over last " << check_abort_rate_saturation_ms
+                              << "ms at simulation time " << current_time_ms_ << "ms. Stopping simulation.\n";
+                    break;
+                }
+            }
+
+            double t_comp = GetTCompletedUpTo();
+            if (t_comp >= stability_interval_ms) {
+                double stab_start = std::max(0.0, t_comp - stability_interval_ms);
+                stab_start = GetAdjustedTStartForMinTxnCount(stab_start, t_comp);
+                bool has_enough_txns = HasEnoughTxnsPerCategory(stab_start, t_comp, kMinTxnsPerCategoryInStabilityWindow);
+                bool increasing = CheckStabilityTrends(stab_start, t_comp);
+
+                if (!has_enough_txns || increasing) {
+                    next_check_time_ms += check_interim_time_ms;
+                } else {
+                    is_saturated = false;
+                    is_converged = true;
+                    t_end = t_comp;
+                    t_start = stab_start;
+                    stopped = true;
+                    std::cout << "[STABLE] Simulation reached stability at " << current_time_ms_
+                              << "ms. Window: [" << t_start << ", " << t_end << "]ms.\n";
+                    break;
+                }
+            } else {
+                next_check_time_ms += check_interim_time_ms;
+            }
+        }
+
         Step();
     }
+
+    if (!stopped) {
+        double t_comp = GetTCompletedUpTo();
+        t_end = t_comp;
+        t_start = std::max(0.0, t_comp - stability_interval_ms);
+        t_start = GetAdjustedTStartForMinTxnCount(t_start, t_end);
+        is_saturated = false;
+        is_converged = false;
+    }
+
+    return ComputeResult(t_start, t_end, is_saturated, is_converged);
 }

@@ -8,6 +8,7 @@
 #include "ConcurrencyController.h"
 #include "Transaction.h"
 #include "Workload.h"
+#include "SimulationResult.h"
 
 enum class EventType {
     TXN_DISPATCH,
@@ -62,10 +63,25 @@ private:
 
     double last_mvcc_gc_watermark_ts_{0.0};
 
+    double stability_interval_ms{5000.0};
+    double check_abort_rate_saturation_ms{5000.0};
+    double check_interim_time_ms{1000.0};
+    double max_simulation_time_cutoff_ms{30000.0};
+    size_t kMinTxnsPerCategoryInSaturationWindow{25};
+    size_t kMinTxnsPerCategoryInStabilityWindow{20};
+
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
     void CheckAndRunMVCCGarbageCollection();
     void AbortTransaction(const TxnPtr& txn, double event_time_ms);
+
+    double GetTCompletedUpTo() const;
+    double GetTResolvedUpTo() const;
+    bool CheckAbortRateSaturation(double default_window_start, double window_end) const;
+    bool CheckStabilityTrends(double window_start, double window_end) const;
+    bool HasEnoughTxnsPerCategory(double window_start, double window_end, size_t min_count) const;
+    double GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const;
+    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
 
 public:
     Simulator();
@@ -77,8 +93,8 @@ public:
     // Determines read refresh latency based on transaction read locality (local vs remote)
     double GetReadRefreshLatency(const TxnPtr& txn) const;
 
-    // Run simulation until event queue is empty or max_time_ms is reached
-    void Run(double max_time_ms = -1.0);
+    // Run simulation with stopping criteria and return SimulationResult
+    SimulationResult Run(double max_time_cutoff_ms = 30000.0);
 
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
