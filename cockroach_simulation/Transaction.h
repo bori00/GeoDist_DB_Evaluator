@@ -31,8 +31,17 @@ struct Transaction {
     
     int attempt_count{1};
     
+    // Regional write phase completion tracking
+    int total_write_regions_count{0};
+    int completed_write_regions_count{0};
+
+    bool IsWritePhaseComplete() const {
+        return total_write_regions_count > 0 && 
+               completed_write_regions_count == total_write_regions_count;
+    }
+    
     Transaction() = default;
-    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 25.0)
+    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 500.0)
         : txn_id(id),
           start_timestamp(start_time),
           commit_timestamp(start_time),
@@ -41,3 +50,4 @@ struct Transaction {
           category(std::move(cat)),
           home_region_id(home_region) {}
 };
+

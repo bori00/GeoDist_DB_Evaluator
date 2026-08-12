@@ -1,0 +1,284 @@
+#include "Simulator.h"
+#include <iostream>
+#include <algorithm>
+
+#include <stdexcept>
+
+Simulator::Simulator() : cc_(1337) {}
+
+Simulator::Simulator(const SimulatorConfig& config)
+    : config_(config), cc_(config.seed) {}
+
+double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
+    if (!txn) {
+        throw std::invalid_argument("GetReadRefreshLatency called with nullptr transaction");
+    }
+    if (!txn->category.is_read_local) {
+        return config_.remote_read_refresh_latency_ms;
+    }
+    return config_.uncertainty_refresh_latency_ms;
+}
+
+void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id) {
+    Event evt;
+    evt.timestamp_ms = timestamp_ms;
+    evt.event_id = next_event_id_++;
+    evt.type = type;
+    evt.txn = txn;
+    evt.target_timestamp = target_timestamp;
+    evt.region_id = region_id;
+    event_queue_.push(evt);
+}
+
+void Simulator::DispatchTxn(const TxnPtr& txn, double dispatch_time_ms) {
+    if (!txn) return;
+    total_dispatched_txns_++;
+    ScheduleEvent(dispatch_time_ms, EventType::TXN_DISPATCH, txn);
+}
+
+void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_time_ms) {
+    if (!change.txn || change.txn->status == TxnStatus::ABORTED) return;
+
+    if (change.status == TxnEventStatus::READ_SUCCESS) {
+        read_phase_success_count_++;
+
+        if (change.txn->write_keys.empty()) {
+            // Read-Only Transaction completes and commits!
+            change.txn->status = TxnStatus::COMMITTED;
+            committed_txns_count_++;
+            auto resolved_changes = cc_.OnTxnFinalized(change.txn);
+            for (const auto& res_change : resolved_changes) {
+                HandleStatusChange(res_change, event_time_ms);
+            }
+        } else {
+            // Read-Write Transaction: transition to per-region Write Intent Phase!
+            std::vector<uint32_t> write_regions;
+            for (const auto& key : change.txn->write_keys) {
+                if (std::find(write_regions.begin(), write_regions.end(), key.region) == write_regions.end()) {
+                    write_regions.push_back(key.region);
+                }
+            }
+
+            change.txn->total_write_regions_count = static_cast<int>(write_regions.size());
+            change.txn->completed_write_regions_count = 0;
+
+            double marked_delay = change.txn->category.read_timestamp_marked;
+
+            bool is_multi_region_write = (write_regions.size() > 1);
+
+            for (uint32_t reg_id : write_regions) {
+                double arrival_delay = marked_delay;
+                // Home region write intent arrives 0.5 WRTT earlier than remote regions for multi-region transactions
+                if (is_multi_region_write && reg_id == change.txn->home_region_id) {
+                    arrival_delay = std::max(0.0, marked_delay - 0.5 * config_.wrtt_ms);
+                }
+                ScheduleEvent(event_time_ms + arrival_delay,
+                              EventType::REQUEST_WRITE_INTENT,
+                              change.txn,
+                              0.0,
+                              reg_id);
+            }
+        }
+    } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
+        double refresh_delay = GetReadRefreshLatency(change.txn);
+        ScheduleEvent(event_time_ms + refresh_delay,
+                      EventType::REQUEST_READ_REFRESH_READ,
+                      change.txn,
+                      change.new_pushed_timestamp);
+    } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE) {
+        double refresh_delay = GetReadRefreshLatency(change.txn);
+        ScheduleEvent(event_time_ms + refresh_delay,
+                      EventType::REQUEST_READ_REFRESH_WRITE,
+                      change.txn,
+                      change.new_pushed_timestamp);
+    } else if (change.status == TxnEventStatus::WRITE_SUCCESS) {
+        change.txn->completed_write_regions_count++;
+        if (change.txn->IsWritePhaseComplete()) {
+            double write_stored_delay = change.txn->category.write_intent_stored;
+            ScheduleEvent(event_time_ms + write_stored_delay,
+                          EventType::REQUEST_COMMIT,
+                          change.txn);
+        }
+    } else if (change.status == TxnEventStatus::ABORTED) {
+        change.txn->status = TxnStatus::ABORTED;
+        aborted_txns_count_++;
+        auto resolved_changes = cc_.OnTxnFinalized(change.txn);
+        for (const auto& res_change : resolved_changes) {
+            HandleStatusChange(res_change, event_time_ms);
+        }
+    }
+}
+
+bool Simulator::Step() {
+    if (event_queue_.empty()) {
+        return false;
+    }
+
+    Event evt = event_queue_.top();
+    event_queue_.pop();
+
+    current_time_ms_ = evt.timestamp_ms;
+    const TxnPtr& txn = evt.txn;
+
+    if (!txn || txn->status == TxnStatus::ABORTED) {
+        return true;
+    }
+
+    switch (evt.type) {
+        case EventType::TXN_DISPATCH: {
+            txn->start_timestamp = current_time_ms_;
+            txn->commit_timestamp = current_time_ms_;
+            txn->uncertainty_window_end_ms_ = current_time_ms_ + config_.max_clock_offset_ms;
+            txn->status = TxnStatus::ACTIVE;
+            txn->total_write_regions_count = 0;
+            txn->completed_write_regions_count = 0;
+
+            double p1_latency = txn->category.no_contention_phase_1;
+
+            ScheduleEvent(current_time_ms_ + p1_latency,
+                          EventType::REQUEST_READ,
+                          txn);
+            break;
+        }
+
+        case EventType::REQUEST_READ: {
+            auto res = cc_.RequestRead(txn);
+            if (res.has_value()) {
+                HandleStatusChange(*res, current_time_ms_);
+            }
+            break;
+        }
+
+        case EventType::REQUEST_READ_REFRESH_READ: {
+            read_refresh_attempts_++;
+            bool refresh_ok = cc_.VerifyReadRefreshSuccessful(txn, evt.target_timestamp);
+
+            if (refresh_ok) {
+                read_refresh_success_count_++;
+                txn->start_timestamp = evt.target_timestamp;
+                txn->commit_timestamp = evt.target_timestamp;
+                txn->uncertainty_window_end_ms_ = evt.target_timestamp + config_.max_clock_offset_ms;
+
+                // Re-evaluate RequestRead at new timestamp
+                auto reeval_res = cc_.RequestRead(txn);
+                if (reeval_res.has_value()) {
+                    if (reeval_res->status == TxnEventStatus::READ_SUCCESS) {
+                        HandleStatusChange(*reeval_res, current_time_ms_);
+                    } else if (reeval_res->status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
+                        // CockroachDB rule: A second timestamp push during read phase triggers an ABORT!
+                        txn->status = TxnStatus::ABORTED;
+                        aborted_txns_count_++;
+                        auto resolved_changes = cc_.OnTxnFinalized(txn);
+                        for (const auto& res_change : resolved_changes) {
+                            HandleStatusChange(res_change, current_time_ms_);
+                        }
+                    } else if (reeval_res->status == TxnEventStatus::ABORTED) {
+                        HandleStatusChange(*reeval_res, current_time_ms_);
+                    }
+                }
+            } else {
+                // Read refresh failed due to overwrite
+                txn->status = TxnStatus::ABORTED;
+                aborted_txns_count_++;
+                auto resolved_changes = cc_.OnTxnFinalized(txn);
+                for (const auto& res_change : resolved_changes) {
+                    HandleStatusChange(res_change, current_time_ms_);
+                }
+            }
+            break;
+        }
+
+        case EventType::REQUEST_WRITE_INTENT: {
+            auto write_changes = cc_.RequestWrite(txn, evt.region_id);
+            for (const auto& change : write_changes) {
+                HandleStatusChange(change, current_time_ms_);
+            }
+            break;
+        }
+
+        case EventType::REQUEST_READ_REFRESH_WRITE: {
+            write_refresh_attempts_++;
+            bool refresh_ok = cc_.VerifyReadRefreshSuccessful(txn, evt.target_timestamp);
+
+            if (refresh_ok) {
+                write_refresh_success_count_++;
+                txn->commit_timestamp = evt.target_timestamp;
+
+                std::vector<uint32_t> write_regions;
+                for (const auto& key : txn->write_keys) {
+                    if (std::find(write_regions.begin(), write_regions.end(), key.region) == write_regions.end()) {
+                        write_regions.push_back(key.region);
+                    }
+                }
+
+                txn->completed_write_regions_count = 0;
+
+                for (uint32_t reg_id : write_regions) {
+                    auto write_changes = cc_.RequestWrite(txn, reg_id);
+                    for (const auto& change : write_changes) {
+                        if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE) {
+                            txn->status = TxnStatus::ABORTED;
+                            aborted_txns_count_++;
+                            auto resolved_changes = cc_.OnTxnFinalized(txn);
+                            for (const auto& res_change : resolved_changes) {
+                                HandleStatusChange(res_change, current_time_ms_);
+                            }
+                            break;
+                        }
+                        HandleStatusChange(change, current_time_ms_);
+                    }
+                    if (txn->status == TxnStatus::ABORTED) break;
+                }
+            } else {
+                txn->status = TxnStatus::ABORTED;
+                aborted_txns_count_++;
+                auto resolved_changes = cc_.OnTxnFinalized(txn);
+                for (const auto& res_change : resolved_changes) {
+                    HandleStatusChange(res_change, current_time_ms_);
+                }
+            }
+            break;
+        }
+
+        case EventType::REQUEST_COMMIT: {
+            txn->status = TxnStatus::COMMITTED;
+            committed_txns_count_++;
+
+            double commit_delay = txn->category.no_contention_phase_2;
+
+            ScheduleEvent(current_time_ms_ + commit_delay, EventType::INTENT_RESOLUTION, txn);
+            break;
+        }
+
+        case EventType::INTENT_RESOLUTION: {
+            auto resolved_changes = cc_.OnTxnFinalized(txn);
+            for (const auto& res_change : resolved_changes) {
+                HandleStatusChange(res_change, current_time_ms_);
+            }
+            break;
+        }
+
+        case EventType::TXN_ABORT: {
+            if (txn->status != TxnStatus::ABORTED) {
+                txn->status = TxnStatus::ABORTED;
+                aborted_txns_count_++;
+                auto resolved_changes = cc_.OnTxnFinalized(txn);
+                for (const auto& res_change : resolved_changes) {
+                    HandleStatusChange(res_change, current_time_ms_);
+                }
+            }
+            break;
+        }
+    }
+
+    return true;
+}
+
+void Simulator::Run(double max_time_ms) {
+    while (!event_queue_.empty()) {
+        if (max_time_ms >= 0.0 && event_queue_.top().timestamp_ms > max_time_ms) {
+            break;
+        }
+        Step();
+    }
+}
