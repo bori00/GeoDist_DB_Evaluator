@@ -29,14 +29,8 @@ struct TxnStatusChange {
     }
 };
 
-enum class StallType {
-    STALLED_ON_READ,
-    STALLED_ON_WRITE
-};
-
 struct BlockedTxnInfo {
     std::weak_ptr<Transaction> txn;
-    StallType stall_type{StallType::STALLED_ON_READ};
     uint32_t region_id{0};
     int remaining_blockers_count{0};
 };
@@ -57,9 +51,9 @@ private:
     std::unordered_map<Key, KeyData> key_table_;
     DeadlockDetector deadlock_detector_;
 
-    // Stall dependency tracking using dependents_of_
-    std::unordered_map<TxnPtr, BlockedTxnInfo> blocked_txns_;
-    std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> dependents_of_;
+    // Dependency tracking for READ stalls (handled globally)
+    std::unordered_map<TxnPtr, BlockedTxnInfo> read_blocked_txns_;
+    std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> read_dependents_of_;
 
     // Regional RequestRead helper: executes RequestRead for keys in region_id
     std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
@@ -80,13 +74,13 @@ public:
     bool VerifyReadRefreshSuccessful(const TxnPtr& txn, double target_timestamp);
 
     // Called when a transaction finalizes (commits or aborts).
-    // Decrements remaining blocker counts for dependents and re-evaluates them when blockers reach 0.
+    // Decrements remaining blocker counts for read dependents and re-evaluates them when blockers reach 0.
     std::vector<TxnStatusChange> OnTxnFinalized(const TxnPtr& finalized_txn);
 
     // Key data & stall queries
     const KeyData* GetKeyData(const Key& key) const;
     KeyData* GetKeyDataMutable(const Key& key);
-    const BlockedTxnInfo* GetBlockedTxnInfo(const TxnPtr& txn) const;
+    const BlockedTxnInfo* GetReadBlockedTxnInfo(const TxnPtr& txn) const;
     DeadlockDetector& GetDeadlockDetector() { return deadlock_detector_; }
     void Clear();
 };

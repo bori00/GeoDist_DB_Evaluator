@@ -58,18 +58,17 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         }
     }
 
-    // If uncommitted intents exist on read keys -> stall reader and register dependencies
+    // If uncommitted intents exist on read keys -> stall reader and register read dependencies
     if (!blockers.empty()) {
         BlockedTxnInfo info;
         info.txn = txn;
-        info.stall_type = StallType::STALLED_ON_READ;
         info.region_id = region_id;
         info.remaining_blockers_count = static_cast<int>(blockers.size());
 
-        blocked_txns_[txn] = info;
+        read_blocked_txns_[txn] = info;
 
         for (const auto& blocker : blockers) {
-            dependents_of_[blocker].push_back(txn);
+            read_dependents_of_[blocker].push_back(txn);
         }
 
         // Stalled transactions return std::nullopt (no client notification)
@@ -139,7 +138,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
 
     double max_pushed_timestamp = txn->commit_timestamp;
 
-    // 1. Check for RW Anti-Dependencies AND Higher Timestamp Writes (Committed or Uncommitted)
+    // 1. Check for RW Anti-Dependencies AND Higher COMMITTED Timestamp Writes
     for (const auto& key : txn->write_keys) {
         if (key.region != region_id) {
             continue;
@@ -201,21 +200,8 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
         }
     }
 
-    // If uncommitted write intents exist -> stall writer and register dependencies
+    // If uncommitted write intents exist -> return abort_changes (write stall for region_id is handled per-region)
     if (!blockers.empty()) {
-        BlockedTxnInfo info;
-        info.txn = txn;
-        info.stall_type = StallType::STALLED_ON_WRITE;
-        info.region_id = region_id;
-        info.remaining_blockers_count = static_cast<int>(blockers.size());
-
-        blocked_txns_[txn] = info;
-
-        for (const auto& blocker : blockers) {
-            dependents_of_[blocker].push_back(txn);
-        }
-
-        // Return any deadlock aborts of OTHER transactions if any, otherwise empty
         return abort_changes;
     }
 
@@ -266,11 +252,11 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
     std::vector<TxnStatusChange> status_changes;
 
-    // Notify dependents waiting on finalized_txn
-    auto dep_it = dependents_of_.find(finalized_txn);
-    if (dep_it != dependents_of_.end()) {
+    // Notify dependents waiting on finalized_txn for READ stalls
+    auto dep_it = read_dependents_of_.find(finalized_txn);
+    if (dep_it != read_dependents_of_.end()) {
         auto dependents_copy = dep_it->second;
-        dependents_of_.erase(dep_it);
+        read_dependents_of_.erase(dep_it);
 
         for (const auto& weak_dep : dependents_copy) {
             auto dep_txn = weak_dep.lock();
@@ -278,26 +264,18 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
                 continue;
             }
 
-            auto block_it = blocked_txns_.find(dep_txn);
-            if (block_it != blocked_txns_.end()) {
+            auto block_it = read_blocked_txns_.find(dep_txn);
+            if (block_it != read_blocked_txns_.end()) {
                 BlockedTxnInfo& info = block_it->second;
                 info.remaining_blockers_count--;
 
                 if (info.remaining_blockers_count <= 0) {
-                    StallType stall_type = info.stall_type;
-                    uint32_t reg_id = info.region_id;
+                    read_blocked_txns_.erase(block_it);
 
-                    blocked_txns_.erase(block_it);
-
-                    // Re-evaluate transaction when all blockers resolve!
-                    if (stall_type == StallType::STALLED_ON_READ) {
-                        auto reeval_res = RequestRead(dep_txn, reg_id);
-                        if (reeval_res.has_value()) {
-                            status_changes.push_back(*reeval_res);
-                        }
-                    } else if (stall_type == StallType::STALLED_ON_WRITE) {
-                        auto reeval_changes = RequestWrite(dep_txn, reg_id);
-                        status_changes.insert(status_changes.end(), reeval_changes.begin(), reeval_changes.end());
+                    // Re-evaluate global RequestRead when all read blockers resolve!
+                    auto reeval_res = RequestRead(dep_txn);
+                    if (reeval_res.has_value()) {
+                        status_changes.push_back(*reeval_res);
                     }
                 }
             }
@@ -319,9 +297,9 @@ KeyData* ConcurrencyController::GetKeyDataMutable(const Key& key) {
     return &key_table_[key];
 }
 
-const BlockedTxnInfo* ConcurrencyController::GetBlockedTxnInfo(const TxnPtr& txn) const {
-    auto it = blocked_txns_.find(txn);
-    if (it != blocked_txns_.end()) {
+const BlockedTxnInfo* ConcurrencyController::GetReadBlockedTxnInfo(const TxnPtr& txn) const {
+    auto it = read_blocked_txns_.find(txn);
+    if (it != read_blocked_txns_.end()) {
         return &it->second;
     }
     return nullptr;
@@ -329,7 +307,7 @@ const BlockedTxnInfo* ConcurrencyController::GetBlockedTxnInfo(const TxnPtr& txn
 
 void ConcurrencyController::Clear() {
     key_table_.clear();
-    blocked_txns_.clear();
-    dependents_of_.clear();
+    read_blocked_txns_.clear();
+    read_dependents_of_.clear();
     deadlock_detector_.Clear();
 }
