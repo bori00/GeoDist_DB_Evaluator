@@ -166,9 +166,7 @@ bool Simulator::Step() {
 
                 double inter_arrival_ms = 1000.0 / workload_.kTxnPerSecond;
                 double next_arrival_time = current_time_ms_ + inter_arrival_ms;
-                if (next_arrival_time <= workload_.min_simulation_duration_ms) {
-                    ScheduleEvent(next_arrival_time, EventType::TXN_DISPATCH, nullptr);
-                }
+                ScheduleEvent(next_arrival_time, EventType::TXN_DISPATCH, nullptr);
             }
             break;
         }
