@@ -5,9 +5,9 @@ ConcurrencyController::ConcurrencyController() : deadlock_detector_(1337) {}
 
 ConcurrencyController::ConcurrencyController(uint32_t seed) : deadlock_detector_(seed) {}
 
-std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region_id) {
+std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region_id) {
     if (txn->status == TxnStatus::ABORTED) {
-        return {{txn, TxnEventStatus::ABORTED, 0.0}};
+        return TxnStatusChange{txn, TxnEventStatus::ABORTED, 0.0};
     }
 
     double max_pushed_timestamp = txn->start_timestamp;
@@ -35,7 +35,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& tx
 
     // Rule: Read Refresh first. If a timestamp push is required, return READ_REFRESH_NEEDED_FOR_READ immediately
     if (max_pushed_timestamp > txn->start_timestamp) {
-        return {{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp}};
+        return TxnStatusChange{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp};
     }
 
     std::unordered_set<TxnPtr> blockers;
@@ -72,8 +72,8 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& tx
             dependents_of_[blocker].push_back(txn);
         }
 
-        // Stalled transactions are not reported to the client
-        return {};
+        // Stalled transactions return std::nullopt (no client notification)
+        return std::nullopt;
     }
 
     // No timestamp push, no stall -> Read succeeds! Update latest_read_timestamp for keys in region_id
@@ -84,7 +84,52 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& tx
         }
     }
 
-    return {{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp}};
+    return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
+}
+
+std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn) {
+    if (txn->status == TxnStatus::ABORTED) {
+        return TxnStatusChange{txn, TxnEventStatus::ABORTED, 0.0};
+    }
+
+    // Collect all distinct regions present in txn->read_keys
+    std::vector<uint32_t> regions;
+    for (const auto& key : txn->read_keys) {
+        if (std::find(regions.begin(), regions.end(), key.region) == regions.end()) {
+            regions.push_back(key.region);
+        }
+    }
+
+    if (regions.empty()) {
+        return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
+    }
+
+    bool any_refresh_needed = false;
+    bool any_stalled = false;
+    double max_pushed_timestamp = txn->start_timestamp;
+
+    for (uint32_t reg_id : regions) {
+        auto reg_res = RequestRead(txn, reg_id);
+        if (!reg_res.has_value()) {
+            any_stalled = true;
+        } else if (reg_res->status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
+            any_refresh_needed = true;
+            max_pushed_timestamp = std::max(max_pushed_timestamp, reg_res->new_pushed_timestamp);
+        }
+    }
+
+    // Priority 1: Read Refresh Needed in any region
+    if (any_refresh_needed) {
+        return TxnStatusChange{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp};
+    }
+
+    // Priority 2: Stalled in any region -> std::nullopt
+    if (any_stalled) {
+        return std::nullopt;
+    }
+
+    // Priority 3: All regions succeeded
+    return TxnStatusChange{txn, TxnEventStatus::READ_SUCCESS, txn->start_timestamp};
 }
 
 std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr& finalized_txn) {
@@ -122,8 +167,10 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
                     // Re-evaluate transaction when all blockers resolve!
                     if (stall_type == StallType::STALLED_ON_READ) {
-                        auto reeval_changes = RequestRead(dep_txn, reg_id);
-                        status_changes.insert(status_changes.end(), reeval_changes.begin(), reeval_changes.end());
+                        auto reeval_res = RequestRead(dep_txn, reg_id);
+                        if (reeval_res.has_value()) {
+                            status_changes.push_back(*reeval_res);
+                        }
                     }
                 }
             }

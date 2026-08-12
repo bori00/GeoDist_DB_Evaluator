@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 #include <string>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <map>
@@ -60,14 +61,15 @@ private:
     std::unordered_map<TxnPtr, BlockedTxnInfo> blocked_txns_;
     std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> dependents_of_;
 
+    // Regional RequestRead helper: executes RequestRead for keys in region_id
+    std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
+
 public:
     ConcurrencyController();
     explicit ConcurrencyController(uint32_t seed);
 
-    // Executes RequestRead for a transaction in a specified region.
-    // Returns a vector of TxnStatusChange for transactions whose status changed.
-    // Ignores keys that do not belong to region_id. Stalled transactions are not reported.
-    std::vector<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
+    // Global RequestRead across all regions present in txn->read_keys
+    std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn);
 
     // Called when a transaction finalizes (commits or aborts).
     // Decrements remaining blocker counts for dependents and re-evaluates them when blockers reach 0.
