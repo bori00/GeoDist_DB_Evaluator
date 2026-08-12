@@ -131,15 +131,15 @@ int main(int argc, char* argv[]) {
     if (argc >= 3) {
         results_dir = argv[2];
     } else {
-        results_dir = fs::path("results") / "cockroach_simulation" / workload_dir.filename();
+        results_dir = workload_dir;
     }
 
     fs::create_directories(results_dir);
     fs::path plots_dir = results_dir / "plots";
     fs::create_directories(plots_dir);
 
-    std::cout << "Loading workloads from: " << workload_dir << "\n";
-    std::cout << "Output results directory: " << results_dir << "\n";
+    std::cout << "Loading workloads from: " << fs::absolute(workload_dir) << "\n";
+    std::cout << "Output results directory: " << fs::absolute(results_dir) << "\n";
 
     std::set<std::string> existing_workloads = LoadExistingEvaluatedWorkloads(results_dir);
 
@@ -221,12 +221,23 @@ int main(int argc, char* argv[]) {
                 saturated_base_names.insert(base_name);
             }
 
-            result.ExportCsvForPlotting((plots_dir / (name + "_plot.csv")).string());
+            std::string plot_csv_path = (plots_dir / (name + "_plot.csv")).string();
+            std::string plot_png_path = (plots_dir / (name + "_plot.png")).string();
+
+            result.ExportCsvForPlotting(plot_csv_path);
             result.ExportLatenciesCsv((results_dir / "latency_results.csv").string(), name);
             result.ExportAbortRatesCsv((results_dir / "abort_results.csv").string(), name);
             result.ExportThroughputCsv((results_dir / "throughput_results.csv").string(), name);
             result.ExportStatusCsv((results_dir / "status_results.csv").string(), name);
             result.ExportStabilityTxnsCsv((results_dir / "stability_txns_results.csv").string(), name);
+
+            std::string python_cmd = "python3 cockroach_simulation/plot_workload.py \"" + plot_csv_path + "\" \"" + plot_png_path + "\" \"" + name + "\"";
+            int ret = std::system(python_cmd.c_str());
+            if (ret != 0) {
+                // Fallback to current working directory script path
+                python_cmd = "python3 plot_workload.py \"" + plot_csv_path + "\" \"" + plot_png_path + "\" \"" + name + "\"";
+                std::system(python_cmd.c_str());
+            }
 
             std::cout << "[DONE] Evaluation complete for " << name << "\n";
         } catch (const std::exception& e) {
