@@ -185,20 +185,28 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
         KeyData& kd = key_table_[key];
         
         auto lower_bound_it = kd.mvcc_history.lower_bound(txn->commit_timestamp);
-        for (auto hist_it = kd.mvcc_history.begin(); hist_it != lower_bound_it; ++hist_it) {
-            const TxnPtr& writer = hist_it->second.writer;
-            if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
-                // Add Wait-For edge in DeadlockDetector
-                auto aborts = deadlock_detector_.AddEdge(txn, writer);
-                for (const auto& aborted_txn : aborts) {
-                    aborted_txn->status = TxnStatus::ABORTED;
-                    abort_changes.push_back({aborted_txn, TxnEventStatus::ABORTED, 0.0});
-                    if (aborted_txn == txn) {
-                        // Current transaction was selected as deadlock victim!
-                        return abort_changes;
-                    }
+        auto r_start = std::make_reverse_iterator(lower_bound_it);
+        auto r_end = kd.mvcc_history.rend();
+
+        for (auto r_it = r_start; r_it != r_end; ++r_it) {
+            const TxnPtr& writer = r_it->second.writer;
+            if (writer) {
+                if (writer->status == TxnStatus::COMMITTED) {
+                    // First committed transaction going backwards -> older committed versions are superseded
+                    break;
                 }
-                blockers.insert(writer);
+                if (writer != txn && writer->status == TxnStatus::ACTIVE) {
+                    // Add Wait-For edge in DeadlockDetector
+                    auto aborts = deadlock_detector_.AddEdge(txn, writer);
+                    for (const auto& aborted_txn : aborts) {
+                        abort_changes.push_back({aborted_txn, TxnEventStatus::ABORTED, 0.0});
+                        if (aborted_txn == txn) {
+                            // Current transaction was selected as deadlock victim!
+                            return abort_changes;
+                        }
+                    }
+                    blockers.insert(writer);
+                }
             }
         }
     }
