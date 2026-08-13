@@ -71,16 +71,6 @@ private:
      */
     std::vector<TxnPtr> transactions_;
 
-    // Metrics tracking
-    uint64_t total_dispatched_txns_{0};
-    uint64_t read_phase_success_count_{0};
-    uint64_t read_refresh_attempts_{0};
-    uint64_t read_refresh_success_count_{0};
-    uint64_t write_refresh_attempts_{0};
-    uint64_t write_refresh_success_count_{0};
-    uint64_t committed_txns_count_{0};
-    uint64_t aborted_txns_count_{0};
-
     double last_mvcc_gc_watermark_ts_{0.0};
 
     static constexpr double kDefaultMaxSimulationTimeCutoffMs{100000.0};
@@ -155,18 +145,4 @@ public:
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
 
-    // Queries
-    double GetCurrentTimeMs() const { return current_time_ms_; }
-    size_t GetQueueSize() const { return event_queue_.size(); }
-    uint64_t GetTotalDispatchedTxns() const { return total_dispatched_txns_; }
-    uint64_t GetReadPhaseSuccessCount() const { return read_phase_success_count_; }
-    uint64_t GetReadRefreshAttempts() const { return read_refresh_attempts_; }
-    uint64_t GetReadRefreshSuccessCount() const { return read_refresh_success_count_; }
-    uint64_t GetWriteRefreshAttempts() const { return write_refresh_attempts_; }
-    uint64_t GetWriteRefreshSuccessCount() const { return write_refresh_success_count_; }
-    uint64_t GetCommittedTxnsCount() const { return committed_txns_count_; }
-    uint64_t GetAbortedTxnsCount() const { return aborted_txns_count_; }
-    const std::vector<TxnPtr>& GetTransactions() const { return transactions_; }
-    const Workload& GetWorkload() const { return workload_; }
-    ConcurrencyController& GetConcurrencyController() { return cc_; }
 };

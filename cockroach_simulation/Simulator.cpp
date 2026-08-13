@@ -64,14 +64,11 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
     if (!change.txn || change.txn->status == TxnStatus::ABORTED) return;
 
     if (change.status == TxnEventStatus::READ_SUCCESS) {
-        read_phase_success_count_++;
-
         if (change.txn->write_keys.empty()) {
             // Read-Only Transaction completes and commits!
             change.txn->status = TxnStatus::COMMITTED;
             change.txn->end_timestamp = event_time_ms;
             change.txn->is_aborted = false;
-            committed_txns_count_++;
             auto resolved_changes = cc_.OnTxnFinalized(change.txn);
             for (const auto& res_change : resolved_changes) {
                 HandleStatusChange(res_change, event_time_ms);
@@ -137,7 +134,6 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     txn->status = TxnStatus::ABORTED;
     txn->end_timestamp = event_time_ms;
     txn->is_aborted = true;
-    aborted_txns_count_++;
 
     auto resolved_changes = cc_.RemoveTxnWriteIntents(txn);
     for (const auto& res_change : resolved_changes) {
@@ -178,7 +174,6 @@ bool Simulator::Step() {
             if (workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
                 auto new_txn = std::make_shared<Transaction>(workload_.GetNextTxn(current_time_ms_));
                 transactions_.push_back(new_txn);
-                total_dispatched_txns_++;
 
                 new_txn->original_start_timestamp = current_time_ms_;
                 new_txn->start_timestamp = current_time_ms_;
@@ -207,11 +202,9 @@ bool Simulator::Step() {
         }
 
         case EventType::REQUEST_READ_REFRESH_READ: {
-            read_refresh_attempts_++;
             bool refresh_ok = cc_.VerifyReadRefreshSuccessful(txn, evt.target_timestamp);
 
             if (refresh_ok) {
-                read_refresh_success_count_++;
                 txn->commit_timestamp = evt.target_timestamp;
 
                 // Re-evaluate RequestRead at new timestamp
@@ -242,11 +235,9 @@ bool Simulator::Step() {
         }
 
         case EventType::REQUEST_READ_REFRESH_WRITE: {
-            write_refresh_attempts_++;
             bool refresh_ok = cc_.VerifyReadRefreshSuccessful(txn, evt.target_timestamp);
 
             if (refresh_ok) {
-                write_refresh_success_count_++;
 
                 // Remove old write intents placed at old commit_timestamp and unblock dependents
                 auto old_intent_changes = cc_.RemoveTxnWriteIntents(txn);
@@ -287,7 +278,6 @@ bool Simulator::Step() {
             double commit_delay = txn->category.no_contention_phase_2;
             txn->end_timestamp = current_time_ms_ + commit_delay;
             txn->is_aborted = false;
-            committed_txns_count_++;
 
             auto resolved_changes = cc_.OnTxnFinalized(txn);
             for (const auto& res_change : resolved_changes) {
