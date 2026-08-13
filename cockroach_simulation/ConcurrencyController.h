@@ -17,7 +17,7 @@
 enum class TxnEventStatus {
     READ_SUCCESS,                  ///< Read request succeeded without encountering uncommitted write intents or timestamp pushes.
     READ_REFRESH_NEEDED_FOR_READ,  ///< Read encountered a higher timestamp write; read refresh validation is required.
-    WRITE_SUCCESS,                 ///< Write intent successfully acquired/placed on key region.
+    WRITE_SUCCESS_IN_REGION,                 ///< Write intent successfully acquired/placed on key region.
     READ_REFRESH_NEEDED_FOR_WRITE, ///< Write intent placement encountered conflict; read refresh validation is required.
     ABORTED                        ///< Transaction aborted due to deadlock or failed read refresh.
 };

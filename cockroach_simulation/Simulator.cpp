@@ -118,7 +118,7 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
                       EventType::REQUEST_READ_REFRESH_WRITE,
                       change.txn,
                       change.new_pushed_timestamp);
-    } else if (change.status == TxnEventStatus::WRITE_SUCCESS) {
+    } else if (change.status == TxnEventStatus::WRITE_SUCCESS_IN_REGION) {
         change.txn->completed_write_regions_count++;
         if (change.txn->IsWritePhaseComplete()) {
             double write_stored_delay = change.txn->category.write_intent_stored;

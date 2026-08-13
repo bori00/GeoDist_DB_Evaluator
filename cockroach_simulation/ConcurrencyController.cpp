@@ -235,7 +235,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
         }
     }
 
-    abort_changes.push_back({txn, TxnEventStatus::WRITE_SUCCESS, txn->commit_timestamp});
+    abort_changes.push_back({txn, TxnEventStatus::WRITE_SUCCESS_IN_REGION, txn->commit_timestamp});
     return abort_changes;
 }
 
