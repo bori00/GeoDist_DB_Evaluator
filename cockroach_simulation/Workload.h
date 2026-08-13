@@ -254,7 +254,7 @@ public:
         return FromJson(root, seed);
     }
 
-    Transaction GetNextTxn(double start_time = 0.0) const {
+    Transaction GetNextTxn(double start_time) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
