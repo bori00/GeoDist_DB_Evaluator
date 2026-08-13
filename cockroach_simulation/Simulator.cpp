@@ -1,7 +1,9 @@
 #include "Simulator.h"
 #include <iostream>
 #include <algorithm>
-
+#include <chrono>
+#include <iomanip>
+#include <ctime>
 #include <stdexcept>
 
 Simulator::Simulator() : workload_(), cc_(workload_.seed) {}
@@ -566,7 +568,11 @@ SimulationResult Simulator::Run(double max_time_cutoff_ms) {
         }
 
         if (current_time_ms_ >= next_check_time_ms) {
-            std::cout << current_time_ms_ << std::endl;
+            auto now_clock = std::chrono::system_clock::now();
+            auto in_time_t = std::chrono::system_clock::to_time_t(now_clock);
+            std::tm time_buf;
+            localtime_r(&in_time_t, &time_buf);
+            std::cout << "[" << std::put_time(&time_buf, "%H:%M:%S") << "] Sim Time: " << current_time_ms_ << " ms" << std::endl;
             double t_res = GetTResolvedUpTo();
             if (t_res >= check_abort_rate_saturation_ms) {
                 double sat_start = t_res - check_abort_rate_saturation_ms;
