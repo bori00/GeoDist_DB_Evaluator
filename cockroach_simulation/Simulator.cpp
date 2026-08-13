@@ -23,7 +23,7 @@ Simulator::Simulator(Workload workload)
 
     if (workload_.kTxnPerSecond > 0.0 && min_weight > 0.0) {
         double req_cutoff = (kMinTxnsPerCategoryInStabilityWindow * 3.0) / (min_weight * workload_.kTxnPerSecond) * 1000.0;
-        max_simulation_time_cutoff_ms = std::max(30000.0, req_cutoff);
+        max_simulation_time_cutoff_ms = std::max(kDefaultMaxSimulationTimeCutoffMs, req_cutoff);
     }
 }
 
