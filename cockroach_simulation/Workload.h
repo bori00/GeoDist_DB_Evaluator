@@ -28,6 +28,9 @@ public:
     double local_read_refresh_latency_ms{6.0};
     double remote_read_refresh_latency_ms{200.0};
     double wrtt_ms{200.0};
+    double in_region_read_time_ms{0.0};
+    double in_region_write_time_ms{0.0};
+    double in_region_compute_time_ms{0.0};
     uint32_t seed{42};
 
     std::vector<std::pair<TxnCategory, double>> categories;
@@ -254,9 +257,19 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return Workload(name, txn_per_second, std::move(cat_list), std::move(database),
-                        wrtt_ms, max_clock_offset, uncertainty_refresh_lat, local_refresh_lat, remote_refresh_lat,
-                        min_duration_ms, seed, restart_aborted);
+        Workload wl(name, txn_per_second, std::move(cat_list), std::move(database),
+                    wrtt_ms, max_clock_offset, uncertainty_refresh_lat, local_refresh_lat, remote_refresh_lat,
+                    min_duration_ms, seed, restart_aborted);
+        if (root.isMember("in_region_read_time_ms")) {
+            wl.in_region_read_time_ms = root["in_region_read_time_ms"].asDouble();
+        }
+        if (root.isMember("in_region_write_time_ms")) {
+            wl.in_region_write_time_ms = root["in_region_write_time_ms"].asDouble();
+        }
+        if (root.isMember("in_region_compute_time_ms")) {
+            wl.in_region_compute_time_ms = root["in_region_compute_time_ms"].asDouble();
+        }
+        return wl;
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = 42) {

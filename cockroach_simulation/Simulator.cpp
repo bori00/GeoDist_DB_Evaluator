@@ -39,9 +39,9 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
         throw std::invalid_argument("GetReadRefreshLatency called with nullptr transaction");
     }
     if (!txn->category.is_read_local) {
-        return workload_.remote_read_refresh_latency_ms;
+        return workload_.wrtt_ms;
     }
-    return workload_.uncertainty_refresh_latency_ms;
+    return workload_.in_region_read_time_ms;
 }
 
 void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id) {
