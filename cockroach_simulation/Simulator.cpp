@@ -65,9 +65,10 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
 
     if (change.status == TxnEventStatus::READ_SUCCESS) {
         if (change.txn->write_keys.empty()) {
-            // Read-Only Transaction completes and commits!
+            // Read-Only Transaction completes and commits after in_region_compute_time_ms!
             change.txn->SetStatus(TxnStatus::COMMITTED);
-            change.txn->end_timestamp = event_time_ms;
+            double compute_delay = workload_.in_region_compute_time_ms;
+            change.txn->end_timestamp = event_time_ms + compute_delay;
             change.txn->is_aborted = false;
             auto resolved_changes = cc_.OnTxnFinalized(change.txn);
             for (const auto& res_change : resolved_changes) {
