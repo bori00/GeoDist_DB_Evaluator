@@ -369,37 +369,6 @@ std::vector<TxnStatusChange> ConcurrencyController::RemoveTxnWriteIntents(const 
     return OnTxnFinalized(txn);
 }
 
-const KeyData* ConcurrencyController::GetKeyData(const Key& key) const {
-    auto it = key_table_.find(key);
-    if (it != key_table_.end()) {
-        return &it->second;
-    }
-    return nullptr;
-}
-
-KeyData* ConcurrencyController::GetKeyDataMutable(const Key& key) {
-    return &key_table_[key];
-}
-
-const BlockedTxnInfo* ConcurrencyController::GetReadBlockedTxnInfo(const TxnPtr& txn) const {
-    auto it = read_blocked_txns_.find(txn);
-    if (it != read_blocked_txns_.end()) {
-        return &it->second;
-    }
-    return nullptr;
-}
-
-const BlockedTxnInfo* ConcurrencyController::GetWriteBlockedTxnInfo(const TxnPtr& txn, uint32_t region_id) const {
-    auto reg_it = write_blocked_txns_.find(region_id);
-    if (reg_it != write_blocked_txns_.end()) {
-        auto it = reg_it->second.find(txn);
-        if (it != reg_it->second.end()) {
-            return &it->second;
-        }
-    }
-    return nullptr;
-}
-
 void ConcurrencyController::GarbageCollectMVCC(double watermark_timestamp) {
     for (auto& [key, kd] : key_table_) {
         auto& history = kd.mvcc_history;
@@ -422,13 +391,4 @@ void ConcurrencyController::GarbageCollectMVCC(double watermark_timestamp) {
             history.erase(history.begin(), keep_it);
         }
     }
-}
-
-void ConcurrencyController::Clear() {
-    key_table_.clear();
-    read_blocked_txns_.clear();
-    read_dependents_of_.clear();
-    write_blocked_txns_.clear();
-    write_dependents_of_.clear();
-    deadlock_detector_.Clear();
 }

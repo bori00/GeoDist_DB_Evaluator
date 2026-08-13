@@ -109,12 +109,4 @@ public:
 
     // Garbage collects MVCC history entries with timestamps < watermark_timestamp, keeping at most 1 entry <= watermark_timestamp per key.
     void GarbageCollectMVCC(double watermark_timestamp);
-
-    // Key data & stall queries
-    const KeyData* GetKeyData(const Key& key) const;
-    KeyData* GetKeyDataMutable(const Key& key);
-    const BlockedTxnInfo* GetReadBlockedTxnInfo(const TxnPtr& txn) const;
-    const BlockedTxnInfo* GetWriteBlockedTxnInfo(const TxnPtr& txn, uint32_t region_id) const;
-    DeadlockDetector& GetDeadlockDetector() { return deadlock_detector_; }
-    void Clear();
 };
