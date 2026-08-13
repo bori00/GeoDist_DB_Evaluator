@@ -279,17 +279,11 @@ bool Simulator::Step() {
 
         case EventType::REQUEST_COMMIT: {
             txn->status = TxnStatus::COMMITTED;
-            txn->end_timestamp = current_time_ms_;
+            double commit_delay = txn->category.no_contention_phase_2;
+            txn->end_timestamp = current_time_ms_ + commit_delay;
             txn->is_aborted = false;
             committed_txns_count_++;
 
-            double commit_delay = txn->category.no_contention_phase_2;
-
-            ScheduleEvent(current_time_ms_ + commit_delay, EventType::INTENT_RESOLUTION, txn);
-            break;
-        }
-
-        case EventType::INTENT_RESOLUTION: {
             auto resolved_changes = cc_.OnTxnFinalized(txn);
             for (const auto& res_change : resolved_changes) {
                 HandleStatusChange(res_change, current_time_ms_);

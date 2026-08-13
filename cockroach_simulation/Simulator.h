@@ -20,7 +20,6 @@ enum class EventType {
     REQUEST_WRITE_INTENT,        ///< Transaction attempting to acquire/store write intents on target key regions.
     REQUEST_READ_REFRESH_WRITE,  ///< Transaction attempting read refresh after encountering write intent conflicts.
     REQUEST_COMMIT,              ///< Transaction entering commit phase.
-    INTENT_RESOLUTION,           ///< Finalizing transaction and resolving write intents into permanent MVCC records.
     TXN_ABORT                    ///< Aborting transaction and cleaning up write intents / dependency graph.
 };
 
