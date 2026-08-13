@@ -175,13 +175,6 @@ bool Simulator::Step() {
                 auto new_txn = std::make_shared<Transaction>(workload_.GetNextTxn(current_time_ms_));
                 transactions_.push_back(new_txn);
 
-                new_txn->original_start_timestamp = current_time_ms_;
-                new_txn->start_timestamp = current_time_ms_;
-                new_txn->commit_timestamp = current_time_ms_;
-                new_txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
-                new_txn->SetStatus(TxnStatus::ACTIVE);
-                new_txn->completed_write_regions_count = 0;
-
                 double p1_latency = new_txn->category.no_contention_phase_1;
                 ScheduleEvent(current_time_ms_ + p1_latency, EventType::REQUEST_READ, new_txn);
 
