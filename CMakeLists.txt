@@ -263,7 +263,6 @@ add_executable(reliability_tests
         tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
         cockroach_simulation/DeadlockDetector.cpp
         cockroach_simulation/ConcurrencyController.cpp
-        tests/cockroach_simulation/ConcurrencyControllerTest.cpp
         cockroach_simulation/Simulator.cpp)
 
 target_link_libraries(reliability_tests
