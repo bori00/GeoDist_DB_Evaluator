@@ -31,13 +31,4 @@ public:
 
     // Removes a node from the system (graph), removing all edges in and out from that node.
     void RemoveNode(const TxnPtr& node);
-
-    // Clears all stored edges and nodes.
-    void Clear();
-
-    // Helper methods for inspecting graph state
-    bool HasNode(const TxnPtr& node) const;
-    bool HasEdge(const TxnPtr& src, const TxnPtr& dst) const;
-    size_t NodeCount() const;
-    size_t EdgeCount() const;
 };
