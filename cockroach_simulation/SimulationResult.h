@@ -522,9 +522,9 @@ public:
             file << "workload,status\n";
         }
 
-        std::string status_str = "UNCONVERGED";
+        std::string status_str = "NOT_CONVERGED";
         if (abort_rate_is_saturated_) {
-            status_str = "SATURATED";
+            status_str = "ABORT_SATURATED";
         } else if (is_converged_) {
             status_str = "CONVERGED";
         }
