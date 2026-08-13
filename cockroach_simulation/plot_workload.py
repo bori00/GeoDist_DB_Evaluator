@@ -103,9 +103,9 @@ ax3.legend(loc='upper right')
 # Vertical line milestones
 vlines_spec = []
 if t_start is not None:
-    vlines_spec.append((t_start, 'red', '--', f't_start ({t_start:.1f} ms): Stability Window Start'))
+    vlines_spec.append((t_start, 'red', '--', f't_start ({t_start:.1f} ms): Window Start'))
 if t_end is not None:
-    vlines_spec.append((t_end, 'purple', '--', f't_end ({t_end:.1f} ms): Stability Window End'))
+    vlines_spec.append((t_end, 'purple', '--', f't_end ({t_end:.1f} ms): Window End'))
 if t_completed_up_to is not None and t_completed_up_to > 0:
     vlines_spec.append((t_completed_up_to, 'green', '-.', f'T_completed_up_to ({t_completed_up_to:.1f} ms): All Dispatched Txns Committed'))
 if t_resolved_up_to is not None and t_resolved_up_to > 0:
@@ -117,16 +117,21 @@ for ax in (ax1, ax2, ax3):
     for ts, color, linestyle, label in vlines_spec:
         ax.axvline(x=ts, color=color, linestyle=linestyle, linewidth=1.8)
 
-# Dedicated legend for milestone vertical lines on top panel
+# Dedicated legend for milestone vertical lines placed OUTSIDE below the subplots
 if vlines_spec:
     vline_handles = [plt.Line2D([0], [0], color=color, linestyle=linestyle, linewidth=1.8, label=label)
                      for ts, color, linestyle, label in vlines_spec]
-    leg_cat = ax1.legend(loc='upper right', fontsize=8)
-    ax1.add_artist(leg_cat)
-    ax1.legend(handles=vline_handles, loc='upper left', fontsize=8, title="Time Milestones & Boundaries")
+    fig.legend(handles=vline_handles,
+               loc='lower center',
+               bbox_to_anchor=(0.5, 0.01),
+               ncol=2,
+               fontsize=9,
+               frameon=True,
+               title="Time Milestones & Boundaries",
+               title_fontsize=10)
 
-plt.tight_layout()
+plt.tight_layout(rect=[0, 0.07, 1, 0.98])
 os.makedirs(os.path.dirname(os.path.abspath(output_plot_path)), exist_ok=True)
 plt.savefig(output_plot_path, dpi=300)
 plt.close()
-print(f"Generated plot with milestones: {output_plot_path}")
+print(f"Generated plot with outside milestones legend: {output_plot_path}")
