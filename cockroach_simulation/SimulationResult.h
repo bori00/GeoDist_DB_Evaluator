@@ -307,7 +307,7 @@ public:
         auto& res = category_results_[cat_idx];
         bool is_steady_state = (txn->start_timestamp >= t_start_ && txn->start_timestamp <= t_end_);
 
-        if (txn->is_aborted) {
+        if (txn->status == TxnStatus::ABORTED) {
             res.RecordAborted(txn->start_timestamp, txn->attempt_count, is_steady_state);
             if (is_steady_state) total_aborted_txns_++;
         } else if (txn->end_timestamp.has_value()) {
