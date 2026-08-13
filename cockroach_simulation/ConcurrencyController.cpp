@@ -273,6 +273,12 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
     // Remove from deadlock detector graph
     deadlock_detector_.RemoveNode(finalized_txn);
 
+    // Erase finalized_txn itself from read and write blocked maps
+    read_blocked_txns_.erase(finalized_txn);
+    for (auto& [reg_id, block_map] : write_blocked_txns_) {
+        block_map.erase(finalized_txn);
+    }
+
     std::vector<TxnStatusChange> status_changes;
 
     // 1. Notify dependents waiting on finalized_txn for READ stalls (global)
