@@ -110,26 +110,17 @@ public:
         check_field(root, "min_simulation_duration_ms", "workload root JSON");
         check_field(root, "num_regions", "workload root JSON");
         check_field(root, "restart_aborted_txns", "workload root JSON");
+        check_field(root, "wrtt_ms", "workload root JSON");
+        check_field(root, "max_clock_offset_ms", "workload root JSON");
+        check_field(root, "in_region_read_time_ms", "workload root JSON");
+        check_field(root, "in_region_write_time_ms", "workload root JSON");
+        check_field(root, "in_region_compute_time_ms", "workload root JSON");
         check_field(root, "tables", "workload root JSON");
         check_field(root, "categories", "workload root JSON");
 
         double min_duration_ms = root["min_simulation_duration_ms"].asDouble();
-
-        double wrtt_ms = 200.0;
-        if (root.isMember("WRTT_ms")) {
-            wrtt_ms = root["WRTT_ms"].asDouble();
-        } else if (root.isMember("WRTTMs")) {
-            wrtt_ms = root["WRTTMs"].asDouble();
-        } else if (root.isMember("kWRTTMs")) {
-            wrtt_ms = root["kWRTTMs"].asDouble();
-        } else if (root.isMember("wrtt_ms")) {
-            wrtt_ms = root["wrtt_ms"].asDouble();
-        }
-
-        double max_clock_offset = root.isMember("max_clock_offset_ms") ? root["max_clock_offset_ms"].asDouble() : 500.0;
-        double uncertainty_refresh_lat = root.isMember("uncertainty_refresh_latency_ms") ? root["uncertainty_refresh_latency_ms"].asDouble() : 15.0;
-        double local_refresh_lat = root.isMember("local_read_refresh_latency_ms") ? root["local_read_refresh_latency_ms"].asDouble() : 6.0;
-        double remote_refresh_lat = root.isMember("remote_read_refresh_latency_ms") ? root["remote_read_refresh_latency_ms"].asDouble() : wrtt_ms;
+        double wrtt_ms = root["wrtt_ms"].asDouble();
+        double max_clock_offset = root["max_clock_offset_ms"].asDouble();
 
         if (!root["tables"].isArray()) {
             throw std::runtime_error("Field 'tables' in workload JSON must be an array");
@@ -165,6 +156,10 @@ public:
                 throw std::runtime_error("Element in 'categories' array must be an object");
             }
             check_field(cat_val, "weight", "category object");
+            check_field(cat_val, "no_contention_phase_1", "category object");
+            check_field(cat_val, "read_timestamp_marked", "category object");
+            check_field(cat_val, "write_intent_stored", "category object");
+            check_field(cat_val, "no_contention_phase_2", "category object");
             check_field(cat_val, "access_patterns", "category object");
 
             if (!cat_val.isMember("home_region_id") && !cat_val.isMember("home_region")) {
@@ -197,13 +192,10 @@ public:
                 continue;
             }
 
-            double no_contention_phase_1 = cat_val.isMember("no_contention_phase_1") ? cat_val["no_contention_phase_1"].asDouble() : 0.0;
-            double read_timestamp_marked = cat_val.isMember("read_timestamp_marked") ? cat_val["read_timestamp_marked"].asDouble() : 0.0;
-            double write_intent_stored = cat_val.isMember("write_intent_stored") ? cat_val["write_intent_stored"].asDouble() : 0.0;
-            double no_contention_phase_2 = cat_val.isMember("no_contention_phase_2") ? cat_val["no_contention_phase_2"].asDouble() : 0.0;
-
-            bool is_read_local = cat_val.isMember("is_read_local") ? cat_val["is_read_local"].asBool() : true;
-            bool is_write_local = cat_val.isMember("is_write_local") ? cat_val["is_write_local"].asBool() : true;
+            double no_contention_phase_1 = cat_val["no_contention_phase_1"].asDouble();
+            double read_timestamp_marked = cat_val["read_timestamp_marked"].asDouble();
+            double write_intent_stored = cat_val["write_intent_stored"].asDouble();
+            double no_contention_phase_2 = cat_val["no_contention_phase_2"].asDouble();
 
             std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
             for (const auto& pat_val : cat_val["access_patterns"]) {
@@ -245,6 +237,23 @@ public:
                 }
             }
 
+            bool is_read_local = true;
+            bool is_write_local = true;
+
+            for (const auto& pat : patterns) {
+                if (auto global_pat = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pat)) {
+                    if (global_pat->kNumKeysToRead > 0) is_read_local = false;
+                    if (global_pat->kNumKeysToWrite > 0) is_write_local = false;
+                } else if (auto reg_pat = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pat)) {
+                    for (const auto& [r_id, r_acc] : reg_pat->kRegionAccessPatterns) {
+                        if (r_id != home_region_id || is_random_home_region) {
+                            if (r_acc.kNumKeysToRead > 0) is_read_local = false;
+                            if (r_acc.kNumKeysToWrite > 0) is_write_local = false;
+                        }
+                    }
+                }
+            }
+
             TxnCategory category(no_contention_phase_1,
                                 read_timestamp_marked,
                                 write_intent_stored,
@@ -258,17 +267,10 @@ public:
         }
 
         Workload wl(name, txn_per_second, std::move(cat_list), std::move(database),
-                    wrtt_ms, max_clock_offset, uncertainty_refresh_lat, local_refresh_lat, remote_refresh_lat,
-                    min_duration_ms, seed, restart_aborted);
-        if (root.isMember("in_region_read_time_ms")) {
-            wl.in_region_read_time_ms = root["in_region_read_time_ms"].asDouble();
-        }
-        if (root.isMember("in_region_write_time_ms")) {
-            wl.in_region_write_time_ms = root["in_region_write_time_ms"].asDouble();
-        }
-        if (root.isMember("in_region_compute_time_ms")) {
-            wl.in_region_compute_time_ms = root["in_region_compute_time_ms"].asDouble();
-        }
+                    wrtt_ms, max_clock_offset, min_duration_ms, seed, restart_aborted);
+        wl.in_region_read_time_ms = root["in_region_read_time_ms"].asDouble();
+        wl.in_region_write_time_ms = root["in_region_write_time_ms"].asDouble();
+        wl.in_region_compute_time_ms = root["in_region_compute_time_ms"].asDouble();
         return wl;
     }
 
