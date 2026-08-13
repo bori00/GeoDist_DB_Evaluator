@@ -125,7 +125,7 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
 }
 
 void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
-    if (!txn || txn->status == TxnStatus::ABORTED) return;
+    if (!txn || txn->end_timestamp.has_value()) return;
 
     txn->status = TxnStatus::ABORTED;
     txn->end_timestamp = event_time_ms;
