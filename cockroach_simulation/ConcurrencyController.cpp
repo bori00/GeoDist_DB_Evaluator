@@ -6,7 +6,7 @@ ConcurrencyController::ConcurrencyController() : deadlock_detector_(1337) {}
 ConcurrencyController::ConcurrencyController(uint32_t seed) : deadlock_detector_(seed) {}
 
 std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn, uint32_t region_id) {
-    if (txn->status == TxnStatus::ABORTED) {
+    if (txn->GetStatus() == TxnStatus::ABORTED) {
         return TxnStatusChange{txn, TxnEventStatus::ABORTED, 0.0};
     }
 
@@ -52,7 +52,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
             --lower_it; // Points to the highest timestamp strictly lower than commit_ts
             const TxnPtr& writer = lower_it->second.writer;
 
-            if (writer && writer != txn && writer->status == TxnStatus::ACTIVE) {
+            if (writer && writer != txn && writer->GetStatus() == TxnStatus::ACTIVE) {
                 blockers.insert(writer);
             }
         }
@@ -90,7 +90,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
 }
 
 std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& txn) {
-    if (txn->status == TxnStatus::ABORTED) {
+    if (txn->GetStatus() == TxnStatus::ABORTED) {
         return TxnStatusChange{txn, TxnEventStatus::ABORTED, 0.0};
     }
 
@@ -135,7 +135,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
 }
 
 std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& txn, uint32_t region_id) {
-    if (txn->status == TxnStatus::ABORTED) {
+    if (txn->GetStatus() == TxnStatus::ABORTED) {
         return {{txn, TxnEventStatus::ABORTED, 0.0}};
     }
 
@@ -161,7 +161,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
             for (auto hist_it = upper_it; hist_it != kd.mvcc_history.end(); ++hist_it) {
                 double ts = hist_it->first;
                 const TxnPtr& writer = hist_it->second.writer;
-                if (writer && writer->status == TxnStatus::COMMITTED) {
+                if (writer && writer->GetStatus() == TxnStatus::COMMITTED) {
                     max_pushed_timestamp = std::max(max_pushed_timestamp, ts + 0.000001);
                 }
             }
@@ -191,11 +191,11 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
         for (auto r_it = r_start; r_it != r_end; ++r_it) {
             const TxnPtr& writer = r_it->second.writer;
             if (writer) {
-                if (writer->status == TxnStatus::COMMITTED) {
+                if (writer->GetStatus() == TxnStatus::COMMITTED) {
                     // First committed transaction going backwards -> older committed versions are superseded
                     break;
                 }
-                if (writer != txn && writer->status == TxnStatus::ACTIVE) {
+                if (writer != txn && writer->GetStatus() == TxnStatus::ACTIVE) {
                     // Add Wait-For edge in DeadlockDetector
                     auto aborts = deadlock_detector_.AddEdge(txn, writer);
                     for (const auto& aborted_txn : aborts) {
@@ -289,7 +289,7 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
         for (const auto& weak_dep : dependents_copy) {
             auto dep_txn = weak_dep.lock();
-            if (!dep_txn || dep_txn->status == TxnStatus::ABORTED) {
+            if (!dep_txn || dep_txn->GetStatus() == TxnStatus::ABORTED) {
                 continue;
             }
 
@@ -320,7 +320,7 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
             for (const auto& weak_dep : dependents_copy) {
                 auto dep_txn = weak_dep.lock();
-                if (!dep_txn || dep_txn->status == TxnStatus::ABORTED) {
+                if (!dep_txn || dep_txn->GetStatus() == TxnStatus::ABORTED) {
                     continue;
                 }
 

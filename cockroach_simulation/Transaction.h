@@ -16,7 +16,19 @@ enum class TxnStatus {
     ABORTED
 };
 
+class Simulator;
+
 struct Transaction {
+private:
+    TxnStatus status_{TxnStatus::ACTIVE};
+
+    void SetStatus(TxnStatus s) { status_ = s; }
+
+    friend class Simulator;
+
+public:
+    TxnStatus GetStatus() const { return status_; }
+
     TxnId txn_id{0};
     size_t category_index{0};
     double original_start_timestamp{0.0}; // Initial start timestamp (fixed across retries)
@@ -25,7 +37,6 @@ struct Transaction {
     double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: start_timestamp + max_clock_offset
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
-    TxnStatus status{TxnStatus::ACTIVE};
     
     TxnCategory category;
     uint32_t home_region_id{0};
@@ -53,7 +64,7 @@ struct Transaction {
         retry_txn.start_timestamp = new_timestamp;
         retry_txn.commit_timestamp = new_timestamp;
         retry_txn.uncertainty_window_end_ms_ = new_timestamp + max_clock_offset_ms;
-        retry_txn.status = TxnStatus::ACTIVE;
+        retry_txn.status_ = TxnStatus::ACTIVE;
         retry_txn.category = category;
         retry_txn.home_region_id = home_region_id;
         retry_txn.read_keys = read_keys;
@@ -73,7 +84,7 @@ struct Transaction {
           start_timestamp(start_time),
           commit_timestamp(start_time),
           uncertainty_window_end_ms_(start_time + max_clock_offset_ms),
-          status(TxnStatus::ACTIVE),
+          status_(TxnStatus::ACTIVE),
           category(std::move(cat)),
           home_region_id(home_region) {}
 };

@@ -61,12 +61,12 @@ void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr&
 }
 
 void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_time_ms) {
-    if (!change.txn || change.txn->status == TxnStatus::ABORTED) return;
+    if (!change.txn || change.txn->GetStatus() == TxnStatus::ABORTED) return;
 
     if (change.status == TxnEventStatus::READ_SUCCESS) {
         if (change.txn->write_keys.empty()) {
             // Read-Only Transaction completes and commits!
-            change.txn->status = TxnStatus::COMMITTED;
+            change.txn->SetStatus(TxnStatus::COMMITTED);
             change.txn->end_timestamp = event_time_ms;
             change.txn->is_aborted = false;
             auto resolved_changes = cc_.OnTxnFinalized(change.txn);
@@ -131,7 +131,7 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
 void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     if (!txn || txn->end_timestamp.has_value()) return;
 
-    txn->status = TxnStatus::ABORTED;
+    txn->SetStatus(TxnStatus::ABORTED);
     txn->end_timestamp = event_time_ms;
     txn->is_aborted = true;
 
@@ -165,7 +165,7 @@ bool Simulator::Step() {
     current_time_ms_ = evt.timestamp_ms;
     const TxnPtr& txn = evt.txn;
 
-    if (txn && txn->status == TxnStatus::ABORTED) {
+    if (txn && txn->GetStatus() == TxnStatus::ABORTED) {
         return true;
     }
 
@@ -179,7 +179,7 @@ bool Simulator::Step() {
                 new_txn->start_timestamp = current_time_ms_;
                 new_txn->commit_timestamp = current_time_ms_;
                 new_txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
-                new_txn->status = TxnStatus::ACTIVE;
+                new_txn->SetStatus(TxnStatus::ACTIVE);
                 new_txn->total_write_regions_count = 0;
                 new_txn->completed_write_regions_count = 0;
 
@@ -265,7 +265,7 @@ bool Simulator::Step() {
                         }
                         HandleStatusChange(change, current_time_ms_);
                     }
-                    if (txn->status == TxnStatus::ABORTED) break;
+                    if (txn->GetStatus() == TxnStatus::ABORTED) break;
                 }
             } else {
                 AbortTransaction(txn, current_time_ms_);
@@ -274,7 +274,7 @@ bool Simulator::Step() {
         }
 
         case EventType::REQUEST_COMMIT: {
-            txn->status = TxnStatus::COMMITTED;
+            txn->SetStatus(TxnStatus::COMMITTED);
             double commit_delay = txn->category.no_contention_phase_2;
             txn->end_timestamp = current_time_ms_ + commit_delay;
             txn->is_aborted = false;
@@ -299,7 +299,7 @@ bool Simulator::Step() {
 double Simulator::GetLowestActiveTxnTimestamp() const {
     double lowest_ts = current_time_ms_;
     for (const auto& txn : transactions_) {
-        if (txn && txn->status == TxnStatus::ACTIVE) {
+        if (txn && txn->GetStatus() == TxnStatus::ACTIVE) {
             lowest_ts = std::min(lowest_ts, txn->commit_timestamp);
         }
     }
@@ -329,7 +329,7 @@ double Simulator::GetTCompletedUpTo() const {
 double Simulator::GetTResolvedUpTo() const {
     double earliest_unresolved = current_time_ms_;
     for (const auto& txn : transactions_) {
-        if (txn->attempt_count == 1 && txn->status != TxnStatus::ABORTED && !txn->end_timestamp.has_value()) {
+        if (txn->attempt_count == 1 && txn->GetStatus() != TxnStatus::ABORTED && !txn->end_timestamp.has_value()) {
             if (txn->original_start_timestamp < earliest_unresolved) {
                 earliest_unresolved = txn->original_start_timestamp;
             }
@@ -349,7 +349,7 @@ bool Simulator::CheckAbortRateSaturation(double default_window_start, double win
         for (const auto& txn : transactions_) {
             if (txn->category_index == c && txn->original_start_timestamp <= window_end) {
                 all_cat_attempt1_starts.push_back(txn->original_start_timestamp);
-                all_cat_attempt1_aborted.push_back(txn->status == TxnStatus::ABORTED || txn->attempt_count > 1);
+                all_cat_attempt1_aborted.push_back(txn->GetStatus() == TxnStatus::ABORTED || txn->attempt_count > 1);
             }
         }
 
@@ -402,11 +402,11 @@ bool Simulator::CheckStabilityTrends(double window_start, double window_end) con
         if (txn->original_start_timestamp >= window_start && txn->original_start_timestamp <= window_end) {
             size_t c = txn->category_index;
             if (c < num_cats) {
-                if (txn->status == TxnStatus::COMMITTED && txn->end_timestamp.has_value()) {
+                if (txn->GetStatus() == TxnStatus::COMMITTED && txn->end_timestamp.has_value()) {
                     double lat = txn->end_timestamp.value() - txn->original_start_timestamp;
                     cat_latencies[c].push_back(DataPoint{txn->original_start_timestamp, lat});
                     cat_aborts[c].push_back(DataPoint{txn->original_start_timestamp, txn->attempt_count > 1 ? 1.0 : 0.0});
-                } else if (txn->status == TxnStatus::ABORTED) {
+                } else if (txn->GetStatus() == TxnStatus::ABORTED) {
                     cat_aborts[c].push_back(DataPoint{txn->original_start_timestamp, 1.0});
                 }
             }
