@@ -78,20 +78,13 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
         }
 
         // Read-Write Transaction transitions to Write Phase
-        std::vector<uint32_t> write_regions;
-        for (const auto& key : change.txn->write_keys) {
-            if (std::find(write_regions.begin(), write_regions.end(), key.region) == write_regions.end()) {
-                write_regions.push_back(key.region);
-            }
-        }
-
         change.txn->completed_write_regions_count = 0;
 
         double marked_delay = change.txn->category.read_timestamp_marked;
 
-        bool is_multi_region_write = (write_regions.size() > 1);
+        bool is_multi_region_write = (change.txn->write_regions.size() > 1);
 
-        for (uint32_t reg_id : write_regions) {
+        for (uint32_t reg_id : change.txn->write_regions) {
             double arrival_delay = marked_delay;
             // Home region write intent arrives 0.5 WRTT earlier than remote regions for multi-region transactions
             if (is_multi_region_write && reg_id == change.txn->home_region_id) {
@@ -238,17 +231,9 @@ bool Simulator::Step() {
                 }
 
                 txn->commit_timestamp = evt.target_timestamp;
-
-                std::vector<uint32_t> write_regions;
-                for (const auto& key : txn->write_keys) {
-                    if (std::find(write_regions.begin(), write_regions.end(), key.region) == write_regions.end()) {
-                        write_regions.push_back(key.region);
-                    }
-                }
-
                 txn->completed_write_regions_count = 0;
 
-                for (uint32_t reg_id : write_regions) {
+                for (uint32_t reg_id : txn->write_regions) {
                     auto write_changes = cc_.RequestWrite(txn, reg_id);
                     for (const auto& change : write_changes) {
                         if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE) {

@@ -26,14 +26,14 @@ private:
 
     friend class Simulator;
 
-    static int CountDistinctWriteRegions(const std::vector<Key>& keys) {
+    static std::vector<uint32_t> ExtractDistinctWriteRegions(const std::vector<Key>& keys) {
         std::vector<uint32_t> regions;
         for (const auto& k : keys) {
             if (std::find(regions.begin(), regions.end(), k.region) == regions.end()) {
                 regions.push_back(k.region);
             }
         }
-        return static_cast<int>(regions.size());
+        return regions;
     }
 
 public:
@@ -53,6 +53,7 @@ public:
     
     const std::vector<Key> read_keys;
     const std::vector<Key> write_keys;
+    const std::vector<uint32_t> write_regions;
     std::vector<Key> successfully_read_keys; // Keys successfully read prior to current step
     
     int attempt_count{1};
@@ -103,7 +104,8 @@ public:
           home_region_id(home_region),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),
+          write_regions(ExtractDistinctWriteRegions(write_keys)),
           attempt_count(attempt),
-          total_write_regions_count(CountDistinctWriteRegions(write_keys)) {}
+          total_write_regions_count(static_cast<int>(write_regions.size())) {}
 };
 
