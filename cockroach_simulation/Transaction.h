@@ -66,7 +66,7 @@ struct Transaction {
     }
     
     Transaction() = default;
-    Transaction(TxnId id, TxnCategory cat, double start_time = 0.0, uint32_t home_region = 0, double max_clock_offset_ms = 500.0, size_t cat_idx = 0)
+    Transaction(TxnId id, TxnCategory cat, double start_time, uint32_t home_region, double max_clock_offset_ms, size_t cat_idx)
         : txn_id(id),
           category_index(cat_idx),
           original_start_timestamp(start_time),

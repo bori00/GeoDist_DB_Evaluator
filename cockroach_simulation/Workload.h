@@ -38,37 +38,15 @@ public:
 
     Workload() = default;
 
-    Workload(double txn_per_second,
-             std::vector<std::pair<TxnCategory, double>> categories,
-             Database database,
-             double wrtt_ms = 200.0,
-             double max_clock_offset = 500.0,
-             double min_duration_ms = 1000.0,
-             uint32_t workload_seed = 42,
-             std::string wl_name = "",
-             bool restart_aborted = false)
-        : name(std::move(wl_name)),
-          kTxnPerSecond(txn_per_second),
-          min_simulation_duration_ms(min_duration_ms),
-          restart_aborted_txns(restart_aborted),
-          max_clock_offset_ms(max_clock_offset),
-          wrtt_ms(wrtt_ms),
-          seed(workload_seed),
-          categories(std::move(categories)),
-          db(std::move(database)),
-          rng_(workload_seed) {
-        init_distribution();
-    }
-
     Workload(std::string wl_name,
              double txn_per_second,
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
-             double wrtt_ms = 200.0,
-             double max_clock_offset = 500.0,
-             double min_duration_ms = 1000.0,
-             uint32_t workload_seed = 42,
-             bool restart_aborted = false)
+             double wrtt_ms,
+             double max_clock_offset,
+             double min_duration_ms,
+             uint32_t workload_seed,
+             bool restart_aborted)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),

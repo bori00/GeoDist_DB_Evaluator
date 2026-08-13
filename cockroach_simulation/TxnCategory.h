@@ -20,15 +20,17 @@ public:
 
     std::vector<std::shared_ptr<TxnTableDataAccessPattern>> table_data_access_patterns;
 
-    TxnCategory(double no_contention_phase_1 = 0.0,
-                double read_timestamp_marked = 0.0,
-                double write_intent_stored = 0.0,
-                double no_contention_phase_2 = 0.0,
-                uint32_t home_region = 0,
-                std::vector<std::shared_ptr<TxnTableDataAccessPattern>> access_patterns = {},
-                bool random_home_region = false,
-                bool read_local = true,
-                bool write_local = true)
+    TxnCategory() = default;
+
+    TxnCategory(double no_contention_phase_1,
+                double read_timestamp_marked,
+                double write_intent_stored,
+                double no_contention_phase_2,
+                uint32_t home_region,
+                std::vector<std::shared_ptr<TxnTableDataAccessPattern>> access_patterns,
+                bool random_home_region,
+                bool read_local,
+                bool write_local)
         : no_contention_phase_1(no_contention_phase_1),
           read_timestamp_marked(read_timestamp_marked),
           write_intent_stored(write_intent_stored),
