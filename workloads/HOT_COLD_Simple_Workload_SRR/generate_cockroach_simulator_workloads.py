@@ -158,6 +158,9 @@ def main():
             "restart_aborted_txns": True,
             "wrtt_ms": 100.0,
             "max_clock_offset_ms": 500.0,
+            "in_region_read_time_ms": 6.0,
+            "in_region_write_time_ms": 6.0,
+            "in_region_compute_time_ms": 6.0,
             "tables": tables,
             "categories": categories
         }
