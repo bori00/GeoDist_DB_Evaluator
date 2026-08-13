@@ -97,12 +97,16 @@ private:
     void AbortTransaction(const TxnPtr& txn, double event_time_ms);
 
     /**
-     * @brief Computes T_completed_up_to: simulation timestamp up to which all dispatched transactions (including retries) have completed committing.
+     * @brief Computes T_completed_up_to: simulation timestamp up to which ALL initial transaction dispatches
+     *        have completed committing. Evaluates original_start_timestamp of in-flight transactions (`!end_timestamp.has_value()`).
+     *        Used to define the steady-state stability window [t_start, t_end].
      */
     double GetTCompletedUpTo() const;
 
     /**
-     * @brief Computes T_resolved_up_to: simulation timestamp up to which all 1st-attempt transactions have either completed or aborted.
+     * @brief Computes T_resolved_up_to: simulation timestamp up to which ALL initial transaction dispatches have had their
+     *        1st attempt resolved (either completed OR aborted). Evaluates original_start_timestamp of 1st-attempt active transactions.
+     *        Used for gating early abort-rate saturation checks.
      */
     double GetTResolvedUpTo() const;
 
@@ -136,7 +140,10 @@ public:
     Simulator();
     explicit Simulator(Workload workload);
 
-    // Returns the lowest commit_timestamp among all ACTIVE transactions in simulation (or current_time_ms_ if none active)
+    /**
+     * @brief Computes the lowest active HLC commit timestamp (`txn->commit_timestamp`) among all ACTIVE transactions.
+     *        Used as the watermark boundary for safe MVCC history garbage collection.
+     */
     double GetLowestActiveTxnTimestamp() const;
 
     // Determines read refresh latency based on transaction read locality (local vs remote)

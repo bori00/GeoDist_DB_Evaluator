@@ -326,8 +326,8 @@ double Simulator::GetTCompletedUpTo() const {
     double earliest_in_flight = current_time_ms_;
     for (const auto& txn : transactions_) {
         if (!txn->end_timestamp.has_value()) {
-            if (txn->start_timestamp < earliest_in_flight) {
-                earliest_in_flight = txn->start_timestamp;
+            if (txn->original_start_timestamp < earliest_in_flight) {
+                earliest_in_flight = txn->original_start_timestamp;
             }
         }
     }
@@ -338,8 +338,8 @@ double Simulator::GetTResolvedUpTo() const {
     double earliest_unresolved = current_time_ms_;
     for (const auto& txn : transactions_) {
         if (txn->attempt_count == 1 && txn->status != TxnStatus::ABORTED && !txn->end_timestamp.has_value()) {
-            if (txn->start_timestamp < earliest_unresolved) {
-                earliest_unresolved = txn->start_timestamp;
+            if (txn->original_start_timestamp < earliest_unresolved) {
+                earliest_unresolved = txn->original_start_timestamp;
             }
         }
     }
