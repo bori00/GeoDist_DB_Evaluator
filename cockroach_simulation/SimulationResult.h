@@ -155,6 +155,9 @@ private:
     std::vector<double> sorted_data_;
 };
 
+/**
+ * @brief Analysis result container tracking throughput, latency percentiles, and abort rates for a transaction category.
+ */
 class CategoryAnalysisResult {
 public:
     CategoryAnalysisResult() = default;
@@ -248,6 +251,10 @@ private:
     mutable double p100_{0.0};
 };
 
+/**
+ * @brief Comprehensive simulation result container holding overall and per-category transaction statistics,
+ *        steady-state window boundaries [t_start, t_end], convergence status, and CSV exporters.
+ */
 class SimulationResult {
 public:
     SimulationResult() = default;

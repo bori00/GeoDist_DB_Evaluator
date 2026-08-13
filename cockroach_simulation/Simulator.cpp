@@ -141,8 +141,12 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
         auto retry_txn = std::make_shared<Transaction>(
             txn->CreateRetryTxn(event_time_ms, workload_.max_clock_offset_ms)
         );
-        total_dispatched_txns_++;
-        transactions_.push_back(retry_txn);
+        auto it = std::find(transactions_.begin(), transactions_.end(), txn);
+        if (it != transactions_.end()) {
+            *it = retry_txn;
+        } else {
+            transactions_.push_back(retry_txn);
+        }
 
         double p1_latency = retry_txn->category.no_contention_phase_1;
         ScheduleEvent(event_time_ms + p1_latency, EventType::REQUEST_READ, retry_txn);
@@ -322,21 +326,21 @@ void Simulator::CheckAndRunMVCCGarbageCollection() {
 }
 
 double Simulator::GetTCompletedUpTo() const {
-    double max_end = 0.0;
+    double earliest_in_flight = current_time_ms_;
     for (const auto& txn : transactions_) {
-        if (!txn->is_aborted && txn->end_timestamp.has_value()) {
-            if (txn->end_timestamp.value() > max_end) {
-                max_end = txn->end_timestamp.value();
+        if (!txn->end_timestamp.has_value()) {
+            if (txn->start_timestamp < earliest_in_flight) {
+                earliest_in_flight = txn->start_timestamp;
             }
         }
     }
-    return max_end;
+    return earliest_in_flight;
 }
 
 double Simulator::GetTResolvedUpTo() const {
     double earliest_unresolved = current_time_ms_;
     for (const auto& txn : transactions_) {
-        if (!txn->end_timestamp.has_value() && txn->status == TxnStatus::ACTIVE) {
+        if (txn->attempt_count == 1 && !txn->is_aborted && !txn->end_timestamp.has_value()) {
             if (txn->start_timestamp < earliest_unresolved) {
                 earliest_unresolved = txn->start_timestamp;
             }
@@ -354,9 +358,9 @@ bool Simulator::CheckAbortRateSaturation(double default_window_start, double win
         std::vector<bool> all_cat_attempt1_aborted;
 
         for (const auto& txn : transactions_) {
-            if (txn->category_index == c && txn->start_timestamp <= window_end) {
+            if (txn->category_index == c && txn->attempt_count == 1 && txn->start_timestamp <= window_end) {
                 all_cat_attempt1_starts.push_back(txn->start_timestamp);
-                all_cat_attempt1_aborted.push_back(txn->is_aborted || txn->attempt_count > 1);
+                all_cat_attempt1_aborted.push_back(txn->is_aborted || txn->status == TxnStatus::ABORTED);
             }
         }
 
@@ -406,13 +410,13 @@ bool Simulator::CheckStabilityTrends(double window_start, double window_end) con
     std::vector<std::vector<DataPoint>> cat_aborts(num_cats);
 
     for (const auto& txn : transactions_) {
-        if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+        if (txn->attempt_count == 1 && txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
             size_t c = txn->category_index;
             if (c < num_cats) {
                 if (!txn->is_aborted && txn->end_timestamp.has_value()) {
                     double lat = txn->end_timestamp.value() - txn->start_timestamp;
                     cat_latencies[c].push_back(DataPoint{txn->start_timestamp, lat});
-                    cat_aborts[c].push_back(DataPoint{txn->start_timestamp, txn->attempt_count > 1 ? 1.0 : 0.0});
+                    cat_aborts[c].push_back(DataPoint{txn->start_timestamp, 0.0});
                 } else if (txn->is_aborted) {
                     cat_aborts[c].push_back(DataPoint{txn->start_timestamp, 1.0});
                 }
@@ -439,7 +443,7 @@ bool Simulator::HasEnoughTxnsPerCategory(double window_start, double window_end,
 
     std::vector<size_t> cat_counts(num_cats, 0);
     for (const auto& txn : transactions_) {
-        if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
+        if (txn->attempt_count == 1 && txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
             size_t c = txn->category_index;
             if (c < num_cats) {
                 cat_counts[c]++;
@@ -461,7 +465,7 @@ double Simulator::GetAdjustedTStartForMinTxnCount(double t_start, double t_end) 
 
     std::vector<size_t> cat_window_counts(num_cats, 0);
     for (const auto& txn : transactions_) {
-        if (txn->start_timestamp >= t_start && txn->start_timestamp <= t_end) {
+        if (txn->attempt_count == 1 && txn->start_timestamp >= t_start && txn->start_timestamp <= t_end) {
             size_t c = txn->category_index;
             if (c < num_cats) {
                 cat_window_counts[c]++;
@@ -483,7 +487,7 @@ double Simulator::GetAdjustedTStartForMinTxnCount(double t_start, double t_end) 
 
     std::vector<std::vector<double>> cat_txn_starts(num_cats);
     for (const auto& txn : transactions_) {
-        if (txn->start_timestamp <= t_end) {
+        if (txn->attempt_count == 1 && txn->start_timestamp <= t_end) {
             size_t c = txn->category_index;
             if (c < num_cats) {
                 cat_txn_starts[c].push_back(txn->start_timestamp);

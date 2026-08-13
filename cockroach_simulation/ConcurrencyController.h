@@ -11,51 +11,74 @@
 #include "Transaction.h"
 #include "DeadlockDetector.h"
 
+/**
+ * @brief Transaction lifecycle event status emitted by ConcurrencyController rules.
+ */
 enum class TxnEventStatus {
-    READ_SUCCESS,
-    READ_REFRESH_NEEDED_FOR_READ,
-    WRITE_SUCCESS,
-    READ_REFRESH_NEEDED_FOR_WRITE,
-    ABORTED
+    READ_SUCCESS,                  ///< Read request succeeded without encountering uncommitted write intents or timestamp pushes.
+    READ_REFRESH_NEEDED_FOR_READ,  ///< Read encountered a higher timestamp write; read refresh validation is required.
+    WRITE_SUCCESS,                 ///< Write intent successfully acquired/placed on key region.
+    READ_REFRESH_NEEDED_FOR_WRITE, ///< Write intent placement encountered conflict; read refresh validation is required.
+    ABORTED                        ///< Transaction aborted due to deadlock or failed read refresh.
 };
 
+/**
+ * @brief Status change notification returned by ConcurrencyController operations.
+ */
 struct TxnStatusChange {
-    TxnPtr txn{nullptr};
-    TxnEventStatus status{TxnEventStatus::READ_SUCCESS};
-    double new_pushed_timestamp{0.0};
+    TxnPtr txn{nullptr};                        ///< Transaction instance affected.
+    TxnEventStatus status{TxnEventStatus::READ_SUCCESS}; ///< Emitted status.
+    double new_pushed_timestamp{0.0};           ///< Target timestamp for read refresh if required.
 
     bool operator==(const TxnStatusChange& other) const {
         return txn == other.txn && status == other.status && new_pushed_timestamp == other.new_pushed_timestamp;
     }
 };
 
+/**
+ * @brief Information about a transaction stalled waiting for lock/intent release.
+ */
 struct BlockedTxnInfo {
-    std::weak_ptr<Transaction> txn;
-    uint32_t region_id{0};
-    int remaining_blockers_count{0};
+    std::weak_ptr<Transaction> txn;             ///< Weak pointer to stalled transaction.
+    uint32_t region_id{0};                      ///< Region ID where write intent stall occurred.
+    int remaining_blockers_count{0};            ///< Number of active blocking transactions held.
 };
 
+/**
+ * @brief Value record in key MVCC history.
+ */
 struct MvccValue {
-    TxnPtr writer{nullptr};
+    TxnPtr writer{nullptr};                     ///< Pointer to transaction that wrote/intent-stenciled this MVCC record.
 };
 
+/**
+ * @brief MVCC history record and reader timestamp tracking for a specific database Key.
+ */
 struct KeyData {
-    // Ordered map: timestamp -> MvccValue (stores both committed and uncommitted write intents)
+    /// Ordered map: timestamp -> MvccValue (stores both committed MVCC records and active write intents).
     std::map<double, MvccValue> mvcc_history;
-    // Timestamp of the latest reader on this key
+    /// Timestamp of the latest reader on this key (used for timestamp pushing).
     double latest_read_timestamp{0.0};
 };
 
+/**
+ * @brief Concurrency Controller implementing CockroachDB serializable MVCC and SSI write-intent locking.
+ * 
+ * Tracks global `key_table_` MVCC histories, maintains read/write dependency graphs (`read_blocked_txns_`, `write_blocked_txns_`),
+ * detects cycles using `deadlock_detector_`, and performs periodic MVCC garbage collection.
+ */
 class ConcurrencyController {
 private:
+    /// Global key-value store mapping database Key to its MVCC history and lock state.
     std::unordered_map<Key, KeyData> key_table_;
+    /// Deadlock detector graph tracking transaction dependency cycles.
     DeadlockDetector deadlock_detector_;
 
-    // Dependency tracking for READ stalls (handled globally)
+    /// Dependency tracking for READ stalls (handled globally across read keys).
     std::unordered_map<TxnPtr, BlockedTxnInfo> read_blocked_txns_;
     std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> read_dependents_of_;
 
-    // Dependency tracking for WRITE stalls (handled per region: region_id -> map)
+    /// Dependency tracking for WRITE stalls (handled per region: region_id -> map).
     std::unordered_map<uint32_t, std::unordered_map<TxnPtr, BlockedTxnInfo>> write_blocked_txns_;
     std::unordered_map<uint32_t, std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>>> write_dependents_of_;
 

@@ -10,24 +10,30 @@
 #include "Workload.h"
 #include "SimulationResult.h"
 
+/**
+ * @brief Discrete simulation event types for CockroachDB transaction processing lifecycle.
+ */
 enum class EventType {
-    TXN_DISPATCH,
-    REQUEST_READ,
-    REQUEST_READ_REFRESH_READ,
-    REQUEST_WRITE_INTENT,
-    REQUEST_READ_REFRESH_WRITE,
-    REQUEST_COMMIT,
-    INTENT_RESOLUTION,
-    TXN_ABORT
+    TXN_DISPATCH,                ///< New transaction dispatch / arrival event.
+    REQUEST_READ,                ///< Transaction issuing MVCC read requests.
+    REQUEST_READ_REFRESH_READ,   ///< Transaction attempting read refresh after encountering a pushed timestamp on read.
+    REQUEST_WRITE_INTENT,        ///< Transaction attempting to acquire/store write intents on target key regions.
+    REQUEST_READ_REFRESH_WRITE,  ///< Transaction attempting read refresh after encountering write intent conflicts.
+    REQUEST_COMMIT,              ///< Transaction entering commit phase.
+    INTENT_RESOLUTION,           ///< Finalizing transaction and resolving write intents into permanent MVCC records.
+    TXN_ABORT                    ///< Aborting transaction and cleaning up write intents / dependency graph.
 };
 
+/**
+ * @brief Discrete simulation event stored in the simulator priority queue.
+ */
 struct Event {
-    double timestamp_ms{0.0};
-    uint64_t event_id{0};
-    EventType type{EventType::TXN_DISPATCH};
-    TxnPtr txn{nullptr};
-    double target_timestamp{0.0};
-    uint32_t region_id{0};
+    double timestamp_ms{0.0};    ///< Scheduled simulation time in milliseconds when event triggers.
+    uint64_t event_id{0};        ///< Monotonically increasing unique tie-breaker ID for deterministic event order.
+    EventType type{EventType::TXN_DISPATCH}; ///< Event type discriminator.
+    TxnPtr txn{nullptr};         ///< Pointer to target transaction instance associated with this event.
+    double target_timestamp{0.0};///< Target pushed timestamp for read refresh validation events.
+    uint32_t region_id{0};       ///< Target database region ID for region-specific write intent requests.
 
     bool operator>(const Event& other) const {
         if (timestamp_ms != other.timestamp_ms) {
@@ -40,15 +46,30 @@ struct Event {
 /// Watermark interval in ms for MVCC history garbage collection.
 constexpr double kMvccGcWatermarkIntervalMs = 250.0;
 
+/**
+ * @brief Core CockroachDB Discrete Event Simulator engine.
+ * 
+ * Manages the priority queue of simulation events, drives transaction lifecycle transitions,
+ * evaluates convergence/saturation stopping criteria, and periodically triggers MVCC garbage collection.
+ */
 class Simulator {
 private:
-    Workload workload_;
-    ConcurrencyController cc_;
+    Workload workload_;           ///< Workload configuration containing database topology, categories, and rates.
+    ConcurrencyController cc_;   ///< Concurrency controller enforcing CockroachDB serializable MVCC and SSI locking.
+
+    /**
+     * @brief Priority queue storing scheduled simulation events ordered by ascending timestamp_ms.
+     */
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> event_queue_;
     uint64_t next_event_id_{1};
     double current_time_ms_{0.0};
     std::mt19937 rng_;
 
+    /**
+     * @brief Vector storing exactly one TxnPtr per logical transaction dispatch.
+     *        When a transaction aborts and retries, its entry in this vector is updated in-place
+     *        to point to the new retry transaction instance while preserving original_start_timestamp.
+     */
     std::vector<TxnPtr> transactions_;
 
     // Metrics tracking
@@ -75,12 +96,40 @@ private:
     void CheckAndRunMVCCGarbageCollection();
     void AbortTransaction(const TxnPtr& txn, double event_time_ms);
 
+    /**
+     * @brief Computes T_completed_up_to: simulation timestamp up to which all dispatched transactions (including retries) have completed committing.
+     */
     double GetTCompletedUpTo() const;
+
+    /**
+     * @brief Computes T_resolved_up_to: simulation timestamp up to which all 1st-attempt transactions have either completed or aborted.
+     */
     double GetTResolvedUpTo() const;
+
+    /**
+     * @brief Checks if 1st-attempt abort rate exceeds 0.99 for any category over at least kMinTxnsPerCategoryInSaturationWindow transactions ending at window_end.
+     */
     bool CheckAbortRateSaturation(double default_window_start, double window_end) const;
+
+    /**
+     * @brief Checks if any transaction category shows a significantly increasing trend in latency or abort rate over window [window_start, window_end].
+     */
     bool CheckStabilityTrends(double window_start, double window_end) const;
+
+    /**
+     * @brief Checks if every category with non-zero weight has at least min_count 1st-attempt transactions in [window_start, window_end].
+     */
     bool HasEnoughTxnsPerCategory(double window_start, double window_end, size_t min_count) const;
+
+    /**
+     * @brief Returns t_start adjusted to an earlier timestamp if the window [t_start, t_end] contains fewer
+     *        than kMinTxnsPerCategoryInStabilityWindow 1st-attempt transactions for any category.
+     */
     double GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const;
+
+    /**
+     * @brief Constructs SimulationResult object and records transaction stats across steady-state window [t_start, t_end].
+     */
     SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
 
 public:
