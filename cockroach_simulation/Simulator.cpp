@@ -521,6 +521,8 @@ double Simulator::GetAdjustedTStartForMinTxnCount(double t_start, double t_end) 
 }
 
 SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
+    double t_completed = GetTCompletedUpTo();
+    double t_resolved = GetTResolvedUpTo();
     SimulationResult result(current_time_ms_,
                              transactions_.size(),
                              workload_.restart_aborted_txns,
@@ -529,7 +531,9 @@ SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_
                              workload_.kTxnPerSecond,
                              workload_.categories,
                              is_saturated,
-                             is_converged);
+                             is_converged,
+                             t_completed,
+                             t_resolved);
 
     for (const auto& txn : transactions_) {
         result.Record(txn);

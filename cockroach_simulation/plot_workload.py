@@ -19,6 +19,8 @@ tp_data = defaultdict(list)
 
 t_start = None
 t_end = None
+t_completed_up_to = None
+t_resolved_up_to = None
 expected_total_tp = None
 
 if not os.path.exists(csv_filepath):
@@ -36,6 +38,10 @@ with open(csv_filepath, 'r', encoding='utf-8') as f:
         if t_start is None and row.get('t_start_ms') and row.get('t_end_ms'):
             t_start = float(row['t_start_ms'])
             t_end = float(row['t_end_ms'])
+        if t_completed_up_to is None and row.get('t_completed_up_to_ms'):
+            t_completed_up_to = float(row['t_completed_up_to_ms'])
+        if t_resolved_up_to is None and row.get('t_resolved_up_to_ms'):
+            t_resolved_up_to = float(row['t_resolved_up_to_ms'])
         if expected_total_tp is None and 'expected_total_throughput_txn_per_sec' in row and row['expected_total_throughput_txn_per_sec']:
             expected_total_tp = float(row['expected_total_throughput_txn_per_sec'])
 
@@ -46,7 +52,7 @@ with open(csv_filepath, 'r', encoding='utf-8') as f:
         if tp >= 0.0:
             tp_data[cat].append((ts, tp))
 
-fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
+fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(11, 11), sharex=True)
 
 colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b']
 
@@ -94,16 +100,33 @@ ax3.set_ylabel("Throughput (txns/sec)", fontsize=11)
 ax3.grid(True, linestyle=':', alpha=0.6)
 ax3.legend(loc='upper right')
 
-# Set OX and OY axes limits to start from 0 and mark t_start / t_end vertical lines
+# Vertical line milestones
+vlines_spec = []
+if t_start is not None:
+    vlines_spec.append((t_start, 'red', '--', f't_start ({t_start:.1f} ms): Stability Window Start'))
+if t_end is not None:
+    vlines_spec.append((t_end, 'purple', '--', f't_end ({t_end:.1f} ms): Stability Window End'))
+if t_completed_up_to is not None and t_completed_up_to > 0:
+    vlines_spec.append((t_completed_up_to, 'green', '-.', f'T_completed_up_to ({t_completed_up_to:.1f} ms): All Dispatched Txns Committed'))
+if t_resolved_up_to is not None and t_resolved_up_to > 0:
+    vlines_spec.append((t_resolved_up_to, 'darkcyan', ':', f'T_resolved_up_to ({t_resolved_up_to:.1f} ms): All 1st Attempts Resolved'))
+
 for ax in (ax1, ax2, ax3):
     ax.set_xlim(left=0)
     ax.set_ylim(bottom=0)
-    if t_start is not None and t_end is not None:
-        ax.axvline(x=t_start, color='red', linestyle='--', linewidth=1.5, label='t_start')
-        ax.axvline(x=t_end, color='purple', linestyle='--', linewidth=1.5, label='t_end')
+    for ts, color, linestyle, label in vlines_spec:
+        ax.axvline(x=ts, color=color, linestyle=linestyle, linewidth=1.8)
+
+# Dedicated legend for milestone vertical lines on top panel
+if vlines_spec:
+    vline_handles = [plt.Line2D([0], [0], color=color, linestyle=linestyle, linewidth=1.8, label=label)
+                     for ts, color, linestyle, label in vlines_spec]
+    leg_cat = ax1.legend(loc='upper right', fontsize=8)
+    ax1.add_artist(leg_cat)
+    ax1.legend(handles=vline_handles, loc='upper left', fontsize=8, title="Time Milestones & Boundaries")
 
 plt.tight_layout()
 os.makedirs(os.path.dirname(os.path.abspath(output_plot_path)), exist_ok=True)
 plt.savefig(output_plot_path, dpi=300)
 plt.close()
-print(f"Generated plot: {output_plot_path}")
+print(f"Generated plot with milestones: {output_plot_path}")
