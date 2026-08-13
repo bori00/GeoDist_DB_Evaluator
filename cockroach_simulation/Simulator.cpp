@@ -85,7 +85,6 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
             }
         }
 
-        change.txn->total_write_regions_count = static_cast<int>(write_regions.size());
         change.txn->completed_write_regions_count = 0;
 
         double marked_delay = change.txn->category.read_timestamp_marked;
@@ -181,7 +180,6 @@ bool Simulator::Step() {
                 new_txn->commit_timestamp = current_time_ms_;
                 new_txn->uncertainty_window_end_ms_ = current_time_ms_ + workload_.max_clock_offset_ms;
                 new_txn->SetStatus(TxnStatus::ACTIVE);
-                new_txn->total_write_regions_count = 0;
                 new_txn->completed_write_regions_count = 0;
 
                 double p1_latency = new_txn->category.no_contention_phase_1;

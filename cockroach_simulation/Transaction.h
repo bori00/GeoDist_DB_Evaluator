@@ -26,6 +26,16 @@ private:
 
     friend class Simulator;
 
+    static int CountDistinctWriteRegions(const std::vector<Key>& keys) {
+        std::vector<uint32_t> regions;
+        for (const auto& k : keys) {
+            if (std::find(regions.begin(), regions.end(), k.region) == regions.end()) {
+                regions.push_back(k.region);
+            }
+        }
+        return static_cast<int>(regions.size());
+    }
+
 public:
     TxnStatus GetStatus() const { return status_; }
 
@@ -41,14 +51,14 @@ public:
     TxnCategory category;
     uint32_t home_region_id{0};
     
-    std::vector<Key> read_keys;
-    std::vector<Key> write_keys;
+    const std::vector<Key> read_keys;
+    const std::vector<Key> write_keys;
     std::vector<Key> successfully_read_keys; // Keys successfully read prior to current step
     
     int attempt_count{1};
     
     // Regional write phase completion tracking
-    int total_write_regions_count{0};
+    const int total_write_regions_count{0};
     int completed_write_regions_count{0};
 
     bool IsWritePhaseComplete() const {
@@ -56,36 +66,44 @@ public:
                completed_write_regions_count == total_write_regions_count;
     }
 
-    Transaction CreateRetryTxn(double new_timestamp, double max_clock_offset_ms = 500.0) const {
-        Transaction retry_txn;
-        retry_txn.txn_id = txn_id;
-        retry_txn.category_index = category_index;
-        retry_txn.original_start_timestamp = original_start_timestamp;
-        retry_txn.start_timestamp = new_timestamp;
-        retry_txn.commit_timestamp = new_timestamp;
-        retry_txn.uncertainty_window_end_ms_ = new_timestamp + max_clock_offset_ms;
-        retry_txn.status_ = TxnStatus::ACTIVE;
-        retry_txn.category = category;
-        retry_txn.home_region_id = home_region_id;
-        retry_txn.read_keys = read_keys;
-        retry_txn.write_keys = write_keys;
-        retry_txn.successfully_read_keys = {};
-        retry_txn.attempt_count = attempt_count + 1;
-        retry_txn.total_write_regions_count = 0;
-        retry_txn.completed_write_regions_count = 0;
-        return retry_txn;
+    Transaction CreateRetryTxn(double retry_timestamp, double max_clock_offset_ms = 500.0) const {
+        return Transaction(
+            txn_id,
+            category,
+            original_start_timestamp,
+            retry_timestamp,
+            home_region_id,
+            max_clock_offset_ms,
+            category_index,
+            read_keys,
+            write_keys,
+            attempt_count + 1
+        );
     }
     
     Transaction() = default;
-    Transaction(TxnId id, TxnCategory cat, double start_time, uint32_t home_region, double max_clock_offset_ms, size_t cat_idx)
+    Transaction(TxnId id,
+                TxnCategory cat,
+                double original_start_time,
+                double start_time,
+                uint32_t home_region,
+                double max_clock_offset_ms,
+                size_t cat_idx,
+                std::vector<Key> r_keys,
+                std::vector<Key> w_keys,
+                int attempt = 1)
         : txn_id(id),
           category_index(cat_idx),
-          original_start_timestamp(start_time),
+          original_start_timestamp(original_start_time),
           start_timestamp(start_time),
           commit_timestamp(start_time),
           uncertainty_window_end_ms_(start_time + max_clock_offset_ms),
           status_(TxnStatus::ACTIVE),
           category(std::move(cat)),
-          home_region_id(home_region) {}
+          home_region_id(home_region),
+          read_keys(std::move(r_keys)),
+          write_keys(std::move(w_keys)),
+          attempt_count(attempt),
+          total_write_regions_count(CountDistinctWriteRegions(write_keys)) {}
 };
 

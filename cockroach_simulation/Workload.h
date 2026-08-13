@@ -267,7 +267,8 @@ public:
             category.home_region_id = home_dist(rng_);
         }
 
-        Transaction txn(next_txn_id_++, category, start_time, category.home_region_id, max_clock_offset_ms, cat_idx);
+        std::vector<Key> read_keys;
+        std::vector<Key> write_keys;
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);
@@ -285,49 +286,58 @@ public:
                 std::uniform_int_distribution<uint32_t> region_dist(0, num_regions - 1);
                 std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
 
-                std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
-                size_t target_read_size = txn.read_keys.size() + global->kNumKeysToRead;
+                std::set<Key> read_keys_set(read_keys.begin(), read_keys.end());
+                size_t target_read_size = read_keys.size() + global->kNumKeysToRead;
                 while (read_keys_set.size() < target_read_size) {
                     Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
                     if (read_keys_set.insert(k).second) {
-                        txn.read_keys.push_back(k);
+                        read_keys.push_back(k);
                     }
                 }
 
-                std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
-                size_t target_write_size = txn.write_keys.size() + global->kNumKeysToWrite;
+                std::set<Key> write_keys_set(write_keys.begin(), write_keys.end());
+                size_t target_write_size = write_keys.size() + global->kNumKeysToWrite;
                 while (write_keys_set.size() < target_write_size) {
                     Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
                     if (write_keys_set.insert(k).second) {
-                        txn.write_keys.push_back(k);
+                        write_keys.push_back(k);
                     }
                 }
             } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pattern)) {
                 std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
 
                 for (const auto& [region_id, access] : regional->kRegionAccessPatterns) {
-                    std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
-                    size_t target_read_size = txn.read_keys.size() + access.kNumKeysToRead;
+                    std::set<Key> read_keys_set(read_keys.begin(), read_keys.end());
+                    size_t target_read_size = read_keys.size() + access.kNumKeysToRead;
                     while (read_keys_set.size() < target_read_size) {
                         Key k{regional->kTableName, region_id, key_dist(rng_)};
                         if (read_keys_set.insert(k).second) {
-                            txn.read_keys.push_back(k);
+                            read_keys.push_back(k);
                         }
                     }
 
-                    std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
-                    size_t target_write_size = txn.write_keys.size() + access.kNumKeysToWrite;
+                    std::set<Key> write_keys_set(write_keys.begin(), write_keys.end());
+                    size_t target_write_size = write_keys.size() + access.kNumKeysToWrite;
                     while (write_keys_set.size() < target_write_size) {
                         Key k{regional->kTableName, region_id, key_dist(rng_)};
                         if (write_keys_set.insert(k).second) {
-                            txn.write_keys.push_back(k);
+                            write_keys.push_back(k);
                         }
                     }
                 }
             }
         }
 
-        return txn;
+        return Transaction(next_txn_id_++,
+                           category,
+                           start_time, // original_start_timestamp
+                           start_time, // start_timestamp
+                           category.home_region_id,
+                           max_clock_offset_ms,
+                           cat_idx,
+                           std::move(read_keys),
+                           std::move(write_keys),
+                           1); // attempt_count 1
     }
 
 private:
