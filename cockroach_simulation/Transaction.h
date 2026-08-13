@@ -24,6 +24,7 @@ struct Transaction {
     double commit_timestamp{0.0}; // HLC commit timestamp
     double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: start_timestamp + max_clock_offset
     mutable std::optional<double> end_timestamp;
+    mutable bool is_aborted{false};
     TxnStatus status{TxnStatus::ACTIVE};
     
     TxnCategory category;

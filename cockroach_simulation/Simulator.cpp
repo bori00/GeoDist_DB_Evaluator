@@ -63,6 +63,7 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
             // Read-Only Transaction completes and commits!
             change.txn->status = TxnStatus::COMMITTED;
             change.txn->end_timestamp = event_time_ms;
+            change.txn->is_aborted = false;
             committed_txns_count_++;
             auto resolved_changes = cc_.OnTxnFinalized(change.txn);
             for (const auto& res_change : resolved_changes) {
@@ -128,6 +129,7 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
 
     txn->status = TxnStatus::ABORTED;
     txn->end_timestamp = event_time_ms;
+    txn->is_aborted = true;
     aborted_txns_count_++;
 
     auto resolved_changes = cc_.RemoveTxnWriteIntents(txn);
@@ -278,6 +280,7 @@ bool Simulator::Step() {
         case EventType::REQUEST_COMMIT: {
             txn->status = TxnStatus::COMMITTED;
             txn->end_timestamp = current_time_ms_;
+            txn->is_aborted = false;
             committed_txns_count_++;
 
             double commit_delay = txn->category.no_contention_phase_2;

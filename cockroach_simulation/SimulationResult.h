@@ -15,8 +15,8 @@
 #include "TxnCategory.h"
 
 struct DataPoint {
-    double timestamp; // transaction start_timestamp
-    double value;     // transaction latency or value
+    double timestamp; // transaction original_start_timestamp
+    double value;     // transaction latency (end_timestamp - original_start_timestamp)
 };
 
 inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<DataPoint>& data, double bucket_size_ms = 100.0) {
@@ -53,6 +53,7 @@ inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>&
     size_t n = data.size();
     if (n < 3) return false;
 
+    // 1. Calculate means
     double sum_t = 0.0, sum_x = 0.0;
     for (const auto& pt : data) {
         sum_t += pt.timestamp;
@@ -61,166 +62,181 @@ inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>&
     double mean_t = sum_t / n;
     double mean_x = sum_x / n;
 
+    // 2. Compute slope (beta1) and intercept (beta0)
     double num = 0.0, den = 0.0;
     for (const auto& pt : data) {
         num += (pt.timestamp - mean_t) * (pt.value - mean_x);
         den += (pt.timestamp - mean_t) * (pt.timestamp - mean_t);
     }
 
-    if (den == 0.0) return false;
+    if (den == 0.0) return false; // Avoid division by zero if all timestamps are identical
 
     double beta1 = num / den;
+
+    // If slope is flat or negative, it's not increasing
     if (beta1 <= 0.0) return false;
 
-    double rss = 0.0;
+    // 3. Compute Residual Standard Error
+    double rss = 0.0; // Residual sum of squares
     for (const auto& pt : data) {
         double pred = mean_x + beta1 * (pt.timestamp - mean_t);
         double res = pt.value - pred;
         rss += res * res;
     }
 
-    double df = static_cast<double>(n - 2);
+    double df = static_cast<double>(n - 2); // Degrees of freedom
     if (df <= 0.0) return false;
     double residual_variance = rss / df;
-    double se_beta1 = std::sqrt(residual_variance / den);
+    double se_beta1 = std::sqrt(residual_variance / den); // Standard Error of Slope
 
-    if (se_beta1 == 0.0) return true;
+    if (se_beta1 == 0.0) return true; // Perfect line fit with positive slope
 
+    // 4. Compute t-statistic
     double t_stat = beta1 / se_beta1;
+
+    // Critical value approximation for one-tailed test at alpha = 0.05
     double t_critical = (df > 10.0 ? 1.73 : 2.0);
 
     return t_stat >= t_critical;
 }
 
-class AttemptStats {
-public:
-    AttemptStats() = default;
+/// Bucket size in milliseconds for timeline plotting exports.
+constexpr double kPlotBucketSizeMs = 100.0;
 
-    void RecordCompleted(double latency_ms, bool is_steady_state) {
-        if (is_steady_state) {
-            steady_state_completed_count_++;
-            steady_state_latencies_.push_back(latency_ms);
-        }
-    }
-
-    void RecordAborted(bool is_steady_state) {
-        if (is_steady_state) {
-            steady_state_aborted_count_++;
-        }
-    }
-
-    size_t GetSteadyStateCompletedCount() const { return steady_state_completed_count_; }
-    size_t GetSteadyStateAbortedCount() const { return steady_state_aborted_count_; }
-    size_t GetSteadyStateTotalCount() const { return steady_state_completed_count_ + steady_state_aborted_count_; }
-
-    double GetAbortRate() const {
-        size_t total = GetSteadyStateTotalCount();
-        if (total == 0) return 0.0;
-        return static_cast<double>(steady_state_aborted_count_) / static_cast<double>(total);
-    }
-
-    const std::vector<double>& GetSteadyStateLatencies() const { return steady_state_latencies_; }
-
-private:
-    size_t steady_state_completed_count_{0};
-    size_t steady_state_aborted_count_{0};
-    std::vector<double> steady_state_latencies_;
-};
-
-class PercentileCalculator {
-public:
-    explicit PercentileCalculator(const std::vector<double>& data) {
-        if (!data.empty()) {
-            sorted_data_ = data;
-            std::sort(sorted_data_.begin(), sorted_data_.end());
-        }
-    }
-
-    double GetPercentile(double p) const {
-        if (sorted_data_.empty()) return 0.0;
-        if (p <= 0.0) return sorted_data_.front();
-        if (p >= 100.0) return sorted_data_.back();
-
-        double rank = (p / 100.0) * (sorted_data_.size() - 1);
-        size_t lower_idx = static_cast<size_t>(std::floor(rank));
-        size_t upper_idx = static_cast<size_t>(std::ceil(rank));
-
-        if (lower_idx == upper_idx) return sorted_data_[lower_idx];
-
-        double weight = rank - lower_idx;
-        return sorted_data_[lower_idx] * (1.0 - weight) + sorted_data_[upper_idx] * weight;
-    }
-
-private:
-    std::vector<double> sorted_data_;
-};
-
-/**
- * @brief Analysis result container tracking throughput, latency percentiles, and abort rates for a transaction category.
- */
 class CategoryAnalysisResult {
 public:
-    CategoryAnalysisResult() = default;
-    CategoryAnalysisResult(size_t index, TxnCategory category, double weight)
-        : category_index_(index), category_(std::move(category)), weight_(weight) {}
+    struct AttemptStats {
+        size_t total_attempts{0};
+        size_t aborted_attempts{0};
 
+        double GetAbortRate() const {
+            if (total_attempts == 0) return 0.0;
+            return static_cast<double>(aborted_attempts) / static_cast<double>(total_attempts);
+        }
+    };
+
+    CategoryAnalysisResult() = default;
+    CategoryAnalysisResult(size_t index, TxnCategory cat, double weight)
+        : category_index_(index), category_(std::move(cat)), weight_(weight) {}
+
+    // Property getters
     size_t GetCategoryIndex() const { return category_index_; }
     const TxnCategory& GetCategory() const { return category_; }
     double GetWeight() const { return weight_; }
 
-    void RecordCompleted(double start_ts, double latency_ms, int attempt_num, bool is_steady_state) {
-        all_completed_datapoints_.push_back(DataPoint{start_ts, latency_ms});
-        attempt_stats_map_[attempt_num].RecordCompleted(latency_ms, is_steady_state);
-        if (is_steady_state) {
-            steady_state_completed_latencies_.push_back(latency_ms);
-        }
-    }
+    size_t GetSteadyStateTotalCount() const { return steady_state_total_count_; }
+    size_t GetSteadyStateCompletedCount() const { return steady_state_completed_count_; }
+    size_t GetSteadyStateInFlightCount() const { return steady_state_in_flight_count_; }
 
-    void RecordAborted(double start_ts, int attempt_num, bool is_steady_state) {
-        if (attempt_num == 1) {
-            all_attempt1_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
-        }
-        attempt_stats_map_[attempt_num].RecordAborted(is_steady_state);
-    }
+    const std::map<int, AttemptStats>& GetSteadyStateAttemptStats() const { return steady_state_attempt_stats_; }
 
-    void RecordInFlight(double start_ts, int attempt_num, bool is_steady_state) {
-        (void)start_ts; (void)attempt_num; (void)is_steady_state;
-    }
+    const std::vector<DataPoint>& GetSteadyStateCompletedDatapoints() const { return steady_state_completed_datapoints_; }
+    const std::vector<DataPoint>& GetSteadyStateAttempt1AbortDatapoints() const { return steady_state_attempt_1_txn_abort_datapoints_; }
 
     const std::vector<DataPoint>& GetAllCompletedDatapoints() const { return all_completed_datapoints_; }
-    const std::vector<DataPoint>& GetAllAttempt1AbortDatapoints() const { return all_attempt1_abort_datapoints_; }
-    const std::map<int, AttemptStats>& GetSteadyStateAttemptStats() const { return attempt_stats_map_; }
+    const std::vector<DataPoint>& GetAllAttempt1AbortDatapoints() const { return all_attempt_1_txn_abort_datapoints_; }
 
-    void AnalyzeTrends() {
-        auto bucketed_lat = aggregate_into_time_buckets(all_completed_datapoints_, 100.0);
-        latency_trend_increasing_ = is_significantly_increasing_time_aware(bucketed_lat);
+    bool IsLatencyIncreasingTrend() const { return is_latency_increasing_trend_; }
+    bool IsAbortRateIncreasingTrend() const { return is_abort_rate_increasing_trend_; }
 
-        auto bucketed_ab = aggregate_into_time_buckets(all_attempt1_abort_datapoints_, 100.0);
-        abort_trend_increasing_ = is_significantly_increasing_time_aware(bucketed_ab);
+    // Recording methods
+    void RecordCompleted(double start_ts, double latency, int attempt_count, bool is_steady_state) {
+        all_completed_datapoints_.push_back(DataPoint{start_ts, latency});
+        all_attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, attempt_count > 1 ? 1.0 : 0.0});
+
+        if (is_steady_state) {
+            steady_state_total_count_++;
+            steady_state_completed_count_++;
+            steady_state_completed_datapoints_.push_back(DataPoint{start_ts, latency});
+
+            record_prior_aborted_attempts(attempt_count);
+            steady_state_attempt_stats_[attempt_count].total_attempts++;
+
+            steady_state_attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, attempt_count > 1 ? 1.0 : 0.0});
+        }
     }
 
-    bool IsLatencyTrendIncreasing() const { return latency_trend_increasing_; }
-    bool IsAbortTrendIncreasing() const { return abort_trend_increasing_; }
+    void RecordAborted(double start_ts, int attempt_count, bool is_steady_state) {
+        all_attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
+
+        if (is_steady_state) {
+            steady_state_total_count_++;
+
+            record_prior_aborted_attempts(attempt_count);
+            steady_state_attempt_stats_[attempt_count].total_attempts++;
+            steady_state_attempt_stats_[attempt_count].aborted_attempts++;
+
+            steady_state_attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
+        }
+    }
+
+    void RecordInFlight(double start_ts, int attempt_count, bool is_steady_state) {
+        if (attempt_count > 1) {
+            all_attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
+        }
+
+        if (is_steady_state) {
+            steady_state_total_count_++;
+            steady_state_in_flight_count_++;
+
+            record_prior_aborted_attempts(attempt_count);
+            if (attempt_count > 1) {
+                steady_state_attempt_1_txn_abort_datapoints_.push_back(DataPoint{start_ts, 1.0});
+            }
+        }
+    }
+
+    // Performance & trend calculation methods
+    double GetAverageLatencyMs() const {
+        if (avg_latency_ != -1.0) return avg_latency_;
+
+        if (steady_state_completed_datapoints_.empty()) {
+            avg_latency_ = 0.0;
+            return avg_latency_;
+        }
+
+        double sum = 0.0;
+        for (const auto& pt : steady_state_completed_datapoints_) {
+            sum += pt.value;
+        }
+        avg_latency_ = sum / static_cast<double>(steady_state_completed_datapoints_.size());
+        return avg_latency_;
+    }
 
     void ComputePercentiles() const {
-        if (percentiles_computed_) return;
-        PercentileCalculator calc(steady_state_completed_latencies_);
-        p25_ = calc.GetPercentile(25.0);
-        p50_ = calc.GetPercentile(50.0);
-        p75_ = calc.GetPercentile(75.0);
-        p90_ = calc.GetPercentile(90.0);
-        p99_ = calc.GetPercentile(99.0);
-        p100_ = calc.GetPercentile(100.0);
+        if (p25_ != -1.0) return; // Cached
 
-        if (!steady_state_completed_latencies_.empty()) {
-            double sum = 0.0;
-            for (double l : steady_state_completed_latencies_) sum += l;
-            avg_latency_ = sum / static_cast<double>(steady_state_completed_latencies_.size());
+        if (steady_state_completed_datapoints_.empty()) {
+            p25_ = p50_ = p75_ = p90_ = p99_ = p100_ = -1.0;
+            return;
         }
-        percentiles_computed_ = true;
+
+        std::vector<double> latencies;
+        latencies.reserve(steady_state_completed_datapoints_.size());
+        for (const auto& pt : steady_state_completed_datapoints_) {
+            latencies.push_back(pt.value);
+        }
+        std::sort(latencies.begin(), latencies.end());
+
+        auto calc_percentile = [&](double pct) -> double {
+            if (latencies.empty()) return -1.0;
+            if (pct <= 0.0) return latencies.front();
+            if (pct >= 100.0) return latencies.back();
+            double rank = (pct / 100.0) * (latencies.size() - 1);
+            size_t lower = static_cast<size_t>(std::floor(rank));
+            size_t upper = static_cast<size_t>(std::ceil(rank));
+            double weight = rank - lower;
+            return latencies[lower] * (1.0 - weight) + latencies[upper] * weight;
+        };
+
+        p25_ = calc_percentile(25.0);
+        p50_ = calc_percentile(50.0);
+        p75_ = calc_percentile(75.0);
+        p90_ = calc_percentile(90.0);
+        p99_ = calc_percentile(99.0);
+        p100_ = calc_percentile(100.0);
     }
 
-    double GetAverageLatencyMs() const { ComputePercentiles(); return avg_latency_; }
     double GetP25() const { ComputePercentiles(); return p25_; }
     double GetP50() const { ComputePercentiles(); return p50_; }
     double GetP75() const { ComputePercentiles(); return p75_; }
@@ -228,33 +244,53 @@ public:
     double GetP99() const { ComputePercentiles(); return p99_; }
     double GetP100() const { ComputePercentiles(); return p100_; }
 
+    /**
+     * @brief Computes latency and 1st-attempt abort rate trends on recorded steady-state data points.
+     */
+    void AnalyzeTrends() {
+        auto bucketed_latency = aggregate_into_time_buckets(steady_state_completed_datapoints_, 100.0);
+        is_latency_increasing_trend_ = is_significantly_increasing_time_aware(bucketed_latency);
+
+        auto bucketed_abort = aggregate_into_time_buckets(steady_state_attempt_1_txn_abort_datapoints_, 100.0);
+        is_abort_rate_increasing_trend_ = is_significantly_increasing_time_aware(bucketed_abort);
+    }
+
 private:
+    void record_prior_aborted_attempts(int attempt_count) {
+        for (int a = 1; a < attempt_count; ++a) {
+            steady_state_attempt_stats_[a].total_attempts++;
+            steady_state_attempt_stats_[a].aborted_attempts++;
+        }
+    }
+
     size_t category_index_{0};
     TxnCategory category_;
     double weight_{0.0};
 
+    size_t steady_state_total_count_{0};
+    size_t steady_state_completed_count_{0};
+    size_t steady_state_in_flight_count_{0};
+
+    std::map<int, AttemptStats> steady_state_attempt_stats_;
+
+    std::vector<DataPoint> steady_state_completed_datapoints_;
+    std::vector<DataPoint> steady_state_attempt_1_txn_abort_datapoints_;
+
     std::vector<DataPoint> all_completed_datapoints_;
-    std::vector<DataPoint> all_attempt1_abort_datapoints_;
-    std::map<int, AttemptStats> attempt_stats_map_;
-    std::vector<double> steady_state_completed_latencies_;
+    std::vector<DataPoint> all_attempt_1_txn_abort_datapoints_;
 
-    bool latency_trend_increasing_{false};
-    bool abort_trend_increasing_{false};
+    bool is_latency_increasing_trend_{false};
+    bool is_abort_rate_increasing_trend_{false};
 
-    mutable bool percentiles_computed_{false};
-    mutable double avg_latency_{0.0};
-    mutable double p25_{0.0};
-    mutable double p50_{0.0};
-    mutable double p75_{0.0};
-    mutable double p90_{0.0};
-    mutable double p99_{0.0};
-    mutable double p100_{0.0};
+    mutable double avg_latency_{-1.0};
+    mutable double p25_{-1.0};
+    mutable double p50_{-1.0};
+    mutable double p75_{-1.0};
+    mutable double p90_{-1.0};
+    mutable double p99_{-1.0};
+    mutable double p100_{-1.0};
 };
 
-/**
- * @brief Comprehensive simulation result container holding overall and per-category transaction statistics,
- *        steady-state window boundaries [t_start, t_end], convergence status, and CSV exporters.
- */
 class SimulationResult {
 public:
     SimulationResult() = default;
@@ -282,6 +318,7 @@ public:
         }
     }
 
+    // Property getters
     double GetTotalSimulationTimeMs() const { return total_simulation_time_ms_; }
     size_t GetTotalGeneratedTxns() const { return total_generated_txns_; }
     size_t GetTotalCompletedTxns() const { return total_completed_txns_; }
@@ -299,27 +336,38 @@ public:
     const std::vector<CategoryAnalysisResult>& GetCategoryResults() const { return category_results_; }
     std::vector<CategoryAnalysisResult>& GetCategoryResults() { return category_results_; }
 
+    /**
+     * @brief General Record method to process a transaction.
+     *
+     * Records full timeline data for all transactions and steady-state data for transactions within [t_start_, t_end_].
+     * Propagates the recording request to the corresponding CategoryAnalysisResult based on category_index.
+     *
+     * @param txn Transaction pointer to record.
+     */
     void Record(const std::shared_ptr<Transaction>& txn) {
         if (!txn) return;
         size_t cat_idx = txn->category_index;
         if (cat_idx >= category_results_.size()) return;
 
         auto& res = category_results_[cat_idx];
-        bool is_steady_state = (txn->start_timestamp >= t_start_ && txn->start_timestamp <= t_end_);
+        bool is_steady_state = (txn->original_start_timestamp >= t_start_ && txn->original_start_timestamp <= t_end_);
 
-        if (txn->status == TxnStatus::ABORTED) {
-            res.RecordAborted(txn->start_timestamp, txn->attempt_count, is_steady_state);
+        if (txn->is_aborted) {
+            res.RecordAborted(txn->original_start_timestamp, txn->attempt_count, is_steady_state);
             if (is_steady_state) total_aborted_txns_++;
         } else if (txn->end_timestamp.has_value()) {
-            double latency = txn->end_timestamp.value() - txn->start_timestamp;
-            res.RecordCompleted(txn->start_timestamp, latency, txn->attempt_count, is_steady_state);
+            double latency = txn->end_timestamp.value() - txn->original_start_timestamp;
+            res.RecordCompleted(txn->original_start_timestamp, latency, txn->attempt_count, is_steady_state);
             if (is_steady_state) total_completed_txns_++;
         } else {
-            res.RecordInFlight(txn->start_timestamp, txn->attempt_count, is_steady_state);
+            res.RecordInFlight(txn->original_start_timestamp, txn->attempt_count, is_steady_state);
             if (is_steady_state) total_in_flight_txns_++;
         }
     }
 
+    /**
+     * @brief Finalizes trend analysis for each transaction category.
+     */
     void FinalizeAnalysis() {
         for (auto& res : category_results_) {
             res.AnalyzeTrends();
@@ -327,9 +375,11 @@ public:
     }
 
     bool ExportCsvForPlotting(const std::string& csv_filepath) const {
-        constexpr double kPlotBucketSizeMs = 100.0;
         std::ofstream file(csv_filepath);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            std::cerr << "Failed to open CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
 
         file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms\n";
 
@@ -420,7 +470,10 @@ public:
     bool ExportLatenciesCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            std::cerr << "Failed to open latencies CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
 
         if (needs_header) {
             file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
@@ -452,7 +505,10 @@ public:
     bool ExportAbortRatesCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            std::cerr << "Failed to open abort rates CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
 
         if (needs_header) {
             file << "workload,txn_index,attempt,abort_probability\n";
@@ -489,32 +545,66 @@ public:
     bool ExportThroughputCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            std::cerr << "Failed to open throughput CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
 
         if (needs_header) {
-            file << "workload,txn_index,throughput\n";
+            file << "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate\n";
+        }
+
+        if (abort_rate_is_saturated_) {
+            double sum_weights = 0.0;
+            for (const auto& cat_res : category_results_) {
+                sum_weights += cat_res.GetWeight();
+            }
+            for (const auto& cat_res : category_results_) {
+                double proportion = (sum_weights > 0.0) ? (cat_res.GetWeight() / sum_weights) : 0.0;
+                double expected_throughput = arrival_rate_txns_per_sec_ * proportion;
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << 0.0 << ","
+                     << expected_throughput << ","
+                     << 0.0 << "\n";
+            }
+            file << workload_name << ",total,0.0," << arrival_rate_txns_per_sec_ << ",0.0\n";
+            file.close();
+            return true;
         }
 
         double duration_sec = (t_end_ - t_start_) / 1000.0;
-
-        if (abort_rate_is_saturated_ || duration_sec <= 0.0) {
-            for (const auto& cat_res : category_results_) {
-                file << workload_name << "," << cat_res.GetCategoryIndex() << ",0\n";
-            }
-            file << workload_name << ",total,0\n";
-        } else {
-            double total_throughput = 0.0;
-            for (const auto& cat_res : category_results_) {
-                size_t comp_count = 0;
-                for (const auto& [att, stat] : cat_res.GetSteadyStateAttemptStats()) {
-                    comp_count += stat.GetSteadyStateCompletedCount();
-                }
-                double tp = static_cast<double>(comp_count) / duration_sec;
-                total_throughput += tp;
-                file << workload_name << "," << cat_res.GetCategoryIndex() << "," << tp << "\n";
-            }
-            file << workload_name << ",total," << total_throughput << "\n";
+        double sum_weights = 0.0;
+        for (const auto& cat_res : category_results_) {
+            sum_weights += cat_res.GetWeight();
         }
+
+        for (const auto& cat_res : category_results_) {
+            double cat_throughput = (duration_sec > 0.0) ? (static_cast<double>(cat_res.GetSteadyStateCompletedCount()) / duration_sec) : 0.0;
+            double proportion = (sum_weights > 0.0) ? (cat_res.GetWeight() / sum_weights) : 0.0;
+            double expected_throughput = arrival_rate_txns_per_sec_ * proportion;
+            double completion_rate = (expected_throughput > 0.0) ? (cat_throughput / expected_throughput) : 0.0;
+
+            assert(completion_rate <= 10 && "Category completion rate must not exceed 10.0");
+
+            file << workload_name << ","
+                 << cat_res.GetCategoryIndex() << ","
+                 << cat_throughput << ","
+                 << expected_throughput << ","
+                 << completion_rate << "\n";
+        }
+
+        double total_throughput = (duration_sec > 0.0) ? (static_cast<double>(total_completed_txns_) / duration_sec) : 0.0;
+        double total_expected_throughput = arrival_rate_txns_per_sec_;
+        double total_completion_rate = (total_expected_throughput > 0.0) ? (total_throughput / total_expected_throughput) : 0.0;
+
+        assert(total_completion_rate <= 1.5 && "Total completion rate must not exceed 1.5");
+
+        file << workload_name << ","
+             << "total" << ","
+             << total_throughput << ","
+             << total_expected_throughput << ","
+             << total_completion_rate << "\n";
 
         file.close();
         return true;
@@ -523,7 +613,10 @@ public:
     bool ExportStatusCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            std::cerr << "Failed to open status CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
 
         if (needs_header) {
             file << "workload,status\n";
@@ -541,27 +634,38 @@ public:
         return true;
     }
 
-    bool ExportStabilityTxnsCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+    bool ExportStabilityTxnCountsCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            std::cerr << "Failed to open stability txn counts CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
 
         if (needs_header) {
-            file << "workload,txn_index,txns_in_stability_window\n";
+            file << "workload,txn_index,total_txns,completed_txns\n";
         }
 
         for (const auto& cat_res : category_results_) {
-            size_t txns_in_window = 0;
-            if (!abort_rate_is_saturated_) {
-                for (const auto& [attempt_num, stat] : cat_res.GetSteadyStateAttemptStats()) {
-                    txns_in_window += stat.GetSteadyStateTotalCount();
-                }
+            if (is_converged_) {
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << cat_res.GetSteadyStateTotalCount() << ","
+                     << cat_res.GetSteadyStateCompletedCount() << "\n";
+            } else {
+                file << workload_name << ","
+                     << cat_res.GetCategoryIndex() << ","
+                     << -1 << ","
+                     << -1 << "\n";
             }
-            file << workload_name << "," << cat_res.GetCategoryIndex() << "," << txns_in_window << "\n";
         }
 
         file.close();
         return true;
+    }
+
+    bool ExportStabilityTxnsCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        return ExportStabilityTxnCountsCsv(csv_filepath, workload_name);
     }
 
 private:
@@ -574,10 +678,10 @@ private:
 
     double t_start_{0.0};
     double t_end_{0.0};
-
     double arrival_rate_txns_per_sec_{0.0};
-    bool abort_rate_is_saturated_{false};
+
     bool is_converged_{false};
+    bool abort_rate_is_saturated_{false};
 
     std::vector<CategoryAnalysisResult> category_results_;
 };
