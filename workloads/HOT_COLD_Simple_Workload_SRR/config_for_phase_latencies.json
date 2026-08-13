@@ -5,7 +5,7 @@
     "compute_time_ms": 6,
     "wrtt_ms": 100
   },
-  "latency_phases_output_filepath": "latency_phases_results.csv",
+  "latency_phases_output_filepath": "cockroach_latency_phases_results.csv",
   "workload_filepaths": [
     "simple_workload_1tps_100hot_0MR.json",
     "simple_workload_1tps_1000hot_0MR.json",
@@ -134,6 +134,6 @@
     "simple_workload_10000tps_1000000hot_50MR.json"
   ],
   "models": [
-    "SpannerNetworkingOnly"
+    "CockroachNetworkingOnly"
   ]
 }
