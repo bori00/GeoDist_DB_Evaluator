@@ -94,7 +94,7 @@ public:
     double GetReadRefreshLatency(const TxnPtr& txn) const;
 
     // Run simulation with stopping criteria and return SimulationResult
-    SimulationResult Run(double max_time_cutoff_ms = 30000.0);
+    SimulationResult Run(double max_time_cutoff_ms = -1.0);
 
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();

@@ -7,7 +7,25 @@
 Simulator::Simulator() : workload_(), cc_(workload_.seed) {}
 
 Simulator::Simulator(Workload workload)
-    : workload_(std::move(workload)), cc_(workload_.seed) {}
+    : workload_(std::move(workload)), cc_(workload_.seed) {
+    if (workload_.kTxnPerSecond > 0.0) {
+        stability_interval_ms = std::max((100.0 / workload_.kTxnPerSecond) * 1000.0, 5000.0);
+    }
+    check_interim_time_ms = stability_interval_ms / 5.0;
+    check_abort_rate_saturation_ms = stability_interval_ms / 5.0;
+
+    double min_weight = 1.0;
+    for (const auto& cat_pair : workload_.categories) {
+        if (cat_pair.second > 0.0 && cat_pair.second < min_weight) {
+            min_weight = cat_pair.second;
+        }
+    }
+
+    if (workload_.kTxnPerSecond > 0.0 && min_weight > 0.0) {
+        double req_cutoff = (kMinTxnsPerCategoryInStabilityWindow * 3.0) / (min_weight * workload_.kTxnPerSecond) * 1000.0;
+        max_simulation_time_cutoff_ms = std::max(30000.0, req_cutoff);
+    }
+}
 
 double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
     if (!txn) {
