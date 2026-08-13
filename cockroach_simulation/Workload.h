@@ -352,7 +352,7 @@ public:
 private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
-    mutable TxnId next_txn_id_{1};
+    mutable TxnId next_txn_id_{0};
 
     void init_distribution() {
         std::vector<double> weights;

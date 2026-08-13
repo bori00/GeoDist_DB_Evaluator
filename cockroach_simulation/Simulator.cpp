@@ -25,6 +25,11 @@ Simulator::Simulator(Workload workload)
         double req_cutoff = (kMinTxnsPerCategoryInStabilityWindow * 3.0) / (min_weight * workload_.kTxnPerSecond) * 1000.0;
         max_simulation_time_cutoff_ms = std::max(kDefaultMaxSimulationTimeCutoffMs, req_cutoff);
     }
+
+    if (workload_.kTxnPerSecond > 0.0) {
+        size_t est_txns = static_cast<size_t>(workload_.kTxnPerSecond * (max_simulation_time_cutoff_ms / 1000.0) * 1.2);
+        transactions_.reserve(est_txns);
+    }
 }
 
 double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
@@ -141,12 +146,10 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
         auto retry_txn = std::make_shared<Transaction>(
             txn->CreateRetryTxn(event_time_ms, workload_.max_clock_offset_ms)
         );
-        auto it = std::find(transactions_.begin(), transactions_.end(), txn);
-        if (it != transactions_.end()) {
-            *it = retry_txn;
-        } else {
-            transactions_.push_back(retry_txn);
+        if (txn->txn_id >= transactions_.size() || transactions_[txn->txn_id] != txn) {
+            throw std::runtime_error("Transaction ID index mismatch in AbortTransaction for txn_id " + std::to_string(txn->txn_id));
         }
+        transactions_[txn->txn_id] = retry_txn;
 
         double p1_latency = retry_txn->category.no_contention_phase_1;
         ScheduleEvent(event_time_ms + p1_latency, EventType::REQUEST_READ, retry_txn);
