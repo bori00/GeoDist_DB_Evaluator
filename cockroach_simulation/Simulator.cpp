@@ -315,10 +315,10 @@ double Simulator::GetLowestActiveTxnTimestamp() const {
 }
 
 void Simulator::CheckAndRunMVCCGarbageCollection() {
-    double lowest_active_ts = GetLowestActiveTxnTimestamp();
-    if (lowest_active_ts - last_mvcc_gc_watermark_ts_ >= kMvccGcWatermarkIntervalMs) {
+    if (current_time_ms_ - last_mvcc_gc_watermark_ts_ >= kMvccGcWatermarkIntervalMs) {
+        double lowest_active_ts = GetLowestActiveTxnTimestamp();
         cc_.GarbageCollectMVCC(lowest_active_ts);
-        last_mvcc_gc_watermark_ts_ = lowest_active_ts;
+        last_mvcc_gc_watermark_ts_ = current_time_ms_;
     }
 }
 
@@ -566,6 +566,7 @@ SimulationResult Simulator::Run(double max_time_cutoff_ms) {
         }
 
         if (current_time_ms_ >= next_check_time_ms) {
+            std::cout << current_time_ms_ << std::endl;
             double t_res = GetTResolvedUpTo();
             if (t_res >= check_abort_rate_saturation_ms) {
                 double sat_start = t_res - check_abort_rate_saturation_ms;
