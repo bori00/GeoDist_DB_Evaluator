@@ -532,8 +532,8 @@ SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_
     return result;
 }
 
-SimulationResult Simulator::Run(double max_time_cutoff_ms) {
-    double cutoff = (max_time_cutoff_ms >= 0.0) ? max_time_cutoff_ms : max_simulation_time_cutoff_ms;
+SimulationResult Simulator::Run() {
+    double cutoff = max_simulation_time_cutoff_ms;
     double next_check_time_ms = check_interim_time_ms;
     bool is_saturated = false;
     bool is_converged = false;

@@ -122,15 +122,6 @@ private:
     double GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const;
 
     /**
-     * @brief Constructs SimulationResult object and records transaction stats across steady-state window [t_start, t_end].
-     */
-    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
-
-public:
-    Simulator();
-    explicit Simulator(Workload workload);
-
-    /**
      * @brief Computes the lowest active HLC commit timestamp (`txn->commit_timestamp`) among all ACTIVE transactions.
      *        Used as the watermark boundary for safe MVCC history garbage collection.
      */
@@ -139,10 +130,18 @@ public:
     // Determines read refresh latency based on transaction read locality (local vs remote)
     double GetReadRefreshLatency(const TxnPtr& txn) const;
 
-    // Run simulation with stopping criteria and return SimulationResult
-    SimulationResult Run(double max_time_cutoff_ms = -1.0);
-
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
 
+    /**
+     * @brief Constructs SimulationResult object and records transaction stats across steady-state window [t_start, t_end].
+     */
+    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
+
+public:
+    Simulator();
+    explicit Simulator(Workload workload);
+
+    // Run simulation with stopping criteria and return SimulationResult
+    SimulationResult Run();
 };
