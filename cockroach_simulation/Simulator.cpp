@@ -364,7 +364,7 @@ bool Simulator::CheckAbortRateSaturation(double default_window_start, double win
 
         if (total >= kMinTxnsPerCategoryInSaturationWindow) {
             double rate = static_cast<double>(aborted) / static_cast<double>(total);
-            if (rate > 0.99) {
+            if (rate >= saturation_abort_rate_threshold) {
                 return true;
             }
         }
@@ -555,7 +555,7 @@ SimulationResult Simulator::Run() {
                     t_start = 0.0;
                     t_end = current_time_ms_;
                     stopped = true;
-                    std::cout << "[SATURATION] Abort rate > 0.99 over last " << check_abort_rate_saturation_ms
+                    std::cout << "[SATURATION] Abort rate >= " << saturation_abort_rate_threshold << " over last " << check_abort_rate_saturation_ms
                               << "ms at simulation time " << current_time_ms_ << "ms. Stopping simulation.\n";
                     break;
                 }

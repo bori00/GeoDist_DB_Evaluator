@@ -83,6 +83,7 @@ private:
     double stability_interval_ms{5000.0};
     double check_abort_rate_saturation_ms{5000.0};
     double check_interim_time_ms{1000.0};
+    double saturation_abort_rate_threshold{0.975}; //TODO(bori00): set back to 0.99 and run for longer
     double max_simulation_time_cutoff_ms{kDefaultMaxSimulationTimeCutoffMs};
     size_t kMinTxnsPerCategoryInSaturationWindow{25};
     size_t kMinTxnsPerCategoryInStabilityWindow{20};
