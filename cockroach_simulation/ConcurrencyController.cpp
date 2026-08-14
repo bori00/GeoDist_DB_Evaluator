@@ -107,9 +107,7 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
     // Read succeeds in region_id! Record successfully read keys for region_id
     for (const auto& key : txn->read_keys) {
         if (key.region == region_id) {
-            if (std::find(txn->successfully_read_keys.begin(), txn->successfully_read_keys.end(), key) == txn->successfully_read_keys.end()) {
-                txn->successfully_read_keys.push_back(key);
-            }
+            txn->successfully_read_keys.insert(key);
         }
     }
 
@@ -330,7 +328,16 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
                 // Erase finalized_txn from all regional blocker sets for dep_txn
                 for (auto& [reg_id, reg_blockers] : info.regional_blockers) {
-                    reg_blockers.erase(finalized_txn);
+                    if (reg_blockers.erase(finalized_txn) > 0) {
+                        // If all blockers in this region are finalized, mark its keys as successfully read
+                        if (reg_blockers.empty()) {
+                            for (const auto& key : dep_txn->read_keys) {
+                                if (key.region == reg_id) {
+                                    dep_txn->successfully_read_keys.insert(key);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (!info.IsBlocked()) {

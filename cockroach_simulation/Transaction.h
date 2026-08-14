@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <unordered_set>
 #include <string>
 #include <optional>
 #include "Key.h"
@@ -54,7 +55,7 @@ public:
     const std::vector<Key> read_keys;
     const std::vector<Key> write_keys;
     const std::vector<uint32_t> write_regions;
-    std::vector<Key> successfully_read_keys; // Keys successfully read prior to current step
+    std::unordered_set<Key> successfully_read_keys; // Keys successfully read prior to current step
     
     int attempt_count{1};
     
