@@ -195,12 +195,10 @@ bool Simulator::Step() {
                 // Re-evaluate RequestRead at new timestamp
                 auto reeval_res = cc_.RequestRead(txn);
                 if (reeval_res.has_value()) {
-                    if (reeval_res->status == TxnEventStatus::READ_SUCCESS) {
-                        HandleStatusChange(*reeval_res, current_time_ms_);
-                    } else if (reeval_res->status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
+                    if (reeval_res->status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
                         // CockroachDB rule: A second timestamp push during read phase triggers an ABORT!
                         AbortTransaction(txn, current_time_ms_);
-                    } else if (reeval_res->status == TxnEventStatus::ABORTED) {
+                    } else {
                         HandleStatusChange(*reeval_res, current_time_ms_);
                     }
                 }
