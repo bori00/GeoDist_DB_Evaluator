@@ -44,19 +44,16 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn, bool is_for_write) co
     return workload_.in_region_read_time_ms;
 }
 
-void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id, uint32_t read_refresh_for_write_count) {
+void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, const Key& key, uint32_t read_refresh_for_write_count) {
     Event evt;
     evt.timestamp_ms = timestamp_ms;
-    if (type == EventType::REQUEST_WRITE_INTENT) {
-        // Add a random delay between 0 and 5 ms to see how many deadlocks are formed
-        std::uniform_real_distribution<double> dist(0.0, 5.0);
-        evt.timestamp_ms += dist(rng_);
-    }
+    std::uniform_int_distribution<uint64_t> dist;
+    evt.random_priority = dist(rng_);
     evt.event_id = next_event_id_++;
     evt.type = type;
     evt.txn = txn;
     evt.target_timestamp = target_timestamp;
-    evt.region_id = region_id;
+    evt.key = key;
     evt.read_refresh_for_write_count = read_refresh_for_write_count;
     event_queue_.push(evt);
 }
@@ -79,23 +76,23 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
         }
 
         // Read-Write Transaction transitions to Write Phase
-        change.txn->completed_write_regions_count = 0;
+        change.txn->completed_write_keys_count = 0;
 
         double marked_delay = change.txn->category.read_timestamp_marked;
 
         bool is_multi_region_write = (change.txn->write_regions.size() > 1);
 
-        for (uint32_t reg_id : change.txn->write_regions) {
+        for (const auto& key : change.txn->write_keys) {
             double arrival_delay = marked_delay;
             // Home region write intent arrives 0.5 WRTT earlier than remote regions for multi-region transactions
-            if (is_multi_region_write && reg_id == change.txn->home_region_id) {
+            if (is_multi_region_write && key.region == change.txn->home_region_id) {
                 arrival_delay = std::max(0.0, marked_delay - 0.5 * workload_.wrtt_ms);
             }
             ScheduleEvent(event_time_ms + arrival_delay,
                           EventType::REQUEST_WRITE_INTENT,
                           change.txn,
                           0.0,
-                          reg_id,
+                          key,
                           change.txn->read_refresh_for_write_count);
         }
     } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
@@ -110,8 +107,8 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
                       EventType::REQUEST_READ_REFRESH_WRITE,
                       change.txn,
                       change.new_pushed_timestamp);
-    } else if (change.status == TxnEventStatus::WRITE_SUCCESS_IN_REGION) {
-        change.txn->completed_write_regions_count++;
+    } else if (change.status == TxnEventStatus::WRITE_SUCCESS_ON_KEY) {
+        change.txn->completed_write_keys_count++;
         if (change.txn->IsWritePhaseComplete()) {
             double write_stored_delay = change.txn->category.write_intent_stored;
             ScheduleEvent(event_time_ms + write_stored_delay,
@@ -218,7 +215,7 @@ bool Simulator::Step() {
                 // Outdated write request from an earlier epoch invalidated by a read refresh for write
                 break;
             }
-            auto write_changes = cc_.RequestWrite(txn, evt.region_id);
+            auto write_changes = cc_.RequestWrite(txn, evt.key);
             for (const auto& change : write_changes) {
                 HandleStatusChange(change, current_time_ms_);
             }
@@ -238,10 +235,10 @@ bool Simulator::Step() {
                 }
 
                 txn->commit_timestamp = evt.target_timestamp;
-                txn->completed_write_regions_count = 0;
+                txn->completed_write_keys_count = 0;
 
-                for (uint32_t reg_id : txn->write_regions) {
-                    auto write_changes = cc_.RequestWrite(txn, reg_id);
+                for (const auto& key : txn->write_keys) {
+                    auto write_changes = cc_.RequestWrite(txn, key);
                     for (const auto& change : write_changes) {
                         if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE) {
                             AbortTransaction(txn, current_time_ms_);

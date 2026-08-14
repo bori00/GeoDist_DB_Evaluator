@@ -17,7 +17,7 @@
 enum class TxnEventStatus {
     READ_SUCCESS,                  ///< Read request succeeded without encountering uncommitted write intents or timestamp pushes.
     READ_REFRESH_NEEDED_FOR_READ,  ///< Read encountered a higher timestamp write; read refresh validation is required.
-    WRITE_SUCCESS_IN_REGION,                 ///< Write intent successfully acquired/placed on key region.
+    WRITE_SUCCESS_ON_KEY,                   ///< Write intent successfully acquired/placed on key.
     READ_REFRESH_NEEDED_FOR_WRITE, ///< Write intent placement encountered conflict; read refresh validation is required.
     ABORTED                        ///< Transaction aborted due to deadlock or failed read refresh.
 };
@@ -36,12 +36,11 @@ struct TxnStatusChange {
 };
 
 /**
- * @brief Information about a transaction stalled waiting for write intent lock release in a specific region.
+ * @brief Information about a transaction stalled waiting for write intent lock release on a key.
  */
-struct BlockedTxnInfo {
+struct BlockedWriteInfo {
     std::weak_ptr<Transaction> txn;             ///< Weak pointer to stalled transaction.
-    uint32_t region_id{0};                      ///< Region ID where write intent stall occurred.
-    int remaining_blockers_count{0};            ///< Number of active blocking transactions held.
+    Key key;                                    ///< Key where write intent stall occurred.
 };
 
 /**
@@ -87,7 +86,7 @@ struct KeyData {
 /**
  * @brief Concurrency Controller implementing CockroachDB serializable MVCC and SSI write-intent locking.
  * 
- * Tracks global `key_table_` MVCC histories, maintains read/write dependency graphs (`read_blocked_txns_`, `write_blocked_txns_`),
+ * Tracks global `key_table_` MVCC histories, maintains read/write dependency graphs (`read_blocked_txns_`, `write_dependents_of_`),
  * detects cycles using `deadlock_detector_`, and performs periodic MVCC garbage collection.
  */
 class ConcurrencyController {
@@ -101,9 +100,8 @@ private:
     std::unordered_map<TxnPtr, ReadBlockedTxnInfo> read_blocked_txns_;
     std::unordered_map<TxnPtr, std::unordered_map<TxnId, std::weak_ptr<Transaction>>> read_dependents_of_;
 
-    /// Dependency tracking for WRITE stalls (handled per region: region_id -> map).
-    std::unordered_map<uint32_t, std::unordered_map<TxnPtr, BlockedTxnInfo>> write_blocked_txns_;
-    std::unordered_map<uint32_t, std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>>> write_dependents_of_;
+    /// Dependency tracking for WRITE stalls: mapping blocker transaction -> list of blocked (txn, key) pairs
+    std::unordered_map<TxnPtr, std::vector<BlockedWriteInfo>> write_dependents_of_;
 
     /// Counter for aborts caused by deadlock cycle detection.
     size_t deadlock_aborts_count_{0};
@@ -118,8 +116,8 @@ public:
     // Global RequestRead across all regions present in txn->read_keys
     std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn);
 
-    // Regional RequestWrite: executes RequestWrite for write keys in region_id
-    std::vector<TxnStatusChange> RequestWrite(const TxnPtr& txn, uint32_t region_id);
+    // Per-key RequestWrite: executes RequestWrite for a specific key
+    std::vector<TxnStatusChange> RequestWrite(const TxnPtr& txn, const Key& key);
 
     // Verifies whether Read Refresh is successful for txn up to target_timestamp.
     // Checks if any writes occurred on txn's read_keys in (txn->commit_timestamp, target_timestamp].

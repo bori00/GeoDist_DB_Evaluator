@@ -28,16 +28,21 @@ enum class EventType {
  */
 struct Event {
     double timestamp_ms{0.0};    ///< Scheduled simulation time in milliseconds when event triggers.
+    uint64_t random_priority{0}; ///< Uniform random tie-breaker for events scheduled at the exact same timestamp.
     uint64_t event_id{0};        ///< Monotonically increasing unique tie-breaker ID for deterministic event order.
     EventType type{EventType::TXN_DISPATCH}; ///< Event type discriminator.
     TxnPtr txn{nullptr};         ///< Pointer to target transaction instance associated with this event.
+    Key key;                     ///< Target database Key for key-specific write intent requests.
     double target_timestamp{0.0};///< Target pushed timestamp for read refresh validation events.
-    uint32_t region_id{0};       ///< Target database region ID for region-specific write intent requests.
+    uint32_t region_id{0};       ///< Target database region ID for legacy/compatibility if needed.
     uint32_t read_refresh_for_write_count{0}; ///< Generation tag to invalidate obsolete write events in O(1).
 
     bool operator>(const Event& other) const {
         if (timestamp_ms != other.timestamp_ms) {
             return timestamp_ms > other.timestamp_ms;
+        }
+        if (random_priority != other.random_priority) {
+            return random_priority > other.random_priority;
         }
         return event_id > other.event_id;
     }
@@ -83,7 +88,7 @@ private:
     size_t kMinTxnsPerCategoryInStabilityWindow{20};
     size_t total_aborts_count_{0};
 
-    void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0, uint32_t read_refresh_for_write_count = 0);
+    void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, const Key& key = Key(), uint32_t read_refresh_for_write_count = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
     void CheckAndRunMVCCGarbageCollection();
     void AbortTransaction(const TxnPtr& txn, double event_time_ms);

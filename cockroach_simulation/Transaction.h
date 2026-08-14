@@ -60,13 +60,13 @@ public:
     int attempt_count{1};
     uint32_t read_refresh_for_write_count{0};
     
-    // Regional write phase completion tracking
-    const int total_write_regions_count{0};
-    int completed_write_regions_count{0};
+    // Per-key write phase completion tracking
+    const int total_write_keys_count{0};
+    int completed_write_keys_count{0};
 
     bool IsWritePhaseComplete() const {
-        return total_write_regions_count > 0 && 
-               completed_write_regions_count == total_write_regions_count;
+        return total_write_keys_count > 0 && 
+               completed_write_keys_count == total_write_keys_count;
     }
 
     Transaction CreateRetryTxn(double retry_timestamp, double max_clock_offset_ms = 500.0) const {
@@ -108,6 +108,6 @@ public:
           write_keys(std::move(w_keys)),
           write_regions(ExtractDistinctWriteRegions(write_keys)),
           attempt_count(attempt),
-          total_write_regions_count(static_cast<int>(write_regions.size())) {}
+          total_write_keys_count(static_cast<int>(write_keys.size())) {}
 };
 
