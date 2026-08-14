@@ -76,8 +76,10 @@ struct MvccValue {
  * @brief MVCC history record and reader timestamp tracking for a specific database Key.
  */
 struct KeyData {
-    /// Ordered map: timestamp -> MvccValue (stores both committed MVCC records and active write intents).
+    /// Ordered map: timestamp -> MvccValue (stores committed MVCC records only).
     std::map<double, MvccValue> mvcc_history;
+    /// Pointer to the single active transaction currently holding a write intent on this key, or nullptr if unlocked.
+    TxnPtr active_write_intent{nullptr};
     /// Timestamp of the latest reader on this key (used for timestamp pushing).
     double latest_read_timestamp{0.0};
 };
