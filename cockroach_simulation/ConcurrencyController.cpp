@@ -115,6 +115,12 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         return TxnStatusChange{txn, TxnEventStatus::ABORTED, 0.0};
     }
 
+    // Clear pending read refresh status when a new global readRequest is initiated
+    auto block_it = read_blocked_txns_.find(txn);
+    if (block_it != read_blocked_txns_.end()) {
+        block_it->second.is_read_refresh_requested = false;
+    }
+
     // Collect all distinct regions present in txn->read_keys
     std::vector<uint32_t> regions;
     for (const auto& key : txn->read_keys) {
@@ -143,6 +149,9 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
 
     // Priority 1: Read Refresh Needed in any region
     if (any_refresh_needed) {
+        ReadBlockedTxnInfo& info = read_blocked_txns_[txn];
+        info.txn = txn;
+        info.is_read_refresh_requested = true;
         return TxnStatusChange{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp};
     }
 
@@ -314,15 +323,11 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
                 ReadBlockedTxnInfo& info = block_it->second;
 
                 // Erase finalized_txn from all regional blocker sets for dep_txn
-                bool still_blocked = false;
                 for (auto& [reg_id, reg_blockers] : info.regional_blockers) {
                     reg_blockers.erase(finalized_txn);
-                    if (!reg_blockers.empty()) {
-                        still_blocked = true;
-                    }
                 }
 
-                if (!still_blocked) {
+                if (!info.IsBlocked()) {
                     read_blocked_txns_.erase(block_it);
 
                     // Re-evaluate global RequestRead when all read blockers across all regions resolve!

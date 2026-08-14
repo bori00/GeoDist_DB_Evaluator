@@ -51,8 +51,13 @@ struct ReadBlockedTxnInfo {
     std::weak_ptr<Transaction> txn;             ///< Weak pointer to stalled transaction.
     /// Region ID -> Set of active transactions blocking reads in that region.
     std::unordered_map<uint32_t, std::unordered_set<TxnPtr>> regional_blockers;
+    /// Flag indicating that a read refresh has been requested and is currently pending.
+    bool is_read_refresh_requested{false};
 
     bool IsBlocked() const {
+        if (is_read_refresh_requested) {
+            return true;
+        }
         for (const auto& [reg_id, blockers] : regional_blockers) {
             if (!blockers.empty()) return true;
         }
