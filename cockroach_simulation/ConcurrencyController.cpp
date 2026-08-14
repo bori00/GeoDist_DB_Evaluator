@@ -408,6 +408,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RemoveTxnWriteIntents(const 
         }
     }
 
+    // TODO: is it correct to pretend that the txn is finalised here?
     return OnTxnFinalized(txn);
 }
 

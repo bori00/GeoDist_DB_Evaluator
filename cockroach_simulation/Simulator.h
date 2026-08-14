@@ -33,6 +33,7 @@ struct Event {
     TxnPtr txn{nullptr};         ///< Pointer to target transaction instance associated with this event.
     double target_timestamp{0.0};///< Target pushed timestamp for read refresh validation events.
     uint32_t region_id{0};       ///< Target database region ID for region-specific write intent requests.
+    uint32_t read_refresh_for_write_count{0}; ///< Generation tag to invalidate obsolete write events in O(1).
 
     bool operator>(const Event& other) const {
         if (timestamp_ms != other.timestamp_ms) {
@@ -81,7 +82,7 @@ private:
     size_t kMinTxnsPerCategoryInSaturationWindow{25};
     size_t kMinTxnsPerCategoryInStabilityWindow{20};
 
-    void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0);
+    void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0, uint32_t read_refresh_for_write_count = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
     void CheckAndRunMVCCGarbageCollection();
     void AbortTransaction(const TxnPtr& txn, double event_time_ms);

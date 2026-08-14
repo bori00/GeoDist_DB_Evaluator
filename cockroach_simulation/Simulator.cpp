@@ -44,7 +44,7 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
     return workload_.in_region_read_time_ms;
 }
 
-void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id) {
+void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, uint32_t region_id, uint32_t read_refresh_for_write_count) {
     Event evt;
     evt.timestamp_ms = timestamp_ms;
     if (type == EventType::REQUEST_WRITE_INTENT) {
@@ -57,6 +57,7 @@ void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr&
     evt.txn = txn;
     evt.target_timestamp = target_timestamp;
     evt.region_id = region_id;
+    evt.read_refresh_for_write_count = read_refresh_for_write_count;
     event_queue_.push(evt);
 }
 
@@ -94,7 +95,8 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
                           EventType::REQUEST_WRITE_INTENT,
                           change.txn,
                           0.0,
-                          reg_id);
+                          reg_id,
+                          change.txn->read_refresh_for_write_count);
         }
     } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
         double refresh_delay = GetReadRefreshLatency(change.txn);
@@ -210,6 +212,10 @@ bool Simulator::Step() {
         }
 
         case EventType::REQUEST_WRITE_INTENT: {
+            if (evt.read_refresh_for_write_count != txn->read_refresh_for_write_count) {
+                // Outdated write request from an earlier epoch invalidated by a read refresh for write
+                break;
+            }
             auto write_changes = cc_.RequestWrite(txn, evt.region_id);
             for (const auto& change : write_changes) {
                 HandleStatusChange(change, current_time_ms_);
@@ -218,6 +224,7 @@ bool Simulator::Step() {
         }
 
         case EventType::REQUEST_READ_REFRESH_WRITE: {
+            txn->read_refresh_for_write_count++;
             bool refresh_ok = cc_.VerifyReadRefreshSuccessful(txn, evt.target_timestamp);
 
             if (refresh_ok) {

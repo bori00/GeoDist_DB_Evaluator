@@ -58,6 +58,7 @@ public:
     std::unordered_set<Key> successfully_read_keys; // Keys successfully read prior to current step
     
     int attempt_count{1};
+    uint32_t read_refresh_for_write_count{0};
     
     // Regional write phase completion tracking
     const int total_write_regions_count{0};
