@@ -128,8 +128,8 @@ private:
      */
     double GetLowestActiveTxnTimestamp() const;
 
-    // Determines read refresh latency based on transaction read locality (local vs remote)
-    double GetReadRefreshLatency(const TxnPtr& txn) const;
+    // Determines read refresh latency based on transaction read/write locality (local vs remote)
+    double GetReadRefreshLatency(const TxnPtr& txn, bool is_for_write) const;
 
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();

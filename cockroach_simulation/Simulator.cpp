@@ -34,11 +34,11 @@ Simulator::Simulator(Workload workload)
     }
 }
 
-double Simulator::GetReadRefreshLatency(const TxnPtr& txn) const {
+double Simulator::GetReadRefreshLatency(const TxnPtr& txn, bool is_for_write) const {
     if (!txn) {
         throw std::invalid_argument("GetReadRefreshLatency called with nullptr transaction");
     }
-    if (!txn->category.is_read_local) {
+    if (!txn->category.is_read_local || (is_for_write && !txn->category.is_write_local)) {
         return workload_.wrtt_ms;
     }
     return workload_.in_region_read_time_ms;
@@ -99,13 +99,13 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
                           change.txn->read_refresh_for_write_count);
         }
     } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ) {
-        double refresh_delay = GetReadRefreshLatency(change.txn);
+        double refresh_delay = GetReadRefreshLatency(change.txn, /*is_for_write=*/false);
         ScheduleEvent(event_time_ms + refresh_delay,
                       EventType::REQUEST_READ_REFRESH_READ,
                       change.txn,
                       change.new_pushed_timestamp);
     } else if (change.status == TxnEventStatus::READ_REFRESH_NEEDED_FOR_WRITE) {
-        double refresh_delay = GetReadRefreshLatency(change.txn);
+        double refresh_delay = GetReadRefreshLatency(change.txn, /*is_for_write=*/true);
         ScheduleEvent(event_time_ms + refresh_delay,
                       EventType::REQUEST_READ_REFRESH_WRITE,
                       change.txn,
