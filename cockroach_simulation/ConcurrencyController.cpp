@@ -251,14 +251,9 @@ bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, doubl
 
         const KeyData& kd = it->second;
         auto upper_it = kd.mvcc_history.upper_bound(start_ts);
-        for (auto hist_it = upper_it; hist_it != kd.mvcc_history.end(); ++hist_it) {
-            double ts = hist_it->first;
-            if (ts <= target_timestamp) {
-                // Key read prior to push was updated in (commit_timestamp, target_timestamp] -> Read Refresh Fails!
-                return false;
-            } else {
-                break;
-            }
+        if (upper_it != kd.mvcc_history.end() && upper_it->first <= target_timestamp) {
+            // Key read prior to push was updated in (commit_timestamp, target_timestamp] -> Read Refresh Fails!
+            return false;
         }
     }
 
