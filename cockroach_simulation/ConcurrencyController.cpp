@@ -38,6 +38,24 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         return TxnStatusChange{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp};
     }
 
+    // If txn already had blockers recorded for this region, remove txn from their read_dependents_of_
+    auto block_txn_it = read_blocked_txns_.find(txn);
+    if (block_txn_it != read_blocked_txns_.end()) {
+        auto reg_it = block_txn_it->second.regional_blockers.find(region_id);
+        if (reg_it != block_txn_it->second.regional_blockers.end()) {
+            for (const auto& old_blocker : reg_it->second) {
+                auto dep_it = read_dependents_of_.find(old_blocker);
+                if (dep_it != read_dependents_of_.end()) {
+                    dep_it->second.erase(txn->txn_id);
+                    if (dep_it->second.empty()) {
+                        read_dependents_of_.erase(dep_it);
+                    }
+                }
+            }
+            reg_it->second.clear();
+        }
+    }
+
     std::unordered_set<TxnPtr> blockers;
 
     // 2. Only if no timestamp push is needed, check for stalling on lower uncommitted intents
@@ -58,24 +76,27 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         }
     }
 
-    // If uncommitted intents exist on read keys -> stall reader and register read dependencies
+    // If uncommitted intents exist on read keys in region_id -> stall reader and register read dependencies
     if (!blockers.empty()) {
-        BlockedTxnInfo info;
+        ReadBlockedTxnInfo& info = read_blocked_txns_[txn];
         info.txn = txn;
-        info.region_id = region_id;
-        info.remaining_blockers_count = static_cast<int>(blockers.size());
-
-        read_blocked_txns_[txn] = info;
+        info.regional_blockers[region_id] = blockers;
 
         for (const auto& blocker : blockers) {
-            read_dependents_of_[blocker].push_back(txn);
+            read_dependents_of_[blocker][txn->txn_id] = txn;
         }
 
         // Stalled transactions return std::nullopt (no client notification)
         return std::nullopt;
     }
 
-    // No timestamp push, no stall -> Read succeeds! Update latest_read_timestamp for keys in region_id
+    // No timestamp push, no stall in region_id!
+    // Clean up read_blocked_txns_ entry if txn is no longer blocked across any region
+    if (block_txn_it != read_blocked_txns_.end() && !block_txn_it->second.IsBlocked()) {
+        read_blocked_txns_.erase(block_txn_it);
+    }
+
+    // Read succeeds in region_id! Update latest_read_timestamp for keys in region_id
     for (const auto& key : txn->read_keys) {
         if (key.region == region_id) {
             KeyData& kd = key_table_[key];
@@ -282,7 +303,7 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
         auto dependents_copy = read_dep_it->second;
         read_dependents_of_.erase(read_dep_it);
 
-        for (const auto& weak_dep : dependents_copy) {
+        for (const auto& [dep_id, weak_dep] : dependents_copy) {
             auto dep_txn = weak_dep.lock();
             if (!dep_txn || dep_txn->GetStatus() == TxnStatus::ABORTED) {
                 continue;
@@ -290,13 +311,21 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
             auto block_it = read_blocked_txns_.find(dep_txn);
             if (block_it != read_blocked_txns_.end()) {
-                BlockedTxnInfo& info = block_it->second;
-                info.remaining_blockers_count--;
+                ReadBlockedTxnInfo& info = block_it->second;
 
-                if (info.remaining_blockers_count <= 0) {
+                // Erase finalized_txn from all regional blocker sets for dep_txn
+                bool still_blocked = false;
+                for (auto& [reg_id, reg_blockers] : info.regional_blockers) {
+                    reg_blockers.erase(finalized_txn);
+                    if (!reg_blockers.empty()) {
+                        still_blocked = true;
+                    }
+                }
+
+                if (!still_blocked) {
                     read_blocked_txns_.erase(block_it);
 
-                    // Re-evaluate global RequestRead when all read blockers resolve!
+                    // Re-evaluate global RequestRead when all read blockers across all regions resolve!
                     auto reeval_res = RequestRead(dep_txn);
                     if (reeval_res.has_value()) {
                         status_changes.push_back(*reeval_res);

@@ -36,12 +36,28 @@ struct TxnStatusChange {
 };
 
 /**
- * @brief Information about a transaction stalled waiting for lock/intent release.
+ * @brief Information about a transaction stalled waiting for write intent lock release in a specific region.
  */
 struct BlockedTxnInfo {
     std::weak_ptr<Transaction> txn;             ///< Weak pointer to stalled transaction.
     uint32_t region_id{0};                      ///< Region ID where write intent stall occurred.
     int remaining_blockers_count{0};            ///< Number of active blocking transactions held.
+};
+
+/**
+ * @brief Information about a transaction stalled waiting for READ lock/intent release across regions.
+ */
+struct ReadBlockedTxnInfo {
+    std::weak_ptr<Transaction> txn;             ///< Weak pointer to stalled transaction.
+    /// Region ID -> Set of active transactions blocking reads in that region.
+    std::unordered_map<uint32_t, std::unordered_set<TxnPtr>> regional_blockers;
+
+    bool IsBlocked() const {
+        for (const auto& [reg_id, blockers] : regional_blockers) {
+            if (!blockers.empty()) return true;
+        }
+        return false;
+    }
 };
 
 /**
@@ -74,9 +90,9 @@ private:
     /// Deadlock detector graph tracking transaction dependency cycles.
     DeadlockDetector deadlock_detector_;
 
-    /// Dependency tracking for READ stalls (handled globally across read keys).
-    std::unordered_map<TxnPtr, BlockedTxnInfo> read_blocked_txns_;
-    std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>> read_dependents_of_;
+    /// Dependency tracking for READ stalls (tracked per region in regional_blockers).
+    std::unordered_map<TxnPtr, ReadBlockedTxnInfo> read_blocked_txns_;
+    std::unordered_map<TxnPtr, std::unordered_map<TxnId, std::weak_ptr<Transaction>>> read_dependents_of_;
 
     /// Dependency tracking for WRITE stalls (handled per region: region_id -> map).
     std::unordered_map<uint32_t, std::unordered_map<TxnPtr, BlockedTxnInfo>> write_blocked_txns_;
