@@ -38,6 +38,14 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         return TxnStatusChange{txn, TxnEventStatus::READ_REFRESH_NEEDED_FOR_READ, max_pushed_timestamp};
     }
 
+    // Region requires no read refresh: mark latest read timestamp on every key in region_id (even if stalled)
+    for (const auto& key : txn->read_keys) {
+        if (key.region == region_id) {
+            KeyData& kd = key_table_[key];
+            kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->commit_timestamp);
+        }
+    }
+
     // If txn already had blockers recorded for this region, remove txn from their read_dependents_of_
     auto block_txn_it = read_blocked_txns_.find(txn);
     if (block_txn_it != read_blocked_txns_.end()) {
@@ -96,11 +104,9 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         read_blocked_txns_.erase(block_txn_it);
     }
 
-    // Read succeeds in region_id! Update latest_read_timestamp for keys in region_id
+    // Read succeeds in region_id! Record successfully read keys for region_id
     for (const auto& key : txn->read_keys) {
         if (key.region == region_id) {
-            KeyData& kd = key_table_[key];
-            kd.latest_read_timestamp = std::max(kd.latest_read_timestamp, txn->commit_timestamp);
             if (std::find(txn->successfully_read_keys.begin(), txn->successfully_read_keys.end(), key) == txn->successfully_read_keys.end()) {
                 txn->successfully_read_keys.push_back(key);
             }
