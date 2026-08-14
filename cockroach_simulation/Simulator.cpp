@@ -255,11 +255,28 @@ bool Simulator::Step() {
         }
 
         case EventType::REQUEST_COMMIT: {
-            txn->SetStatus(TxnStatus::COMMITTED);
             double commit_delay = txn->category.no_contention_phase_2;
             txn->end_timestamp = current_time_ms_ + commit_delay;
             txn->is_aborted = false;
+            txn->SetStatus(TxnStatus::STAGING);
 
+            double async_resolve_delay = (!txn->category.is_write_local) ? (0.5 * workload_.wrtt_ms) : 0.0;
+            if (async_resolve_delay > 0.0) {
+                ScheduleEvent(current_time_ms_ + async_resolve_delay,
+                              EventType::ASYNC_COMMIT_RESOLVE,
+                              txn);
+            } else {
+                txn->SetStatus(TxnStatus::COMMITTED);
+                auto resolved_changes = cc_.OnTxnFinalized(txn);
+                for (const auto& res_change : resolved_changes) {
+                    HandleStatusChange(res_change, current_time_ms_);
+                }
+            }
+            break;
+        }
+
+        case EventType::ASYNC_COMMIT_RESOLVE: {
+            txn->SetStatus(TxnStatus::COMMITTED);
             auto resolved_changes = cc_.OnTxnFinalized(txn);
             for (const auto& res_change : resolved_changes) {
                 HandleStatusChange(res_change, current_time_ms_);
@@ -280,7 +297,7 @@ bool Simulator::Step() {
 double Simulator::GetLowestActiveTxnTimestamp() const {
     double lowest_ts = current_time_ms_;
     for (const auto& txn : transactions_) {
-        if (txn && txn->GetStatus() == TxnStatus::ACTIVE) {
+        if (txn && (txn->GetStatus() == TxnStatus::ACTIVE || txn->GetStatus() == TxnStatus::STAGING)) {
             lowest_ts = std::min(lowest_ts, txn->commit_timestamp);
         }
     }
@@ -383,7 +400,7 @@ bool Simulator::CheckStabilityTrends(double window_start, double window_end) con
         if (txn->original_start_timestamp >= window_start && txn->original_start_timestamp <= window_end) {
             size_t c = txn->category_index;
             if (c < num_cats) {
-                if (txn->GetStatus() == TxnStatus::COMMITTED && txn->end_timestamp.has_value()) {
+                if ((txn->GetStatus() == TxnStatus::COMMITTED || txn->GetStatus() == TxnStatus::STAGING) && txn->end_timestamp.has_value()) {
                     double lat = txn->end_timestamp.value() - txn->original_start_timestamp;
                     cat_latencies[c].push_back(DataPoint{txn->original_start_timestamp, lat});
                     cat_aborts[c].push_back(DataPoint{txn->original_start_timestamp, txn->attempt_count > 1 ? 1.0 : 0.0});

@@ -220,7 +220,8 @@ add_executable(cockroach_eval_batch
         cockroach_simulation/ConcurrencyController.h
         cockroach_simulation/DeadlockDetector.h
         cockroach_simulation/Simulator.h
-        cockroach_simulation/SimulationResult.h)
+        cockroach_simulation/SimulationResult.h
+        cockroach_simulation/LockUtilisationCalculator.h)
 
 target_link_libraries(cockroach_eval_batch PRIVATE PkgConfig::JSONCPP)
 

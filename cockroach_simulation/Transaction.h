@@ -13,6 +13,7 @@ using TxnId = uint64_t;
 
 enum class TxnStatus {
     ACTIVE,
+    STAGING,
     COMMITTED,
     ABORTED
 };

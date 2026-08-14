@@ -19,7 +19,8 @@ enum class EventType {
     REQUEST_READ_REFRESH_READ,   ///< Transaction attempting read refresh after encountering a pushed timestamp on read.
     REQUEST_WRITE_INTENT,        ///< Transaction attempting to acquire/store write intents on target key regions.
     REQUEST_READ_REFRESH_WRITE,  ///< Transaction attempting read refresh after encountering write intent conflicts.
-    REQUEST_COMMIT,              ///< Transaction entering commit phase.
+    REQUEST_COMMIT,              ///< Transaction entering commit phase / STAGING state.
+    ASYNC_COMMIT_RESOLVE,        ///< Coordinator asynchronously resolving write locks (intents).
     TXN_ABORT                    ///< Aborting transaction and cleaning up write intents / dependency graph.
 };
 

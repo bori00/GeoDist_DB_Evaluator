@@ -34,7 +34,8 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         }
 
         // Also check if active write intent has higher timestamp within uncertainty window
-        if (kd.active_write_intent && kd.active_write_intent != txn && kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE) {
+        if (kd.active_write_intent && kd.active_write_intent != txn && 
+            (kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE || kd.active_write_intent->GetStatus() == TxnStatus::STAGING)) {
             double intent_ts = kd.active_write_intent->commit_timestamp;
             if (intent_ts > txn->commit_timestamp && intent_ts <= txn->uncertainty_window_end_ms_) {
                 max_pushed_timestamp = std::max(max_pushed_timestamp, intent_ts + 0.000001);
@@ -82,7 +83,8 @@ std::optional<TxnStatusChange> ConcurrencyController::RequestRead(const TxnPtr& 
         }
 
         KeyData& kd = key_table_[key];
-        if (kd.active_write_intent && kd.active_write_intent != txn && kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE) {
+        if (kd.active_write_intent && kd.active_write_intent != txn && 
+            (kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE || kd.active_write_intent->GetStatus() == TxnStatus::STAGING)) {
             if (kd.active_write_intent->commit_timestamp < txn->commit_timestamp) {
                 blockers.insert(kd.active_write_intent);
             }
@@ -206,7 +208,8 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
     KeyData& kd = key_table_[key];
 
     // 2. Check for Write-Write (WW) conflicts on active uncommitted write intent (at most 1 active intent per key)
-    if (kd.active_write_intent && kd.active_write_intent != txn && kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE) {
+    if (kd.active_write_intent && kd.active_write_intent != txn && 
+        (kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE || kd.active_write_intent->GetStatus() == TxnStatus::STAGING)) {
         const TxnPtr& writer = kd.active_write_intent;
         // Add Wait-For edge in DeadlockDetector
         auto aborts = deadlock_detector_.AddEdge(txn, writer);
