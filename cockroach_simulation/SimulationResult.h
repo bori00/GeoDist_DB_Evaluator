@@ -305,7 +305,9 @@ public:
                      bool abort_rate_is_saturated = false,
                      bool is_converged = false,
                      double t_completed_up_to_ms = 0.0,
-                     double t_resolved_up_to_ms = 0.0)
+                     double t_resolved_up_to_ms = 0.0,
+                     size_t total_aborts_count = 0,
+                     size_t deadlock_aborts_count = 0)
         : total_simulation_time_ms_(total_sim_time_ms),
           total_generated_txns_(total_gen_txns),
           restart_aborted_txns_(restart_aborted),
@@ -315,7 +317,9 @@ public:
           abort_rate_is_saturated_(abort_rate_is_saturated),
           is_converged_(is_converged),
           t_completed_up_to_(t_completed_up_to_ms),
-          t_resolved_up_to_(t_resolved_up_to_ms) {
+          t_resolved_up_to_(t_resolved_up_to_ms),
+          total_aborts_count_(total_aborts_count),
+          deadlock_aborts_count_(deadlock_aborts_count) {
         category_results_.reserve(categories.size());
         for (size_t i = 0; i < categories.size(); ++i) {
             category_results_.emplace_back(i, categories[i].first, categories[i].second);
@@ -330,6 +334,12 @@ public:
     size_t GetTotalInFlightTxns() const { return total_in_flight_txns_; }
     bool GetRestartAbortedTxns() const { return restart_aborted_txns_; }
     double GetArrivalRateTxnsPerSec() const { return arrival_rate_txns_per_sec_; }
+    size_t GetTotalAbortsCount() const { return total_aborts_count_; }
+    size_t GetDeadlockAbortsCount() const { return deadlock_aborts_count_; }
+    double GetDeadlockAbortPercentage() const {
+        if (total_aborts_count_ == 0) return 0.0;
+        return (static_cast<double>(deadlock_aborts_count_) / static_cast<double>(total_aborts_count_));
+    }
 
     double GetTStart() const { return t_start_; }
     double GetTEnd() const { return t_end_; }
@@ -678,6 +688,27 @@ public:
         return ExportStabilityTxnCountsCsv(csv_filepath, workload_name);
     }
 
+    bool ExportDeadlockAbortsCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open deadlock aborts CSV file for writing: " << csv_filepath << std::endl;
+            return false;
+        }
+
+        if (needs_header) {
+            file << "workload,total_aborts,deadlock_aborts,deadlock_abort_percentage\n";
+        }
+
+        file << workload_name << ","
+             << total_aborts_count_ << ","
+             << deadlock_aborts_count_ << ","
+             << GetDeadlockAbortPercentage() << "\n";
+
+        file.close();
+        return true;
+    }
+
 private:
     double total_simulation_time_ms_{0.0};
     size_t total_generated_txns_{0};
@@ -694,6 +725,9 @@ private:
 
     bool is_converged_{false};
     bool abort_rate_is_saturated_{false};
+
+    size_t total_aborts_count_{0};
+    size_t deadlock_aborts_count_{0};
 
     std::vector<CategoryAnalysisResult> category_results_;
 };

@@ -81,6 +81,7 @@ private:
     double max_simulation_time_cutoff_ms{kDefaultMaxSimulationTimeCutoffMs};
     size_t kMinTxnsPerCategoryInSaturationWindow{25};
     size_t kMinTxnsPerCategoryInStabilityWindow{20};
+    size_t total_aborts_count_{0};
 
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, uint32_t region_id = 0, uint32_t read_refresh_for_write_count = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);

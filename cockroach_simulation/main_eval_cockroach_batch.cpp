@@ -98,10 +98,11 @@ std::set<std::string> LoadExistingEvaluatedWorkloads(const fs::path& dir_path) {
     std::set<std::string> tp_workloads = read_csv_workloads(dir_path / "throughput_results.csv");
     std::set<std::string> status_workloads = read_csv_workloads(dir_path / "status_results.csv");
     std::set<std::string> stab_txn_workloads = read_csv_workloads(dir_path / "stability_txns_results.csv");
+    std::set<std::string> deadlock_workloads = read_csv_workloads(dir_path / "deadlock_results.csv");
 
     std::set<std::string> evaluated;
     for (const auto& wl : lat_workloads) {
-        if (abort_workloads.count(wl) > 0 && tp_workloads.count(wl) > 0 && status_workloads.count(wl) > 0 && stab_txn_workloads.count(wl) > 0) {
+        if (abort_workloads.count(wl) > 0 && tp_workloads.count(wl) > 0 && status_workloads.count(wl) > 0 && stab_txn_workloads.count(wl) > 0 && deadlock_workloads.count(wl) > 0) {
             evaluated.insert(wl);
         }
     }
@@ -218,6 +219,7 @@ int main(int argc, char* argv[]) {
     FilterCSVToValidWorkloads(results_dir / "throughput_results.csv", valid_workload_names, "workload,txn_index,throughput");
     FilterCSVToValidWorkloads(results_dir / "status_results.csv", valid_workload_names, "workload,status");
     FilterCSVToValidWorkloads(results_dir / "stability_txns_results.csv", valid_workload_names, "workload,txn_index,txns_in_stability_window");
+    FilterCSVToValidWorkloads(results_dir / "deadlock_results.csv", valid_workload_names, "workload,total_aborts,deadlock_aborts,deadlock_abort_percentage");
 
     existing_workloads = LoadExistingEvaluatedWorkloads(results_dir);
 
@@ -251,6 +253,7 @@ int main(int argc, char* argv[]) {
             dummy_result.ExportThroughputCsv((results_dir / "throughput_results.csv").string(), name);
             dummy_result.ExportStatusCsv((results_dir / "status_results.csv").string(), name);
             dummy_result.ExportStabilityTxnsCsv((results_dir / "stability_txns_results.csv").string(), name);
+            dummy_result.ExportDeadlockAbortsCsv((results_dir / "deadlock_results.csv").string(), name);
             saturated_workloads.push_back(params);
             continue;
         }
@@ -283,6 +286,7 @@ int main(int argc, char* argv[]) {
             result.ExportThroughputCsv((results_dir / "throughput_results.csv").string(), name);
             result.ExportStatusCsv((results_dir / "status_results.csv").string(), name);
             result.ExportStabilityTxnsCsv((results_dir / "stability_txns_results.csv").string(), name);
+            result.ExportDeadlockAbortsCsv((results_dir / "deadlock_results.csv").string(), name);
 
             std::string python_cmd = "python3 cockroach_simulation/plot_workload.py \"" + plot_csv_path + "\" \"" + plot_png_path + "\" \"" + name + "\"";
             if (std::system(python_cmd.c_str()) != 0) {

@@ -126,6 +126,8 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
 void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     if (!txn || txn->end_timestamp.has_value()) return;
 
+    total_aborts_count_++;
+
     txn->SetStatus(TxnStatus::ABORTED);
     txn->end_timestamp = event_time_ms;
     txn->is_aborted = true;
@@ -504,7 +506,9 @@ SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_
                              is_saturated,
                              is_converged,
                              t_completed,
-                             t_resolved);
+                             t_resolved,
+                             total_aborts_count_,
+                             cc_.GetDeadlockAbortsCount());
 
     for (const auto& txn : transactions_) {
         result.Record(txn);

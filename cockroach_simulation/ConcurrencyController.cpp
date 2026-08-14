@@ -233,6 +233,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
                     // Add Wait-For edge in DeadlockDetector
                     auto aborts = deadlock_detector_.AddEdge(txn, writer);
                     for (const auto& aborted_txn : aborts) {
+                        deadlock_aborts_count_++;
                         abort_changes.push_back({aborted_txn, TxnEventStatus::ABORTED, 0.0});
                         if (aborted_txn == txn) {
                             // Current transaction was selected as deadlock victim!

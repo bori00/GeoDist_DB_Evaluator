@@ -103,6 +103,9 @@ private:
     std::unordered_map<uint32_t, std::unordered_map<TxnPtr, BlockedTxnInfo>> write_blocked_txns_;
     std::unordered_map<uint32_t, std::unordered_map<TxnPtr, std::vector<std::weak_ptr<Transaction>>>> write_dependents_of_;
 
+    /// Counter for aborts caused by deadlock cycle detection.
+    size_t deadlock_aborts_count_{0};
+
     // Regional RequestRead helper: executes RequestRead for keys in region_id
     std::optional<TxnStatusChange> RequestRead(const TxnPtr& txn, uint32_t region_id);
 
@@ -130,4 +133,6 @@ public:
 
     // Garbage collects MVCC history entries with timestamps < watermark_timestamp, keeping at most 1 entry <= watermark_timestamp per key.
     void GarbageCollectMVCC(double watermark_timestamp);
+
+    size_t GetDeadlockAbortsCount() const { return deadlock_aborts_count_; }
 };
