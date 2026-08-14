@@ -9,6 +9,7 @@
 #include "SimulationResult.h"
 #include "Simulator.h"
 #include "Workload.h"
+#include "LockUtilisationCalculator.h"
 
 namespace fs = std::filesystem;
 
@@ -247,6 +248,10 @@ int main(int argc, char* argv[]) {
             Workload workload = Workload::LoadFromJsonFile(params.file_path.string());
             SimulationResult dummy_result(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond, workload.categories, true, false);
 
+            LockUtilisationCalculator lock_calculator(workload);
+            LockUtilisationResult lock_result = lock_calculator.Calculate();
+            lock_result.ExportCsv((results_dir / (name + "_stats.csv")).string());
+
             dummy_result.ExportCsvForPlotting((plots_dir / (name + "_plot.csv")).string());
             dummy_result.ExportLatenciesCsv((results_dir / "latency_results.csv").string(), name);
             dummy_result.ExportAbortRatesCsv((results_dir / "abort_results.csv").string(), name);
@@ -279,6 +284,10 @@ int main(int argc, char* argv[]) {
 
             std::string plot_csv_path = (plots_dir / (name + "_plot.csv")).string();
             std::string plot_png_path = (plots_dir / (name + "_plot.png")).string();
+
+            LockUtilisationCalculator lock_calculator(workload);
+            LockUtilisationResult lock_result = lock_calculator.Calculate();
+            lock_result.ExportCsv((results_dir / (name + "_stats.csv")).string());
 
             result.ExportCsvForPlotting(plot_csv_path);
             result.ExportLatenciesCsv((results_dir / "latency_results.csv").string(), name);
