@@ -190,11 +190,23 @@ int main(int argc, char* argv[]) {
     std::cout << "Loading workloads from: " << fs::absolute(workload_dir) << "\n";
     std::cout << "Output results directory: " << fs::absolute(results_dir) << "\n";
 
+    // Load clock error distribution from config.json in the workload folder
+    fs::path config_json_path = workload_dir / "config.json";
+    if (!fs::exists(config_json_path)) {
+        throw std::runtime_error("Error: config.json file not found in workload directory: " + workload_dir.string());
+    }
+    std::vector<ClockErrorPattern> folder_clock_errors = Workload::LoadClockErrorDistributionFromConfigFile(config_json_path.string());
+    std::cout << "Loaded clock error distribution from config.json\n";
+
     std::set<std::string> existing_workloads = LoadExistingEvaluatedWorkloads(results_dir);
 
     std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(workload_dir)) {
         if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            std::string filename = entry.path().filename().string();
+            if (filename.rfind("config", 0) == 0) {
+                continue; // Skip config.json files from being treated as workload files
+            }
             workload_list.push_back(ParseWorkloadParams(entry.path()));
         }
     }
@@ -245,7 +257,7 @@ int main(int argc, char* argv[]) {
                       << "' with equal/easier parameters saturated: TPS=" << pruning_cause.tps
                       << ", MR=" << pruning_cause.mr_pct << "%, HOT=" << pruning_cause.hot_keys << ").\n";
 
-            Workload workload = Workload::LoadFromJsonFile(params.file_path.string());
+            Workload workload = Workload::LoadFromJsonFile(params.file_path.string(), 42, folder_clock_errors);
             SimulationResult dummy_result(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond, workload.categories, true, false);
 
             LockUtilisationCalculator lock_calculator(workload);
@@ -273,7 +285,7 @@ int main(int argc, char* argv[]) {
         std::cout << "======================================================\n";
 
         try {
-            Workload workload = Workload::LoadFromJsonFile(params.file_path.string());
+            Workload workload = Workload::LoadFromJsonFile(params.file_path.string(), 42, folder_clock_errors);
             Simulator simulator(workload);
 
             SimulationResult result = simulator.Run();

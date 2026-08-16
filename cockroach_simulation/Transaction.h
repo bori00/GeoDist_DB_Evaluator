@@ -70,7 +70,7 @@ public:
                completed_write_keys_count == total_write_keys_count;
     }
 
-    Transaction CreateRetryTxn(double retry_timestamp, double max_clock_offset_ms = 500.0) const {
+    Transaction CreateRetryTxn(double retry_timestamp, double max_clock_offset_ms = 500.0, double retry_clock_error = 0.0) const {
         return Transaction(
             txn_id,
             category,
@@ -81,7 +81,8 @@ public:
             category_index,
             read_keys,
             write_keys,
-            attempt_count + 1
+            attempt_count + 1,
+            retry_timestamp + retry_clock_error
         );
     }
     
@@ -95,12 +96,13 @@ public:
                 size_t cat_idx,
                 std::vector<Key> r_keys,
                 std::vector<Key> w_keys,
-                int attempt = 1)
+                int attempt = 1,
+                std::optional<double> initial_commit_time = std::nullopt)
         : txn_id(id),
           category_index(cat_idx),
           original_start_timestamp(original_start_time),
           start_timestamp(start_time),
-          commit_timestamp(start_time),
+          commit_timestamp(initial_commit_time.value_or(start_time)),
           uncertainty_window_end_ms_(start_time + max_clock_offset_ms),
           status_(TxnStatus::ACTIVE),
           category(std::move(cat)),
