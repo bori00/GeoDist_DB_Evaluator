@@ -208,6 +208,23 @@ add_executable(sunstorm_eval_batch
 
 target_link_libraries(sunstorm_eval_batch PRIVATE PkgConfig::JSONCPP)
 
+add_executable(cockroach_eval_batch
+        cockroach_simulation/main_eval_cockroach_batch.cpp
+        cockroach_simulation/ConcurrencyController.cpp
+        cockroach_simulation/DeadlockDetector.cpp
+        cockroach_simulation/Simulator.cpp
+        cockroach_simulation/TxnCategory.h
+        cockroach_simulation/Key.h
+        cockroach_simulation/Transaction.h
+        cockroach_simulation/Workload.h
+        cockroach_simulation/ConcurrencyController.h
+        cockroach_simulation/DeadlockDetector.h
+        cockroach_simulation/Simulator.h
+        cockroach_simulation/SimulationResult.h
+        cockroach_simulation/LockUtilisationCalculator.h)
+
+target_link_libraries(cockroach_eval_batch PRIVATE PkgConfig::JSONCPP)
+
 # Google Test Integration
 include(FetchContent)
 FetchContent_Declare(
@@ -244,7 +261,10 @@ add_executable(reliability_tests
         tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
-        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp)
+        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
+        cockroach_simulation/DeadlockDetector.cpp
+        cockroach_simulation/ConcurrencyController.cpp
+        cockroach_simulation/Simulator.cpp)
 
 target_link_libraries(reliability_tests
         reliability

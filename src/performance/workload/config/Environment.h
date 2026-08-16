@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <cmath>
+#include <cassert>
 #include "ValueAndProb.h"
 
 namespace performance {
@@ -52,24 +54,62 @@ inline const std::vector<ValueAndProb<double>> kClockUncertaintyMsEpsilon = {
     {7.0, 0.2}
 };
 
+inline const std::vector<ValueAndProb<double>> kCockroachHlcRelativeErrorPatterns = {
+    {0.0, 0.35},
+    {5.0, 0.15},
+    {-5.0, 0.15},
+    {10.0, 0.15},
+    {-10.0, 0.15},
+    {50.0, 0.02},
+    {-50.0, 0.02},
+    {100.0, 0.005},
+    {-100.0, 0.005}
+};
+
+const double kCockroachUncertaintyWindowMs = 500.0;
+
 class Environment {
 public:
     Environment(int in_region_txn_read_time_ms = performance::environment::kInRegionTxnReadTimeMs,
                 int in_region_txn_write_time_ms = performance::environment::kInRegionTxnWriteTimeMs,
                 int compute_time_ms = performance::environment::kComputeTimeMs,
                 int wrtt_ms = performance::environment::kWRTTMs,
-                std::vector<ValueAndProb<double>> clock_uncertainty_ms_epsilon = performance::environment::kClockUncertaintyMsEpsilon)
+                std::vector<ValueAndProb<double>> clock_uncertainty_ms_epsilon = performance::environment::kClockUncertaintyMsEpsilon,
+                std::vector<ValueAndProb<double>> cockroach_hlc_relative_error_patterns = performance::environment::kCockroachHlcRelativeErrorPatterns,
+                double cockroach_uncertainty_window_ms = performance::environment::kCockroachUncertaintyWindowMs)
         : kInRegionTxnReadTimeMs(in_region_txn_read_time_ms),
           kInRegionTxnWriteTimeMs(in_region_txn_write_time_ms),
           kComputeTimeMs(compute_time_ms),
           kWRTTMs(wrtt_ms),
-          kClockUncertaintyMsEpsilon(std::move(clock_uncertainty_ms_epsilon)) {}
+          kClockUncertaintyMsEpsilon(std::move(clock_uncertainty_ms_epsilon)),
+          kCockroachHlcRelativeErrorPatterns(std::move(cockroach_hlc_relative_error_patterns)),
+          kCockroachUncertaintyWindowMs(cockroach_uncertainty_window_ms) {
+        double clock_uncertainty_sum = 0.0;
+        for (const auto& item : kClockUncertaintyMsEpsilon) {
+            clock_uncertainty_sum += item.prob;
+        }
+        if (std::abs(clock_uncertainty_sum - 1.0) > 1e-6) {
+            throw std::invalid_argument("Probabilities in clock_uncertainty_ms_epsilon must sum up to 1.0");
+        }
+        assert(std::abs(clock_uncertainty_sum - 1.0) <= 1e-6);
+
+        double cockroach_hlc_sum = 0.0;
+        for (const auto& item : kCockroachHlcRelativeErrorPatterns) {
+            cockroach_hlc_sum += item.prob;
+        }
+        if (std::abs(cockroach_hlc_sum - 1.0) > 1e-6) {
+            throw std::invalid_argument("Probabilities in cockroach_hlc_relative_error_patterns must sum up to 1.0");
+        }
+        assert(std::abs(cockroach_hlc_sum - 1.0) <= 1e-6);
+    }
 
     int kInRegionTxnReadTimeMs;
     int kInRegionTxnWriteTimeMs;
     int kComputeTimeMs;
     int kWRTTMs;
     std::vector<ValueAndProb<double>> kClockUncertaintyMsEpsilon;
+    std::vector<ValueAndProb<double>> kCockroachHlcRelativeErrorPatterns;
+    double kCockroachUncertaintyWindowMs;
 
     static Environment FromJson(const Json::Value& val) {
         if (!val.isObject()) {
@@ -80,6 +120,8 @@ public:
         int compute_time = performance::environment::kComputeTimeMs;
         int wrtt = performance::environment::kWRTTMs;
         std::vector<ValueAndProb<double>> clock_uncertainty = performance::environment::kClockUncertaintyMsEpsilon;
+        std::vector<ValueAndProb<double>> cockroach_hlc_error_patterns = performance::environment::kCockroachHlcRelativeErrorPatterns;
+        double cockroach_uncertainty_window_ms = performance::environment::kCockroachUncertaintyWindowMs;
 
         auto get_int = [](const Json::Value& obj, const std::string& key1, const std::string& key2, int default_val) -> int {
             if (obj.isMember(key1) && obj[key1].isNumeric()) {
@@ -96,25 +138,54 @@ public:
         compute_time = get_int(val, "compute_time_ms", "kComputeTimeMs", compute_time);
         wrtt = get_int(val, "wrtt_ms", "kWRTTMs", wrtt);
 
+        auto parse_value_and_prob_array = [](const Json::Value* array_val, std::vector<ValueAndProb<double>>& out) {
+            if (array_val && array_val->isArray()) {
+                out.clear();
+                for (const auto& item : *array_val) {
+                    if (item.isObject() && item.isMember("value") && item.isMember("prob")) {
+                        out.emplace_back(item["value"].asDouble(), item["prob"].asDouble());
+                    } else if (item.isArray() && item.size() == 2) {
+                        out.emplace_back(item[0].asDouble(), item[1].asDouble());
+                    }
+                }
+            }
+        };
+
         const Json::Value* uncertainty_val = nullptr;
         if (val.isMember("clock_uncertainty_ms_epsilon")) {
             uncertainty_val = &val["clock_uncertainty_ms_epsilon"];
         } else if (val.isMember("kClockUncertaintyMsEpsilon")) {
             uncertainty_val = &val["kClockUncertaintyMsEpsilon"];
         }
+        parse_value_and_prob_array(uncertainty_val, clock_uncertainty);
 
-        if (uncertainty_val && uncertainty_val->isArray()) {
-            clock_uncertainty.clear();
-            for (const auto& item : *uncertainty_val) {
-                if (item.isObject() && item.isMember("value") && item.isMember("prob")) {
-                    clock_uncertainty.emplace_back(item["value"].asDouble(), item["prob"].asDouble());
-                } else if (item.isArray() && item.size() == 2) {
-                    clock_uncertainty.emplace_back(item[0].asDouble(), item[1].asDouble());
+        const Json::Value* cockroach_hlc_val = nullptr;
+        if (val.isMember("cockroach_hlc_relative_error_patterns")) {
+            cockroach_hlc_val = &val["cockroach_hlc_relative_error_patterns"];
+        } else if (val.isMember("kCockroachHlcRelativeErrorPatterns")) {
+            cockroach_hlc_val = &val["kCockroachHlcRelativeErrorPatterns"];
+        } else if (val.isMember("hlc_relative_error_patterns")) {
+            cockroach_hlc_val = &val["hlc_relative_error_patterns"];
+        } else if (val.isMember("kHLCRelativeErrorPatterns")) {
+            cockroach_hlc_val = &val["kHLCRelativeErrorPatterns"];
+        }
+        parse_value_and_prob_array(cockroach_hlc_val, cockroach_hlc_error_patterns);
+
+        auto get_double = [](const Json::Value& obj, const std::vector<std::string>& keys, double default_val) -> double {
+            for (const auto& key : keys) {
+                if (obj.isMember(key) && obj[key].isNumeric()) {
+                    return obj[key].asDouble();
                 }
             }
-        }
+            return default_val;
+        };
 
-        return Environment(read_time, write_time, compute_time, wrtt, clock_uncertainty);
+        cockroach_uncertainty_window_ms = get_double(
+            val,
+            {"cockroach_uncertainty_window_ms", "kCockroachUncertaintyWindowMs", "uncertainty_window_ms", "kUncertaintyWindowMs"},
+            cockroach_uncertainty_window_ms);
+
+        return Environment(read_time, write_time, compute_time, wrtt, clock_uncertainty, cockroach_hlc_error_patterns, cockroach_uncertainty_window_ms);
     }
 };
 
@@ -123,7 +194,9 @@ inline const Environment kDefaultEnvironment{
     kInRegionTxnWriteTimeMs,
     kComputeTimeMs,
     kWRTTMs,
-    kClockUncertaintyMsEpsilon
+    kClockUncertaintyMsEpsilon,
+    kCockroachHlcRelativeErrorPatterns,
+    kCockroachUncertaintyWindowMs
 };
 
 }

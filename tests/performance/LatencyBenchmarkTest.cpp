@@ -244,7 +244,108 @@ TEST(LatencyBenchmarkTest, EnvironmentClockUncertaintyDefaultAndJson) {
     EXPECT_DOUBLE_EQ(parsed_env.kClockUncertaintyMsEpsilon[1].value, 5.0);
     EXPECT_DOUBLE_EQ(parsed_env.kClockUncertaintyMsEpsilon[1].prob, 0.5);
 }
+TEST(LatencyBenchmarkTest, EnvironmentCockroachParamsDefaultAndJson) {
+    performance::Environment default_env;
+    ASSERT_EQ(default_env.kCockroachHlcRelativeErrorPatterns.size(), 9u);
+    EXPECT_DOUBLE_EQ(default_env.kCockroachHlcRelativeErrorPatterns[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(default_env.kCockroachHlcRelativeErrorPatterns[0].prob, 0.35);
+    EXPECT_DOUBLE_EQ(default_env.kCockroachUncertaintyWindowMs, 500.0);
 
+    Json::Value json_obj;
+    Json::Value array_val(Json::arrayValue);
+    Json::Value item1(Json::objectValue);
+    item1["value"] = 0.0;
+    item1["prob"] = 0.8;
+    Json::Value item2(Json::objectValue);
+    item2["value"] = 10.0;
+    item2["prob"] = 0.2;
+    array_val.append(item1);
+    array_val.append(item2);
+    json_obj["cockroach_hlc_relative_error_patterns"] = array_val;
+    json_obj["cockroach_uncertainty_window_ms"] = 250.0;
+
+    performance::Environment parsed_env = performance::Environment::FromJson(json_obj);
+    ASSERT_EQ(parsed_env.kCockroachHlcRelativeErrorPatterns.size(), 2u);
+    EXPECT_DOUBLE_EQ(parsed_env.kCockroachHlcRelativeErrorPatterns[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(parsed_env.kCockroachHlcRelativeErrorPatterns[0].prob, 0.8);
+    EXPECT_DOUBLE_EQ(parsed_env.kCockroachHlcRelativeErrorPatterns[1].value, 10.0);
+    EXPECT_DOUBLE_EQ(parsed_env.kCockroachHlcRelativeErrorPatterns[1].prob, 0.2);
+    EXPECT_DOUBLE_EQ(parsed_env.kCockroachUncertaintyWindowMs, 250.0);
+}
+
+TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithCockroachEnvironment) {
+    const std::string config_filename = "test_cockroach_env_config.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "environment": {
+    "cockroach_uncertainty_window_ms": 300.0,
+    "cockroach_hlc_relative_error_patterns": [
+      {"value": 0.0, "prob": 0.5},
+      {"value": 5.0, "prob": 0.5}
+    ]
+  },
+  "workload_filepaths": [],
+  "models": ["CockroachWithCC"]
+})";
+    cfg_file.close();
+
+    BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+    const auto& env = config.GetEnvironment();
+    EXPECT_DOUBLE_EQ(env.kCockroachUncertaintyWindowMs, 300.0);
+    ASSERT_EQ(env.kCockroachHlcRelativeErrorPatterns.size(), 2u);
+    EXPECT_DOUBLE_EQ(env.kCockroachHlcRelativeErrorPatterns[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(env.kCockroachHlcRelativeErrorPatterns[0].prob, 0.5);
+    EXPECT_DOUBLE_EQ(env.kCockroachHlcRelativeErrorPatterns[1].value, 5.0);
+    EXPECT_DOUBLE_EQ(env.kCockroachHlcRelativeErrorPatterns[1].prob, 0.5);
+
+    std::remove(config_filename.c_str());
+}
+
+TEST(LatencyBenchmarkTest, EnvironmentInvalidProbabilitySumsThrows) {
+    // 1. Clock uncertainty probabilities do not sum to 1.0
+    EXPECT_THROW(({
+        std::vector<ValueAndProb<double>> invalid_clock_uncertainty = {
+            {1.0, 0.5},
+            {4.0, 0.2}
+        };
+        performance::Environment env(
+            performance::environment::kInRegionTxnReadTimeMs,
+            performance::environment::kInRegionTxnWriteTimeMs,
+            performance::environment::kComputeTimeMs,
+            performance::environment::kWRTTMs,
+            invalid_clock_uncertainty
+        );
+    }), std::invalid_argument);
+
+    // 2. Cockroach HLC probabilities do not sum to 1.0
+    EXPECT_THROW(({
+        std::vector<ValueAndProb<double>> invalid_cockroach_hlc = {
+            {0.0, 0.4},
+            {5.0, 0.4}
+        };
+        performance::Environment env(
+            performance::environment::kInRegionTxnReadTimeMs,
+            performance::environment::kInRegionTxnWriteTimeMs,
+            performance::environment::kComputeTimeMs,
+            performance::environment::kWRTTMs,
+            performance::environment::kClockUncertaintyMsEpsilon,
+            invalid_cockroach_hlc
+        );
+    }), std::invalid_argument);
+
+    // 3. JSON parsing with invalid probability sums throws
+    Json::Value invalid_json;
+    Json::Value array_val(Json::arrayValue);
+    Json::Value item1(Json::objectValue);
+    item1["value"] = 0.0;
+    item1["prob"] = 0.3;
+    array_val.append(item1);
+    invalid_json["cockroach_hlc_relative_error_patterns"] = array_val;
+
+    EXPECT_THROW({
+        performance::Environment::FromJson(invalid_json);
+    }, std::invalid_argument);
+}
 
 TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithOutputFilepaths) {
     const std::string config_filename = "test_output_paths_config.json";
@@ -325,6 +426,67 @@ TEST(LatencyBenchmarkTest, ConstructorWithBenchmarkConfig) {
     EXPECT_EQ(results[4].model_name, "SingleRegionAuroraDBWithInternalRetry");
 
     // Clean up
+    std::remove(workload_filename.c_str());
+    std::remove(config_filename.c_str());
+}
+
+TEST(LatencyBenchmarkTest, ConstructorWithCockroachInjectedEnvironment) {
+    // 1. Write mock workload JSON
+    const std::string workload_filename = "test_benchmark_wl_cockroach_env.json";
+    std::ofstream wl_file(workload_filename);
+    wl_file << R"({
+  "name": "wl_cockroach_env_test",
+  "db_size": {
+    "region_count": 3,
+    "keys_per_region_count": 100
+  },
+  "txn_per_second": 100,
+  "txn_types": [
+    {
+      "name": "test_txn",
+      "proportion": 1.0,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "MRR",
+      "GlobalPattern": {
+        "read_key_count": 1,
+        "write_key_count": 1
+      }
+    }
+  ]
+})";
+    wl_file.close();
+
+    // 2. Write mock config JSON with custom Cockroach environment
+    const std::string config_filename = "test_benchmark_cfg_cockroach_env.json";
+    std::ofstream cfg_file(config_filename);
+    cfg_file << R"({
+  "environment": {
+    "cockroach_uncertainty_window_ms": 100.0,
+    "cockroach_hlc_relative_error_patterns": [
+      {"value": 0.0, "prob": 1.0}
+    ]
+  },
+  "workload_filepaths": [
+    "test_benchmark_wl_cockroach_env.json"
+  ],
+  "models": [
+    "CockroachWithCC"
+  ]
+})";
+    cfg_file.close();
+
+    BenchmarkConfig config = BenchmarkConfig::ReadConfig(config_filename);
+    EXPECT_DOUBLE_EQ(config.GetEnvironment().kCockroachUncertaintyWindowMs, 100.0);
+    ASSERT_EQ(config.GetEnvironment().kCockroachHlcRelativeErrorPatterns.size(), 1u);
+    EXPECT_DOUBLE_EQ(config.GetEnvironment().kCockroachHlcRelativeErrorPatterns[0].value, 0.0);
+    EXPECT_DOUBLE_EQ(config.GetEnvironment().kCockroachHlcRelativeErrorPatterns[0].prob, 1.0);
+
+    LatencyBenchmark benchmark(config);
+    auto results = benchmark.Run();
+    ASSERT_EQ(results.size(), 1);
+    EXPECT_EQ(results[0].model_name, "CockroachWithCC");
+
     std::remove(workload_filename.c_str());
     std::remove(config_filename.c_str());
 }
