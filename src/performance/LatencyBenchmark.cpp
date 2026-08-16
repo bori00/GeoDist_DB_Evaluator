@@ -56,7 +56,7 @@ LatencyBenchmark::LatencyBenchmark(const BenchmarkConfig& config)
             });
         } else if (model_name == "CockroachWithCC") {
             AddModel("CockroachWithCC", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-                return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, cockroach_config::kHLCRelativeErrorPatterns, cockroach_config::kUncertaintyWindowMs, env);
+                return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, env.kCockroachHlcRelativeErrorPatterns, env.kCockroachUncertaintyWindowMs, env);
             });
         }
     }
@@ -101,7 +101,7 @@ void LatencyBenchmark::AddDefaultModels() {
         return std::make_shared<CockroachNetworkingOnlyLatencyAndAbortEstimator>(std::move(db_size), workload, env);
     });
     AddModel("CockroachWithCC", [env](std::shared_ptr<const DBSize> db_size, const Workload& workload) {
-        return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, cockroach_config::kHLCRelativeErrorPatterns, cockroach_config::kUncertaintyWindowMs, env);
+        return std::make_shared<CockroachWithCCLatencyAndAbortEstimator>(std::move(db_size), workload, env.kCockroachHlcRelativeErrorPatterns, env.kCockroachUncertaintyWindowMs, env);
     });
 }
 
