@@ -96,10 +96,22 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
   - `ASYNC_COMMIT_RESOLVE`: Transitions transaction to `COMMITTED`, commits MVCC versions, clears write intents, and unblocks waiting transactions.
   - `TXN_ABORT`: Cleans up write intents, notifies dependents, and reschedules retry if configured.
 
+#### Watermark Boundaries & Steady-State Concepts:
+* **$T_{\text{completed\_up\_to}}$ ($T_{\text{completed}}$)**:
+  - **Definition**: The latest simulation timestamp such that **all** transactions with `original_start_timestamp <= T_completed` have finished committing (`end_timestamp.has_value()`). Computed dynamically as the earliest `original_start_timestamp` among all currently in-flight/uncompleted transactions:
+    $$T_{\text{completed}} = \min \left\{ \text{txn.original\_start\_timestamp} \mid \text{txn not finished} \right\}$$
+  - **Usage**: Establishes the right boundary $T_{\text{end}} = T_{\text{completed}}$ of the steady-state stability window $[T_{\text{end}} - \text{stability\_interval\_ms}, T_{\text{end}}]$. Because every transaction dispatched up to $T_{\text{completed}}$ has fully terminated, metric analysis over this window is free from truncation/survivorship bias (i.e. long-running transactions are not excluded).
+* **$T_{\text{resolved\_up\_to}}$ ($T_{\text{resolved}}$)**:
+  - **Definition**: The latest simulation timestamp such that **all** transactions with `original_start_timestamp <= T_resolved` have had their **first attempt resolved** (either completed or aborted on attempt 1). Computed dynamically as the earliest `original_start_timestamp` among active 1st-attempt transactions:
+    $$T_{\text{resolved}} = \min \left\{ \text{txn.original\_start\_timestamp} \mid \text{attempt} = 1 \land \text{txn is active} \right\}$$
+  - **Usage**: Used as the evaluation watermark for **early abort rate saturation checks**. Because 1st attempts resolve much faster than retrying transactions eventually committing, $T_{\text{resolved}}$ allows detecting saturated/unviable workloads quickly without waiting for multiple retry cycles.
+
 #### Stopping Criteria:
-1. **`CONVERGED` (Stability Window)**: Linear regression over stability interval (`stability_interval_ms = 5000ms`) detects no statistically significant upward trend in latency or abort rate.
-2. **`ABORT_SATURATED` (Early Stop on Contention)**: Saturation check over the last $1000\text{ms}$ up to $T_{\text{resolved}}$ triggers if 1st-attempt abort rate $\ge \text{saturation\_abort\_rate\_threshold}$ (`0.975`).
-3. **`NOT_CONVERGED` (Timeout Cutoff)**: Terminates when simulation time reaches `max_simulation_time_cutoff_ms` ($100,000\text{ms}$).
+> **Note**: The stopping criteria and statistical analysis methodology are designed to be identical to Spanner's discrete simulation framework (`2pl_simulator`), ensuring direct, apples-to-apples comparability across database models.
+
+1. **`CONVERGED` (Stability Window)**: Evaluated over the finalized window $[T_{\text{completed}} - \text{stability\_interval\_ms}, T_{\text{completed}}]$ (with $\text{stability\_interval\_ms} = 5000\text{ms}$, auto-adjusted to ensure at least 20 transactions per active category). Linear regression over time-bucketed metrics confirms no statistically significant upward trend in latency or abort rate.
+2. **`ABORT_SATURATED` (Early Stop on Contention)**: Evaluated over the resolved window $[T_{\text{resolved}} - \text{check\_abort\_rate\_saturation\_ms}, T_{\text{resolved}}]$ (with $\text{check\_abort\_rate\_saturation\_ms} = 1000\text{ms}$). Triggers immediately if the 1st-attempt abort rate $\ge \text{saturation\_abort\_rate\_threshold}$ (`0.975`), early-terminating unviable workloads.
+3. **`NOT_CONVERGED` (Timeout Cutoff)**: Terminates when simulation time reaches `max_simulation_time_cutoff_ms` ($100,000\text{ms}$) without converging or saturating.
 
 ---
 
@@ -111,6 +123,6 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
 ---
 
 ### 6. Batch Evaluation & Automated Plotting (`main_eval_cockroach_batch.cpp`, `plot_workload.py`)
-* **Batch Runner**: Iterates over JSON workload suites, sorts from easiest to hardest, applies parameter pruning on saturated workloads, and exports:
+* **Batch Runner & Reporting**: Follows the same reporting schema and export structure as Spanner (`2pl_simulator`): iterates over JSON workload suites, sorts from easiest to hardest, applies parameter pruning on saturated workloads, and exports:
   - `latency_results.csv`, `abort_results.csv`, `throughput_results.csv`, `status_results.csv`, `stability_txns_results.csv`, `deadlock_results.csv`, and per-workload `<workload>_stats.csv`.
 * **Visualization**: Generates timeline convergence plots (`<workload>_plot.png`) depicting category latencies, abort rates, and stability windows.
