@@ -9,11 +9,18 @@
         "value": 0.0,
         "prob": 1.0
       }
-    ]
+    ],
+    "cockroach_hlc_relative_error_patterns": [
+      {
+        "value": 0.0,
+        "prob": 1.0
+      }
+    ],
+    "cockroach_uncertainty_window_ms": 500.0
   },
-  "latency_output_filepath": "sunstorm_latency_results_WRTT100ms.csv",
-  "conflict_output_filepath": "sunstorm_conflict_results_WRTT100ms.csv",
-  "abort_output_filepath": "sunstorm_abort_probability_results_WRTT100ms.csv",
+  "latency_output_filepath": "cockroach_noclockerror_latency_results_WRTT100ms.csv",
+  "conflict_output_filepath": "cockroach_noclockerror_conflict_results_WRTT100ms.csv",
+  "abort_output_filepath": "cockroach_noclockerror_abort_probability_results_WRTT100ms.csv",
   "workload_filepaths": [
     "simple_workload_1tps_100hot_0MR.json",
     "simple_workload_1tps_1000hot_0MR.json",
@@ -142,6 +149,6 @@
     "simple_workload_10000tps_1000000hot_50MR.json"
   ],
   "models": [
-    "Sunstorm"
+    "CockroachWithCC"
   ]
 }
