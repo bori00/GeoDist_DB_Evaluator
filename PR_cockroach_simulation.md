@@ -118,7 +118,7 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
 ### 5. Lock Utilisation Analytical Engine (`LockUtilisationCalculator.h`)
 * Computes analytical per-table, per-region write lock utilisation $\rho_{t, r}$:
   $$\rho_{t, r} = \sum_{c} \lambda_c \cdot P_c(t, r) \cdot T_c$$
-  where $T_c = \frac{\text{category.write\_intent\_stored}}{1000.0}\text{ seconds}$ represents the intent locking duration.
+  where $T_c = \frac{\text{category.write\_intent\_stored} + \text{category.staging\_phase\_length}}{1000.0}\text{ seconds}$ represents the total write lock duration (including intent lock storage and asynchronous staging commit resolution).
 
 ---
 
