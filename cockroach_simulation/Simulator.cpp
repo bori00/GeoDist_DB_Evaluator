@@ -265,7 +265,7 @@ bool Simulator::Step() {
             txn->is_aborted = false;
             txn->SetStatus(TxnStatus::STAGING);
 
-            double async_resolve_delay = (!txn->category.is_write_local) ? (0.5 * workload_.wrtt_ms) : 0.0;
+            double async_resolve_delay = txn->category.staging_phase_length;
             if (async_resolve_delay > 0.0) {
                 ScheduleEvent(current_time_ms_ + async_resolve_delay,
                               EventType::ASYNC_COMMIT_RESOLVE,

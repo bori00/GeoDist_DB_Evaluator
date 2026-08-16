@@ -316,15 +316,18 @@ public:
                 }
             }
 
+            double staging_phase_length = (!is_write_local) ? (0.5 * wrtt_ms) : 0.0;
+
             TxnCategory category(no_contention_phase_1,
-                                read_timestamp_marked,
-                                write_intent_stored,
-                                no_contention_phase_2,
-                                home_region_id,
-                                std::move(patterns),
-                                is_random_home_region,
-                                is_read_local,
-                                is_write_local);
+                                 read_timestamp_marked,
+                                 write_intent_stored,
+                                 no_contention_phase_2,
+                                 home_region_id,
+                                 std::move(patterns),
+                                 is_random_home_region,
+                                 is_read_local,
+                                 is_write_local,
+                                 staging_phase_length);
             cat_list.push_back({category, weight});
         }
 

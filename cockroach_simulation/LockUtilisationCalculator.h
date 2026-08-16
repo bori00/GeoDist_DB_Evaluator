@@ -82,7 +82,7 @@ public:
 
                     double category_prob = (total_weight > 0.0) ? (weight / total_weight) : 0.0;
                     double lambda_c = workload.kTxnPerSecond * category_prob; // txns per second
-                    double T_c = category.write_intent_stored / 1000.0; // write lock duration in seconds
+                    double T_c = category.GetLockHoldingPhaseLength() / 1000.0; // write lock duration in seconds
 
                     double prob_none_write = 1.0;
                     for (const auto& pattern : category.table_data_access_patterns) {
