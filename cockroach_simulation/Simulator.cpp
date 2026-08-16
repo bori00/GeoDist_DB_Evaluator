@@ -47,6 +47,10 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn, bool is_for_write) co
 void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, const Key& key, uint32_t read_refresh_for_write_count) {
     Event evt;
     evt.timestamp_ms = timestamp_ms;
+    if (type == EventType::REQUEST_WRITE_INTENT) {
+        std::uniform_real_distribution<double> dist_delay(0.0, 4.0);
+        evt.timestamp_ms += dist_delay(rng_);
+    }
     std::uniform_int_distribution<uint64_t> dist;
     evt.random_priority = dist(rng_);
     evt.event_id = next_event_id_++;
