@@ -249,6 +249,16 @@ bool ConcurrencyController::VerifyReadRefreshSuccessful(const TxnPtr& txn, doubl
             // Key read prior to push was updated in (commit_timestamp, target_timestamp] -> Read Refresh Fails!
             return false;
         }
+
+        // Also check if an active uncommitted write intent exists on the key in (start_ts, target_timestamp]
+        if (kd.active_write_intent && kd.active_write_intent != txn &&
+            (kd.active_write_intent->GetStatus() == TxnStatus::ACTIVE || kd.active_write_intent->GetStatus() == TxnStatus::STAGING)) {
+            double intent_ts = kd.active_write_intent->commit_timestamp;
+            if (intent_ts > start_ts && intent_ts <= target_timestamp) {
+                // An active write intent exists in (start_ts, target_timestamp] -> Read Refresh Fails!
+                return false;
+            }
+        }
     }
 
     return true; // No updates occurred on previously read keys -> Read Refresh Succeeds!

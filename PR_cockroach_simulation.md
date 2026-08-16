@@ -69,7 +69,7 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
   - Checks if `latest_read_timestamp > txn->commit_timestamp` (RW conflict) or if a committed write exists at a higher timestamp $\rightarrow$ pushes timestamp and triggers `READ_REFRESH_NEEDED_FOR_WRITE`.
   - Checks `active_write_intent` (WW conflict) $\rightarrow$ adds a directed edge $T_{\text{req}} \rightarrow T_{\text{holder}}$ in the `DeadlockDetector`. If a cycle is detected, aborts the victim; otherwise, stalls the writer in `write_dependents_of_`.
 * **Read Refresh Verification (`VerifyReadRefreshSuccessful`)**:
-  - Validates strictly the keys in `txn->successfully_read_keys` across the interval $(T_{\text{old}}, T_{\text{new}}]$. If no committed writes were placed in this window, the refresh succeeds and the transaction continues.
+  - Validates strictly the keys in `txn->successfully_read_keys` across the interval $(T_{\text{old}}, T_{\text{new}}]$. If no committed writes and no active uncommitted write intents were placed in this window, the refresh succeeds; otherwise, the read refresh fails and triggers a transaction abort.
 
 ---
 
