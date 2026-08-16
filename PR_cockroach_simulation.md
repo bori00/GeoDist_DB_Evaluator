@@ -54,10 +54,16 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
   - `mvcc_history`: Sorted map of committed write versions (`timestamp -> value`).
   - `active_write_intent`: Pointer to at most one active transaction holding an uncommitted write intent on the key.
   - `latest_read_timestamp`: Tracks the highest read timestamp recorded on the key for RW anti-dependency tracking.
-* **Read Protocol (`RequestRead`)**:
-  - Checks committed `mvcc_history` and `active_write_intent` within the uncertainty window $(T_{\text{read}}, T_{\text{read}} + \text{MaxOffset}]$. If a newer write exists, returns `READ_REFRESH_NEEDED_FOR_READ` with the pushed timestamp.
-  - If an active write intent exists with $T_{\text{intent}} < T_{\text{read}}$, stalls the reader in `read_blocked_txns_` until the blocker resolves.
-  - On read success, updates `latest_read_timestamp` and appends target keys to `txn->successfully_read_keys`.
+* **Read Protocol (`RequestRead`) - Globally Dispatched, Regionally Evaluated**:
+  - **Global Dispatch**: A transaction's read phase issues a unified global `RequestRead(txn)` request covering its full `read_keys` set across all involved partitions/regions.
+  - **Per-Region Evaluation (`RequestRead(txn, region_id)`)**: The concurrency controller partitions `read_keys` by `region_id` and evaluates each region independently against local key state:
+    - **Uncertainty Window & Pushes**: Checks committed `mvcc_history` and `active_write_intent` in each region within the uncertainty window $(T_{\text{read}}, T_{\text{read}} + \text{MaxOffset}]$. If a newer write exists, records `READ_REFRESH_NEEDED_FOR_READ` along with the candidate push timestamp.
+    - **Eager Latest Read Timestamp Update**: If **no read refresh is needed in a region**, `latest_read_timestamp` is **already updated** for all keys in that region ($\max(\text{latest\_read\_timestamp}, T_{\text{read}})$), establishing anti-dependency protection immediately—even if the transaction subsequently stalls on write intents.
+    - **Intent Stalls**: If an active write intent exists with $T_{\text{intent}} < T_{\text{read}}$, records the read dependency and tracks regional blockers in `read_blocked_txns_`.
+  - **Global Aggregation & Outcome Resolution**:
+    1. **Priority 1 (Read Refresh Needed)**: If any region triggers an uncertainty push, the global request returns `READ_REFRESH_NEEDED_FOR_READ` with the maximum pushed timestamp $\max(T_{\text{pushed}})$ across all affected regions.
+    2. **Priority 2 (Stalled Reader)**: If no push is needed but at least one region is blocked on an active write intent, returns `std::nullopt`, keeping the transaction suspended until all regional blockers resolve and trigger a global re-evaluation.
+    3. **Priority 3 (Read Success)**: If all regional reads succeed without conflicts, populates `txn->successfully_read_keys` and returns `READ_SUCCESS`.
 * **Write Protocol (`RequestWrite`)**:
   - Dispatched **per key**.
   - Checks if `latest_read_timestamp > txn->commit_timestamp` (RW conflict) or if a committed write exists at a higher timestamp $\rightarrow$ pushes timestamp and triggers `READ_REFRESH_NEEDED_FOR_WRITE`.
