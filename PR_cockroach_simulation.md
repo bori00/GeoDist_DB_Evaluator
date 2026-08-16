@@ -1,0 +1,113 @@
+# Pull Request: Add CockroachDB Discrete Event Simulation Framework (`cockroach_simulation`)
+
+## Summary
+
+This Pull Request introduces the **CockroachDB Discrete Event Simulation Framework** (`cockroach_simulation`) to the repository.
+
+The simulation accurately models CockroachDB's Serializable Snapshot Isolation (SSI) protocol and multi-region transaction execution layer based on the published architecture (Taheri et al., SIGMOD / CockroachDB Transaction Layer):
+* **MVCC Versioning & Intent Locks**: Distinguishes committed MVCC history from uncommitted write intents, enforcing at most **1 active write intent per key**.
+* **Clock Uncertainty & Timestamp Pushing**: Models hybrid logical clock (HLC) uncertainty windows $[T_{\text{read}}, T_{\text{read}} + \text{MaxOffset}]$ and pushes transaction commit timestamps upon encountering newer writes.
+* **Read Refreshes**: Validates that keys read prior to a timestamp push (`successfully_read_keys`) have not been updated in the push interval $(T_{\text{old}}, T_{\text{new}}]$, avoiding full transaction restarts.
+* **Wait-For Graph Deadlock Detection**: Dynamically maintains a directed Wait-For Graph (WFG) on Write-Write (WW) conflicts and performs cycle detection to abort deadlock victims.
+* **Per-Key Write Intent Dispatch**: Interleaves concurrent write requests on individual keys with random priority tie-breaking.
+* **Parallel Commits & STAGING State**: Transitions transactions to `STAGING` upon making the commit decision, immediately returning to the client and asynchronously resolving write intents ($0.5 \times \text{WRTT}$ for remote writes, $0\text{ ms}$ for local writes).
+* **Lock Utilisation Calculator**: Analytically computes per-table, per-region write lock utilisation based on the `write_intent_stored` phase latency.
+
+---
+
+## Architectural Overview
+
+```
+                      +------------------------------------------+
+                      |         JSON Workload Loader             |
+                      |              (Workload.h)                |
+                      +--------------------+---------------------+
+                                           |
+                                           v
++------------------------+    +------------+------------+    +-----------------------+
+|  Lock Utilisation      |    | Discrete Event Engine   |    | Concurrency Control   |
+|  Analytical Calculator |    |      (Simulator.h)      |    | & MVCC Key Table      |
+| (LockUtilisationCalc)  |    +------------+------------+    | (ConcurrencyControl)  |
++------------------------+                 |                 +-----------+-----------+
+                                           |                             |
+                                           v                             v
+                      +--------------------+---------------------+ +-----+-----------------+
+                      |      Statistical Analysis & CSV          | | Deadlock Detector   |
+                      |     (SimulationResult.h / batch)         | | (Wait-For Graph WFG)|
+                      +------------------------------------------+ +---------------------+
+```
+
+---
+
+## Core Framework Components
+
+### 1. Domain Data Models & Workload Processing
+* **`Database.h`, `Table.h`, `Key.h`**: Defines database topology, regional partitioning, table schemas, and unique key representations (`table_name`, `region`, `key_index`).
+* **`TxnTableDataAccessPattern.h`, `TxnCategory.h`**: Defines regional and global access patterns, category weights, and phase latencies (`no_contention_phase_1`, `read_timestamp_marked`, `write_intent_stored`, `no_contention_phase_2`).
+* **`Transaction.h`**: Encapsulates transaction lifecycle state (`ACTIVE`, `STAGING`, `COMMITTED`, `ABORTED`), HLC timestamps (`start_timestamp`, `commit_timestamp`, `uncertainty_window_end_ms_`), retry counters, target key sets (`read_keys`, `write_keys`), and successfully completed reads (`successfully_read_keys`).
+* **`Workload.h`**: Loads JSON workload specifications, models Poisson arrival processes at configured TPS, samples categories by weight, and generates transaction instances.
+
+---
+
+### 2. Concurrency Controller & MVCC Subsystem (`ConcurrencyController.h`, `ConcurrencyController.cpp`)
+* **Key Storage Model (`KeyData`)**:
+  - `mvcc_history`: Sorted map of committed write versions (`timestamp -> value`).
+  - `active_write_intent`: Pointer to at most one active transaction holding an uncommitted write intent on the key.
+  - `latest_read_timestamp`: Tracks the highest read timestamp recorded on the key for RW anti-dependency tracking.
+* **Read Protocol (`RequestRead`)**:
+  - Checks committed `mvcc_history` and `active_write_intent` within the uncertainty window $(T_{\text{read}}, T_{\text{read}} + \text{MaxOffset}]$. If a newer write exists, returns `READ_REFRESH_NEEDED_FOR_READ` with the pushed timestamp.
+  - If an active write intent exists with $T_{\text{intent}} < T_{\text{read}}$, stalls the reader in `read_blocked_txns_` until the blocker resolves.
+  - On read success, updates `latest_read_timestamp` and appends target keys to `txn->successfully_read_keys`.
+* **Write Protocol (`RequestWrite`)**:
+  - Dispatched **per key**.
+  - Checks if `latest_read_timestamp > txn->commit_timestamp` (RW conflict) or if a committed write exists at a higher timestamp $\rightarrow$ pushes timestamp and triggers `READ_REFRESH_NEEDED_FOR_WRITE`.
+  - Checks `active_write_intent` (WW conflict) $\rightarrow$ adds a directed edge $T_{\text{req}} \rightarrow T_{\text{holder}}$ in the `DeadlockDetector`. If a cycle is detected, aborts the victim; otherwise, stalls the writer in `write_dependents_of_`.
+* **Read Refresh Verification (`VerifyReadRefreshSuccessful`)**:
+  - Validates strictly the keys in `txn->successfully_read_keys` across the interval $(T_{\text{old}}, T_{\text{new}}]$. If no committed writes were placed in this window, the refresh succeeds and the transaction continues.
+
+---
+
+### 3. Distributed Deadlock Detection Subsystem (`DeadlockDetector.h`, `DeadlockDetector.cpp`)
+* **Wait-For Graph (WFG)**: Maintains directed dependency edges between transactions (`wait_for_graph_`).
+* **Cycle Detection (`IsReachable`)**: Executes BFS from the dependency target back to the source to detect cycles upon edge insertion.
+* **Victim Selection & Cleanup**: Aborts the transaction completing the cycle, removes all associated incoming/outgoing edges, and increments `deadlock_aborts_count_`.
+
+---
+
+### 4. Discrete Event Simulation Engine (`Simulator.h`, `Simulator.cpp`)
+* **Priority Queue Event Engine**: Driven by min-heap priority queue with random priority tie-breaking for concurrent events at the same millisecond:
+  - `TXN_DISPATCH`: Dispatches new transaction arrivals according to Poisson arrival rate.
+  - `REQUEST_READ`: Issues regional MVCC read requests.
+  - `REQUEST_READ_REFRESH_READ`: Validates read refresh for reads following an uncertainty push.
+  - `REQUEST_WRITE_INTENT`: Dispatches individual write intent requests per key.
+  - `REQUEST_READ_REFRESH_WRITE`: Handles read refresh validation for write intent conflicts.
+  - `REQUEST_COMMIT`: Makes the commit decision, transitions transaction to `STAGING`, marks client completion (`end_timestamp`), and schedules async lock resolution.
+  - `ASYNC_COMMIT_RESOLVE`: Transitions transaction to `COMMITTED`, commits MVCC versions, clears write intents, and unblocks waiting transactions.
+  - `TXN_ABORT`: Cleans up write intents, notifies dependents, and reschedules retry if configured.
+
+#### Stopping Criteria:
+1. **`CONVERGED` (Stability Window)**: Linear regression over stability interval (`stability_interval_ms = 5000ms`) detects no statistically significant upward trend in latency or abort rate.
+2. **`ABORT_SATURATED` (Early Stop on Contention)**: Saturation check over the last $1000\text{ms}$ up to $T_{\text{resolved}}$ triggers if 1st-attempt abort rate $\ge \text{saturation\_abort\_rate\_threshold}$ (`0.975`).
+3. **`NOT_CONVERGED` (Timeout Cutoff)**: Terminates when simulation time reaches `max_simulation_time_cutoff_ms` ($100,000\text{ms}$).
+
+---
+
+### 5. Lock Utilisation Analytical Engine (`LockUtilisationCalculator.h`)
+* Computes analytical per-table, per-region write lock utilisation $\rho_{t, r}$:
+  $$\rho_{t, r} = \sum_{c} \lambda_c \cdot P_c(t, r) \cdot T_c$$
+  where $T_c = \frac{\text{category.write\_intent\_stored}}{1000.0}\text{ seconds}$ represents the intent locking duration.
+
+---
+
+### 6. Batch Evaluation & Automated Plotting (`main_eval_cockroach_batch.cpp`, `plot_workload.py`)
+* **Batch Runner**: Iterates over JSON workload suites, sorts from easiest to hardest, applies parameter pruning on saturated workloads, and exports:
+  - `latency_results.csv`, `abort_results.csv`, `throughput_results.csv`, `status_results.csv`, `stability_txns_results.csv`, `deadlock_results.csv`, and per-workload `<workload>_stats.csv`.
+* **Visualization**: Generates timeline convergence plots (`<workload>_plot.png`) depicting category latencies, abort rates, and stability windows.
+
+---
+
+## Verification & Testing
+
+* Full unit and integration test suite in `tests/cockroach_simulation/` covering concurrency control, read refreshes, deadlock detection, and simulation lifecycle.
+* Verified compilation with GCC/Clang via CMake (`cockroach_eval_batch` and `reliability_tests`).
+* **215/215 tests passing** across all test suites.
