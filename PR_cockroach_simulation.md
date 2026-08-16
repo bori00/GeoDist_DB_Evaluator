@@ -9,7 +9,7 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
 * **Clock Uncertainty & Timestamp Pushing**: Models hybrid logical clock (HLC) uncertainty windows $[T_{\text{read}}, T_{\text{read}} + \text{MaxOffset}]$ and pushes transaction commit timestamps upon encountering newer writes.
 * **Read Refreshes**: Validates that keys read prior to a timestamp push (`successfully_read_keys`) have not been updated in the push interval $(T_{\text{old}}, T_{\text{new}}]$, avoiding full transaction restarts.
 * **Wait-For Graph Deadlock Detection**: Dynamically maintains a directed Wait-For Graph (WFG) on Write-Write (WW) conflicts and performs cycle detection to abort deadlock victims.
-* **Per-Key Write Intent Dispatch**: Interleaves concurrent write requests on individual keys with random priority tie-breaking.
+* **Per-Key Write Intent Dispatch & Deadlock Modeling**: Dispatches write requests per key with earlier home region arrival ($0.5 \times \text{WRTT}$ earlier than remote), capturing realistic distributed interleavings and deadlocks when concurrent transactions access overlapping keys in opposite order.
 * **Parallel Commits & STAGING State**: Transitions transactions to `STAGING` upon making the commit decision, immediately returning to the client and asynchronously resolving write intents ($0.5 \times \text{WRTT}$ for remote writes, $0\text{ ms}$ for local writes).
 * **Lock Utilisation Calculator**: Analytically computes per-table, per-region write lock utilisation based on the `write_intent_stored` phase latency.
 
@@ -64,10 +64,12 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
     1. **Priority 1 (Read Refresh Needed)**: If any region triggers an uncertainty push, the global request returns `READ_REFRESH_NEEDED_FOR_READ` with the maximum pushed timestamp $\max(T_{\text{pushed}})$ across all affected regions.
     2. **Priority 2 (Stalled Reader)**: If no push is needed but at least one region is blocked on an active write intent, returns `std::nullopt`, keeping the transaction suspended until all regional blockers resolve and trigger a global re-evaluation.
     3. **Priority 3 (Read Success)**: If all regional reads succeed without conflicts, populates `txn->successfully_read_keys` and returns `READ_SUCCESS`.
-* **Write Protocol (`RequestWrite`)**:
-  - Dispatched **per key**.
-  - Checks if `latest_read_timestamp > txn->commit_timestamp` (RW conflict) or if a committed write exists at a higher timestamp $\rightarrow$ pushes timestamp and triggers `READ_REFRESH_NEEDED_FOR_WRITE`.
-  - Checks `active_write_intent` (WW conflict) $\rightarrow$ adds a directed edge $T_{\text{req}} \rightarrow T_{\text{holder}}$ in the `DeadlockDetector`. If a cycle is detected, aborts the victim; otherwise, stalls the writer in `write_dependents_of_`.
+* **Write Protocol (`RequestWrite`) - Per-Key Dispatch & Deadlock Modeling**:
+  - **Per-Key Dispatch Rationale**: Write intent requests are dispatched individually **per key** rather than in batch. This models real-world distributed interleavings: when concurrent transactions write to the same set of keys (e.g., $K_1$ and $K_2$), their write intent requests may arrive in opposite orders at the respective range leaseholders ($T_1$ acquiring $K_1$ first while $T_2$ acquires $K_2$ first), naturally producing distributed cycles and deadlocks in the Wait-For Graph.
+  - **Asymmetric Regional Network Latencies**: For multi-region transactions, write intent requests to leaseholders in the transaction's home region arrive **$0.5 \times \text{WRTT}$ earlier** than to remote regions ($\text{arrival\_delay} = \text{marked\_delay} - 0.5 \times \text{WRTT}$), accurately modeling WAN propagation delays and realistic distributed race conditions across regions.
+  - **Conflict Checks**:
+    - **RW Conflict**: If `latest_read_timestamp > txn->commit_timestamp` or a committed write exists at a higher timestamp $\rightarrow$ pushes timestamp and triggers `READ_REFRESH_NEEDED_FOR_WRITE`.
+    - **WW Conflict**: If an uncommitted `active_write_intent` already exists on the key $\rightarrow$ registers a directed edge $T_{\text{req}} \rightarrow T_{\text{holder}}$ in the `DeadlockDetector`. If a cycle is detected, aborts the deadlock victim; otherwise, stalls the writer in `write_dependents_of_`.
 * **Read Refresh Verification (`VerifyReadRefreshSuccessful`)**:
   - Validates strictly the keys in `txn->successfully_read_keys` across the interval $(T_{\text{old}}, T_{\text{new}}]$. If no committed writes and no active uncommitted write intents were placed in this window, the refresh succeeds; otherwise, the read refresh fails and triggers a transaction abort.
 
@@ -83,7 +85,7 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
 ### 4. Discrete Event Simulation Engine (`Simulator.h`, `Simulator.cpp`)
 * **Priority Queue Event Engine**: Driven by min-heap priority queue with random priority tie-breaking for concurrent events at the same millisecond:
   - `TXN_DISPATCH`: Dispatches new transaction arrivals according to Poisson arrival rate.
-  - `REQUEST_READ`: Issues regional MVCC read requests.
+  - `REQUEST_READ`: Issues global MVCC read request across all target read keys (evaluated per region).
   - `REQUEST_READ_REFRESH_READ`: Validates read refresh for reads following an uncertainty push.
   - `REQUEST_WRITE_INTENT`: Dispatches individual write intent requests per key.
   - `REQUEST_READ_REFRESH_WRITE`: Handles read refresh validation for write intent conflicts.
