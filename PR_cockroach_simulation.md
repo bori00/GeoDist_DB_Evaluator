@@ -6,6 +6,7 @@ This Pull Request introduces the **CockroachDB Discrete Event Simulation Framewo
 
 The simulation accurately models CockroachDB's Serializable Snapshot Isolation (SSI) protocol and multi-region transaction execution layer based on the published architecture (Taheri et al., SIGMOD / CockroachDB Transaction Layer):
 * **MVCC Versioning & Intent Locks**: Distinguishes committed MVCC history from uncommitted write intents, enforcing at most **1 active write intent per key**.
+* **Clock Error Distribution & Initial Commit Timestamp**: Models physical clock offset between nodes by sampling a discrete clock error distribution (`clock_uncertainty_ms_epsilon`), initializing transaction commit timestamps to $T_{\text{commit}} = T_{\text{start}} + \epsilon_{\text{sampled}}$ on dispatch and retry.
 * **Clock Uncertainty & Timestamp Pushing**: Models hybrid logical clock (HLC) uncertainty windows $[T_{\text{read}}, T_{\text{read}} + \text{MaxOffset}]$ and pushes transaction commit timestamps upon encountering newer writes.
 * **Read Refreshes**: Validates that keys read prior to a timestamp push (`successfully_read_keys`) have not been updated in the push interval $(T_{\text{old}}, T_{\text{new}}]$, avoiding full transaction restarts.
 * **Wait-For Graph Deadlock Detection**: Dynamically maintains a directed Wait-For Graph (WFG) on Write-Write (WW) conflicts and performs cycle detection to abort deadlock victims.
@@ -44,8 +45,9 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
 ### 1. Domain Data Models & Workload Processing
 * **`Database.h`, `Table.h`, `Key.h`**: Defines database topology, regional partitioning, table schemas, and unique key representations (`table_name`, `region`, `key_index`).
 * **`TxnTableDataAccessPattern.h`, `TxnCategory.h`**: Defines regional and global access patterns, category weights, and phase latencies (`no_contention_phase_1`, `read_timestamp_marked`, `write_intent_stored`, `no_contention_phase_2`).
-* **`Transaction.h`**: Encapsulates transaction lifecycle state (`ACTIVE`, `STAGING`, `COMMITTED`, `ABORTED`), HLC timestamps (`start_timestamp`, `commit_timestamp`, `uncertainty_window_end_ms_`), retry counters, target key sets (`read_keys`, `write_keys`), and successfully completed reads (`successfully_read_keys`).
+* **`Transaction.h`**: Encapsulates transaction lifecycle state (`ACTIVE`, `STAGING`, `COMMITTED`, `ABORTED`), HLC timestamps (`start_timestamp`, `commit_timestamp`, `uncertainty_window_end_ms_`), retry counters, target key sets (`read_keys`, `write_keys`), and successfully completed reads (`successfully_read_keys`). Initial commit timestamp is set upon dispatch and retry as $T_{\text{commit}} = T_{\text{start}} + \epsilon_{\text{sampled}}$.
 * **`Workload.h`**: Loads JSON workload specifications, models Poisson arrival processes at configured TPS, samples categories by weight, and generates transaction instances.
+  - **Clock Error Distribution (`ClockErrorPattern`)**: Reads the discrete clock error pattern array (`clock_uncertainty_ms_epsilon`) from `config.json` (or workload JSON) in the exact same format as the Spanner analytical model (`[{"value": X, "prob": Y}, ...]`), asserts $\sum \text{prob} = 1.0 \pm 10^{-6}$, and randomly samples clock errors $\epsilon_{\text{sampled}}$ when initializing transactions. Passing a clock error distribution is mandatory in `Workload` constructors.
 
 ---
 
@@ -112,11 +114,3 @@ The simulation accurately models CockroachDB's Serializable Snapshot Isolation (
 * **Batch Runner**: Iterates over JSON workload suites, sorts from easiest to hardest, applies parameter pruning on saturated workloads, and exports:
   - `latency_results.csv`, `abort_results.csv`, `throughput_results.csv`, `status_results.csv`, `stability_txns_results.csv`, `deadlock_results.csv`, and per-workload `<workload>_stats.csv`.
 * **Visualization**: Generates timeline convergence plots (`<workload>_plot.png`) depicting category latencies, abort rates, and stability windows.
-
----
-
-## Verification & Testing
-
-* Full unit and integration test suite in `tests/cockroach_simulation/` covering concurrency control, read refreshes, deadlock detection, and simulation lifecycle.
-* Verified compilation with GCC/Clang via CMake (`cockroach_eval_batch` and `reliability_tests`).
-* **215/215 tests passing** across all test suites.
