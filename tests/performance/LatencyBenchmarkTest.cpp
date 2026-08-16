@@ -300,6 +300,53 @@ TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithCockroachEnvironment) {
 
     std::remove(config_filename.c_str());
 }
+
+TEST(LatencyBenchmarkTest, EnvironmentInvalidProbabilitySumsThrows) {
+    // 1. Clock uncertainty probabilities do not sum to 1.0
+    EXPECT_THROW(({
+        std::vector<ValueAndProb<double>> invalid_clock_uncertainty = {
+            {1.0, 0.5},
+            {4.0, 0.2}
+        };
+        performance::Environment env(
+            performance::environment::kInRegionTxnReadTimeMs,
+            performance::environment::kInRegionTxnWriteTimeMs,
+            performance::environment::kComputeTimeMs,
+            performance::environment::kWRTTMs,
+            invalid_clock_uncertainty
+        );
+    }), std::invalid_argument);
+
+    // 2. Cockroach HLC probabilities do not sum to 1.0
+    EXPECT_THROW(({
+        std::vector<ValueAndProb<double>> invalid_cockroach_hlc = {
+            {0.0, 0.4},
+            {5.0, 0.4}
+        };
+        performance::Environment env(
+            performance::environment::kInRegionTxnReadTimeMs,
+            performance::environment::kInRegionTxnWriteTimeMs,
+            performance::environment::kComputeTimeMs,
+            performance::environment::kWRTTMs,
+            performance::environment::kClockUncertaintyMsEpsilon,
+            invalid_cockroach_hlc
+        );
+    }), std::invalid_argument);
+
+    // 3. JSON parsing with invalid probability sums throws
+    Json::Value invalid_json;
+    Json::Value array_val(Json::arrayValue);
+    Json::Value item1(Json::objectValue);
+    item1["value"] = 0.0;
+    item1["prob"] = 0.3;
+    array_val.append(item1);
+    invalid_json["cockroach_hlc_relative_error_patterns"] = array_val;
+
+    EXPECT_THROW({
+        performance::Environment::FromJson(invalid_json);
+    }, std::invalid_argument);
+}
+
 TEST(LatencyBenchmarkTest, ReadBenchmarkConfigWithOutputFilepaths) {
     const std::string config_filename = "test_output_paths_config.json";
     std::ofstream cfg_file(config_filename);

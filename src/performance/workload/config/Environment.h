@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <cmath>
+#include <cassert>
 #include "ValueAndProb.h"
 
 namespace performance {
@@ -81,7 +83,25 @@ public:
           kWRTTMs(wrtt_ms),
           kClockUncertaintyMsEpsilon(std::move(clock_uncertainty_ms_epsilon)),
           kCockroachHlcRelativeErrorPatterns(std::move(cockroach_hlc_relative_error_patterns)),
-          kCockroachUncertaintyWindowMs(cockroach_uncertainty_window_ms) {}
+          kCockroachUncertaintyWindowMs(cockroach_uncertainty_window_ms) {
+        double clock_uncertainty_sum = 0.0;
+        for (const auto& item : kClockUncertaintyMsEpsilon) {
+            clock_uncertainty_sum += item.prob;
+        }
+        if (std::abs(clock_uncertainty_sum - 1.0) > 1e-6) {
+            throw std::invalid_argument("Probabilities in clock_uncertainty_ms_epsilon must sum up to 1.0");
+        }
+        assert(std::abs(clock_uncertainty_sum - 1.0) <= 1e-6);
+
+        double cockroach_hlc_sum = 0.0;
+        for (const auto& item : kCockroachHlcRelativeErrorPatterns) {
+            cockroach_hlc_sum += item.prob;
+        }
+        if (std::abs(cockroach_hlc_sum - 1.0) > 1e-6) {
+            throw std::invalid_argument("Probabilities in cockroach_hlc_relative_error_patterns must sum up to 1.0");
+        }
+        assert(std::abs(cockroach_hlc_sum - 1.0) <= 1e-6);
+    }
 
     int kInRegionTxnReadTimeMs;
     int kInRegionTxnWriteTimeMs;
