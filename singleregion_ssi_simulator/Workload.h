@@ -124,7 +124,22 @@ public:
                 tables_map.emplace(t_name, Table(num_keys));
             }
         }
-        Database database(num_regions, std::move(tables_map));
+
+        if (!root.isMember("max_retries_in_db") &&
+            !root.isMember("kMaxRetriesInDBCount") &&
+            !root.isMember("max_retries_in_db_count")) {
+            throw std::runtime_error("Missing mandatory field 'max_retries_in_db' in workload root JSON");
+        }
+
+        uint32_t max_retries_in_db = 0;
+        if (root.isMember("max_retries_in_db")) {
+            max_retries_in_db = root["max_retries_in_db"].asUInt();
+        } else if (root.isMember("kMaxRetriesInDBCount")) {
+            max_retries_in_db = root["kMaxRetriesInDBCount"].asUInt();
+        } else if (root.isMember("max_retries_in_db_count")) {
+            max_retries_in_db = root["max_retries_in_db_count"].asUInt();
+        }
+        Database database(num_regions, max_retries_in_db, std::move(tables_map));
 
         std::vector<std::pair<TxnCategory, double>> cat_list;
         for (const auto& cat_val : root["categories"]) {
