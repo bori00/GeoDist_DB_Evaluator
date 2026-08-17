@@ -21,6 +21,7 @@ public:
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
+    double kWRTTMs{0.0};
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
 
@@ -30,11 +31,13 @@ public:
              double min_duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
              std::string wl_name = "",
-             bool restart_aborted = false)
+             bool restart_aborted = false,
+             double wrtt_ms = 0.0)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -47,11 +50,13 @@ public:
              Database database,
              double min_duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
-             bool restart_aborted = false)
+             bool restart_aborted = false,
+             double wrtt_ms = 0.0)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -76,6 +81,11 @@ public:
         check_field(root, "restart_aborted_txns", "workload root JSON");
         check_field(root, "tables", "workload root JSON");
         check_field(root, "categories", "workload root JSON");
+
+        if (!root.isMember("wrtt_ms") && !root.isMember("kWRTTMs")) {
+            throw std::runtime_error("Missing required field 'wrtt_ms' in workload root JSON");
+        }
+        double wrtt_ms = root.isMember("wrtt_ms") ? root["wrtt_ms"].asDouble() : root["kWRTTMs"].asDouble();
 
         double min_duration_ms = root["min_simulation_duration_ms"].asDouble();
 
@@ -188,7 +198,7 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms);
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
