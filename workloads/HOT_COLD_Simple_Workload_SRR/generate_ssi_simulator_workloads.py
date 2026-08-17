@@ -109,6 +109,8 @@ def main():
             "txn_per_second": float(tps),
             "num_regions": num_regions,
             "restart_aborted_txns": True,
+            "wrtt_ms": 100.0,
+            "max_attempts_in_db": 1,
             "read_time_ms": 6.0,
             "write_time_ms": 6.0,
             "compute_time_ms": 6.0,

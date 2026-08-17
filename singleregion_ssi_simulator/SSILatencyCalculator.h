@@ -51,7 +51,7 @@ public:
         double in_db_abort_latency_ms,
         double wrtt_ms,
         uint32_t num_regions,
-        uint32_t max_retries_in_db,
+        uint32_t max_attempts_in_db,
         double single_abort_rate,
         bool is_saturated = false) {
 
@@ -77,8 +77,7 @@ public:
         double p_remote = 1.0 - p_local;
 
         // Number of attempts inside DB before sending rejection to client:
-        // max_retries_in_db represents in-DB retry attempts limit; if 0 retries, M = 1 attempt.
-        size_t M = (max_retries_in_db > 0) ? static_cast<size_t>(max_retries_in_db) : 1;
+        size_t M = (max_attempts_in_db > 0) ? static_cast<size_t>(max_attempts_in_db) : 1;
 
         // In-DB attempts: 0, ..., M - 1 failures + 1 success
         // Latency when transaction fails all M attempts in DB:
@@ -144,7 +143,7 @@ public:
                 in_db_abort,
                 workload.kWRTTMs,
                 workload.db.kNumRegions,
-                workload.db.kMaxRetriesInDBCount,
+                workload.db.kMaxAttemptsInDBCount,
                 abort_rate,
                 is_saturated));
         }

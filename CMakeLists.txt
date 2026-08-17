@@ -191,6 +191,7 @@ add_executable(ssi_eval_batch
         singleregion_ssi_simulator/Key.h
         singleregion_ssi_simulator/Transaction.h
         singleregion_ssi_simulator/Workload.h
+        singleregion_ssi_simulator/SSILatencyCalculator.h
         singleregion_ssi_simulator/SSISimulator.h)
 
 target_link_libraries(ssi_eval_batch PRIVATE PkgConfig::JSONCPP)
@@ -266,6 +267,7 @@ add_executable(reliability_tests
         tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
         tests/performance/DSQLLatencyCalculatorTest.cpp
         tests/performance/SunstormLatencyCalculatorTest.cpp
+        tests/performance/SSILatencyCalculatorTest.cpp
         cockroach_simulation/DeadlockDetector.cpp
         cockroach_simulation/ConcurrencyController.cpp
         cockroach_simulation/Simulator.cpp)

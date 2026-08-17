@@ -61,11 +61,11 @@ TEST_F(SSILatencyCalculatorTest, ZeroAbortRateTest) {
     double in_db_abort = 12.0;
     double wrtt_ms = 100.0;
     uint32_t num_regions = 3;
-    uint32_t max_retries_in_db = 0;
+    uint32_t max_attempts_in_db = 1;
     double abort_rate = 0.0;
 
     auto result = SSILatencyCalculator::CalculateCategoryLatency(
-        0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_retries_in_db, abort_rate, false);
+        0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_attempts_in_db, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
     EXPECT_FALSE(result.is_saturated);
@@ -92,7 +92,7 @@ TEST_F(SSILatencyCalculatorTest, NonZeroAbortRateInDbRetriesTest) {
     // - In-DB single-attempt abort: read (6) + compute (6) = 12.0 ms
     // - WRTT: 100.0 ms
     // - Regions: 3 (p_local = 1/3, p_remote = 2/3)
-    // - max_retries_in_db: 2 attempts in DB before rejecting to client (M = 2)
+    // - max_attempts_in_db: 2 attempts in DB before rejecting to client (M = 2)
     // - Cumulative in-DB abort latency: M * in_db_abort = 2 * 12 = 24.0 ms
     // - Single attempt abort rate: p = 0.1
     // - External client abort rate (all 2 in-DB attempts fail): p_ext_abort = p^2 = 0.01
@@ -119,11 +119,11 @@ TEST_F(SSILatencyCalculatorTest, NonZeroAbortRateInDbRetriesTest) {
     double in_db_abort = 12.0;
     double wrtt_ms = 100.0;
     uint32_t num_regions = 3;
-    uint32_t max_retries_in_db = 2;
+    uint32_t max_attempts_in_db = 2;
     double abort_rate = 0.1;
 
     auto result = SSILatencyCalculator::CalculateCategoryLatency(
-        0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_retries_in_db, abort_rate, false);
+        0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_attempts_in_db, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
     EXPECT_FALSE(result.is_saturated);
@@ -169,11 +169,11 @@ TEST_F(SSILatencyCalculatorTest, SaturatedAbortRateTest) {
     double in_db_abort = 12.0;
     double wrtt_ms = 100.0;
     uint32_t num_regions = 3;
-    uint32_t max_retries_in_db = 0;
+    uint32_t max_attempts_in_db = 1;
     double abort_rate = 1.0;
 
     auto result = SSILatencyCalculator::CalculateCategoryLatency(
-        0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_retries_in_db, abort_rate, false);
+        0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_attempts_in_db, abort_rate, false);
 
     EXPECT_TRUE(result.is_saturated);
     EXPECT_TRUE(std::isinf(result.avg_latency));
