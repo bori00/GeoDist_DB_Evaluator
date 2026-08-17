@@ -132,6 +132,7 @@ public:
             check_field(cat_val, "pre_commit_decide_latency_ms", "category object");
             check_field(cat_val, "post_commit_latency_ms", "category object");
             check_field(cat_val, "post_abort_latency_ms", "category object");
+            check_field(cat_val, "reject_latency_ms", "category object");
             check_field(cat_val, "access_patterns", "category object");
 
             if (!cat_val["access_patterns"].isArray()) {
@@ -145,6 +146,7 @@ public:
             double pre_commit_decide_lat = cat_val["pre_commit_decide_latency_ms"].asDouble();
             double post_commit_lat = cat_val["post_commit_latency_ms"].asDouble();
             double post_abort_lat = cat_val["post_abort_latency_ms"].asDouble();
+            double reject_lat = cat_val["reject_latency_ms"].asDouble();
 
             std::vector<std::shared_ptr<DSQLTxnTableDataAccessPattern>> patterns;
             for (const auto& pat_val : cat_val["access_patterns"]) {
@@ -194,7 +196,7 @@ public:
                 }
             }
 
-            DSQLTxnCategory category(pre_commit_decide_lat, post_commit_lat, post_abort_lat, std::move(patterns));
+            DSQLTxnCategory category(pre_commit_decide_lat, post_commit_lat, post_abort_lat, reject_lat, std::move(patterns));
             cat_list.push_back({category, weight});
         }
 
