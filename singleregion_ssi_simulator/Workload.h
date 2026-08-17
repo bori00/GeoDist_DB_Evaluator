@@ -47,6 +47,7 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
+        init_category_latencies();
         init_distribution();
     }
 
@@ -70,6 +71,7 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
+        init_category_latencies();
         init_distribution();
     }
 
@@ -206,7 +208,9 @@ public:
                 }
             }
 
-            TxnCategory category(std::move(patterns));
+            double in_db_succ = read_time_ms + compute_time_ms + write_time_ms;
+            double in_db_abort = read_time_ms + compute_time_ms;
+            TxnCategory category(std::move(patterns), in_db_succ, in_db_abort);
             cat_list.push_back({category, weight});
         }
 
@@ -305,6 +309,17 @@ private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
+
+    void init_category_latencies() {
+        for (auto& pair : categories) {
+            if (pair.first.in_db_success_latency_ms_ == 0.0) {
+                pair.first.in_db_success_latency_ms_ = read_time_ms + compute_time_ms + write_time_ms;
+            }
+            if (pair.first.in_db_abort_latency_ms_ == 0.0) {
+                pair.first.in_db_abort_latency_ms_ = read_time_ms + compute_time_ms;
+            }
+        }
+    }
 
     void init_distribution() {
         std::vector<double> weights;
