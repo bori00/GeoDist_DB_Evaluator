@@ -20,9 +20,9 @@ protected:
         test_db_ = DSQLDatabase(3, std::move(tables));
 
         // Category 0: SR (succ = 12 + 106 = 118 ms, abort = 12 + 0 = 12 ms)
-        DSQLTxnCategory cat0(12.0, 106.0, 0.0, 0.0, {});
+        DSQLTxnCategory cat0(12.0, 106.0, 0.0, {});
         // Category 1: MR (succ = 112 + 106 = 218 ms, abort = 112 + 0 = 112 ms)
-        DSQLTxnCategory cat1(112.0, 106.0, 0.0, 0.0, {});
+        DSQLTxnCategory cat1(112.0, 106.0, 0.0, {});
 
         categories_ = {
             {cat0, 0.7},
@@ -210,9 +210,9 @@ TEST_F(DSQLLatencyCalculatorTest, SimulatorIntegrationTest) {
     fs::remove(temp_csv);
 }
 
-TEST_F(DSQLLatencyCalculatorTest, RejectLatencyRequiredInJsonTest) {
-    std::string json_with_reject = R"({
-        "name": "test_reject_wl",
+TEST_F(DSQLLatencyCalculatorTest, TotalAbortLatencyCalculationTest) {
+    std::string json_str = R"({
+        "name": "test_wl",
         "min_simulation_duration_ms": 1000.0,
         "txn_per_second": 100.0,
         "num_regions": 3,
@@ -226,8 +226,7 @@ TEST_F(DSQLLatencyCalculatorTest, RejectLatencyRequiredInJsonTest) {
                 "weight": 1.0,
                 "pre_commit_decide_latency_ms": 12.0,
                 "post_commit_latency_ms": 106.0,
-                "post_abort_latency_ms": 0.0,
-                "reject_latency_ms": 0.0,
+                "post_abort_latency_ms": 5.0,
                 "access_patterns": [
                     {
                         "type": "global",
@@ -243,18 +242,12 @@ TEST_F(DSQLLatencyCalculatorTest, RejectLatencyRequiredInJsonTest) {
     Json::Value root;
     Json::CharReaderBuilder builder;
     std::string errs;
-    std::stringstream ss(json_with_reject);
+    std::stringstream ss(json_str);
     ASSERT_TRUE(Json::parseFromStream(builder, ss, &root, &errs));
 
-    // Should succeed when reject_latency_ms is present
+    // total_abort_latency is calculated as pre_commit_decide (12.0) + post_abort (5.0) = 17.0
     EXPECT_NO_THROW({
         DSQLWorkload wl = DSQLWorkload::FromJson(root);
-        EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency, 12.0);
+        EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency, 17.0);
     });
-
-    // Should throw when reject_latency_ms is missing
-    root["categories"][0].removeMember("reject_latency_ms");
-    EXPECT_THROW({
-        DSQLWorkload wl = DSQLWorkload::FromJson(root);
-    }, std::runtime_error);
 }
