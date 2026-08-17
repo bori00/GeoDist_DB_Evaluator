@@ -60,7 +60,7 @@ public:
         DSQLOverallLatencyResult result;
         result.category_index = category_index;
 
-        if (is_saturated || abort_rate >= 0.999 || abort_rate >= 1.0) {
+        if (is_saturated || abort_rate >= 0.999) {
             double inf = std::numeric_limits<double>::infinity();
             result.avg_latency = inf;
             result.p25 = inf;

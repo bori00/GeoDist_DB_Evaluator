@@ -15,6 +15,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "SSILatencyCalculator.h"
 #include "SSIManager.h"
 #include "Workload.h"
 
@@ -390,6 +391,26 @@ public:
 
         file.close();
         return true;
+    }
+
+    std::vector<SSIOverallLatencyResult> ComputeOverallLatencies() const {
+        auto stats = ComputeAttemptAbortRates();
+        std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
+
+        for (const auto& stat : stats) {
+            if (stat.attempt_count == 1 && stat.category_index < first_attempt_abort_rates.size()) {
+                first_attempt_abort_rates[stat.category_index] = stat.abort_rate;
+            }
+        }
+
+        bool is_saturated = (status_ == SSISimulationStatus::ABORT_SATURATED);
+        return SSILatencyCalculator::CalculateWorkloadLatencies(
+            workload, first_attempt_abort_rates, is_saturated);
+    }
+
+    bool ExportLatenciesCsv(const std::string& filepath) const {
+        auto latencies = ComputeOverallLatencies();
+        return SSILatencyCalculator::ExportLatenciesCsv(filepath, workload.name, latencies);
     }
 
     bool ExportStatusCsv(const std::string& csv_filepath) const {

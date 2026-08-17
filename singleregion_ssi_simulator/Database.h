@@ -6,12 +6,14 @@
 #include <utility>
 #include "Table.h"
 
-class Database {
+class SSIDatabase {
 public:
     uint32_t kNumRegions;
     uint32_t kMaxRetriesInDBCount;
-    std::map<std::string, Table> kTables;
+    std::map<std::string, SSITable> kTables;
 
-    Database(uint32_t num_regions, uint32_t max_retries_in_db, std::map<std::string, Table> tables = {})
+    SSIDatabase(uint32_t num_regions, uint32_t max_retries_in_db, std::map<std::string, SSITable> tables = {})
         : kNumRegions(num_regions), kMaxRetriesInDBCount(max_retries_in_db), kTables(std::move(tables)) {}
 };
+
+using Database = SSIDatabase;
