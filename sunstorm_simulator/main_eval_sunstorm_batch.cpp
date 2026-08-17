@@ -79,7 +79,7 @@ void TryGeneratePlot(const fs::path& json_path, const fs::path& plot_csv_path) {
     }
 }
 
-void ExportPrunedResults(const Workload& wl, const fs::path& json_path, const fs::path& out_abort_csv, const fs::path& out_status_csv) {
+void ExportPrunedResults(const Workload& wl, const fs::path& json_path, const fs::path& out_abort_csv, const fs::path& out_status_csv, const fs::path& out_latency_csv) {
     bool abort_needs_header = !fs::exists(out_abort_csv) || fs::file_size(out_abort_csv) == 0;
     std::ofstream abort_file(out_abort_csv, std::ios::app);
     if (abort_file.is_open()) {
@@ -102,6 +102,18 @@ void ExportPrunedResults(const Workload& wl, const fs::path& json_path, const fs
         status_file.close();
     }
 
+    bool latency_needs_header = !fs::exists(out_latency_csv) || fs::file_size(out_latency_csv) == 0;
+    std::ofstream latency_file(out_latency_csv, std::ios::app);
+    if (latency_file.is_open()) {
+        if (latency_needs_header) {
+            latency_file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
+        }
+        for (size_t c = 0; c < wl.categories.size(); ++c) {
+            latency_file << wl.name << "," << c << ",inf,inf,inf,inf,inf,inf,inf\n";
+        }
+        latency_file.close();
+    }
+
     fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + "_plot.csv");
     std::ofstream plot_file(plot_csv_path);
     if (plot_file.is_open()) {
@@ -119,7 +131,7 @@ SunstormSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const 
         Workload wl = Workload::LoadFromJsonFile(json_path.string());
         std::cout << "Running SunStorm workload: " << wl.name
                   << " (" << wl.categories.size() << " categories)..." << std::endl;
-        Simulator simulator(wl);
+        SunstormSimulator simulator(wl);
         simulator.Run();
 
         std::cout << "Simulation done. Status: " << SunstormSimulationStatusToString(simulator.GetStatus())
@@ -133,6 +145,10 @@ SunstormSimulationStatus ProcessSingleWorkload(const fs::path& json_path, const 
         fs::path status_csv_path = out_csv_path.parent_path() / "sunstorm_simulation_status.csv";
         if (simulator.ExportStatusCsv(status_csv_path.string())) {
             std::cout << "Exported status to: " << status_csv_path << std::endl;
+        }
+        fs::path latency_csv_path = out_csv_path.parent_path() / "latency_results.csv";
+        if (simulator.ExportLatenciesCsv(latency_csv_path.string())) {
+            std::cout << "Exported latencies to: " << latency_csv_path << std::endl;
         }
         fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + "_plot.csv");
         if (simulator.ExportCsvForPlotting(plot_csv_path.string())) {
@@ -167,28 +183,18 @@ ExistingStatusInfo LoadExistingStatusAndSaturated(const fs::path& input_dir, con
             continue;
         }
         std::stringstream ss(line);
-        std::string workload_name, status_str;
-        if (std::getline(ss, workload_name, ',') && std::getline(ss, status_str, ',')) {
-            if (!workload_name.empty()) {
-                info.evaluated_workloads.insert(workload_name);
-                if (workload_name.size() >= 5 && workload_name.substr(workload_name.size() - 5) == ".json") {
-                    info.evaluated_workloads.insert(workload_name.substr(0, workload_name.size() - 5));
-                } else {
-                    info.evaluated_workloads.insert(workload_name + ".json");
-                }
-                if (status_str == "ABORT_SATURATED") {
-                    fs::path json_path = input_dir / workload_name;
-                    if (!fs::exists(json_path)) {
-                        json_path = input_dir / (workload_name + ".json");
-                    }
-                    WorkloadParams p = ParseWorkloadParams(json_path);
-                    if (p.parsed_valid) {
-                        info.saturated_workloads.push_back(p);
-                    }
+        std::string wl_name, status_str;
+        if (std::getline(ss, wl_name, ',') && std::getline(ss, status_str, ',')) {
+            info.evaluated_workloads.insert(wl_name);
+            if (status_str == "ABORT_SATURATED") {
+                fs::path json_candidate = input_dir / (wl_name + ".json");
+                if (fs::exists(json_candidate)) {
+                    info.saturated_workloads.push_back(ParseWorkloadParams(json_candidate));
                 }
             }
         }
     }
+    file.close();
     return info;
 }
 
@@ -199,7 +205,7 @@ bool IsWorkloadEvaluated(const WorkloadParams& params, const std::set<std::strin
 }
 
 int main(int argc, char* argv[]) {
-    std::cout << "SunStorm Batch Evaluator Initialized." << std::endl;
+    std::cout << "Sunstorm Batch Evaluator Initialized." << std::endl;
     if (argc <= 1) {
         std::cout << "Usage: " << argv[0] << " <workload_json_path_or_dir> [output_csv_path]" << std::endl;
         return 1;
@@ -214,6 +220,7 @@ int main(int argc, char* argv[]) {
     if (fs::is_directory(input_path)) {
         fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path / "sunstorm_simulation_abort_rates.csv");
         fs::path out_status_csv = out_csv.parent_path() / "sunstorm_simulation_status.csv";
+        fs::path out_latency_csv = out_csv.parent_path() / "latency_results.csv";
 
         ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated(input_path, out_status_csv);
         std::set<std::string> evaluated_workloads = existing_info.evaluated_workloads;
@@ -269,7 +276,7 @@ int main(int argc, char* argv[]) {
                           << "%, HOT: " << cause.hot_keys << ")." << std::endl;
                 try {
                     Workload wl = Workload::LoadFromJsonFile(params.file_path.string());
-                    ExportPrunedResults(wl, params.file_path, out_csv, out_status_csv);
+                    ExportPrunedResults(wl, params.file_path, out_csv, out_status_csv, out_latency_csv);
                 } catch (...) {}
                 saturated_workloads.push_back(params);
                 evaluated_workloads.insert(params.name);

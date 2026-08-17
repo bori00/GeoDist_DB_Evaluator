@@ -205,6 +205,7 @@ add_executable(sunstorm_eval_batch
         sunstorm_simulator/Key.h
         sunstorm_simulator/Transaction.h
         sunstorm_simulator/Workload.h
+        sunstorm_simulator/SunstormLatencyCalculator.h
         sunstorm_simulator/Simulator.h)
 
 target_link_libraries(sunstorm_eval_batch PRIVATE PkgConfig::JSONCPP)
@@ -264,6 +265,7 @@ add_executable(reliability_tests
         tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
         tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
         tests/performance/DSQLLatencyCalculatorTest.cpp
+        tests/performance/SunstormLatencyCalculatorTest.cpp
         cockroach_simulation/DeadlockDetector.cpp
         cockroach_simulation/ConcurrencyController.cpp
         cockroach_simulation/Simulator.cpp)

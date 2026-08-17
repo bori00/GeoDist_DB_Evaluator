@@ -50,6 +50,7 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
+        init_category_latencies();
         init_distribution();
     }
 
@@ -75,6 +76,7 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
+        init_category_latencies();
         init_distribution();
     }
 
@@ -226,7 +228,10 @@ public:
                 }
             }
 
-            TxnCategory category(home_region_id, std::move(patterns), is_random_home_region);
+            double base_latency = read_time_ms + compute_time_ms + write_time_ms;
+            double total_abort_latency = TxnCategory::IsMultiRegion(patterns, database.kNumRegions) ? (wrtt_ms + base_latency) : base_latency;
+
+            TxnCategory category(home_region_id, std::move(patterns), is_random_home_region, total_abort_latency);
             cat_list.push_back({category, weight});
         }
 
@@ -329,6 +334,15 @@ private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
+
+    void init_category_latencies() {
+        for (auto& pair : categories) {
+            if (pair.first.total_abort_latency_ms == 0.0) {
+                double base = read_time_ms + compute_time_ms + write_time_ms;
+                pair.first.total_abort_latency_ms = TxnCategory::IsMultiRegion(pair.first.table_data_access_patterns, db.kNumRegions) ? (kWRTTMs + base) : base;
+            }
+        }
+    }
 
     void init_distribution() {
         std::vector<double> weights;

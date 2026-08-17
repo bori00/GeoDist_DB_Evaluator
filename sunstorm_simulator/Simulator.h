@@ -17,6 +17,7 @@
 #include <vector>
 #include "ConcurrencyController.h"
 #include "Workload.h"
+#include "SunstormLatencyCalculator.h"
 
 struct DataPoint {
     double timestamp;
@@ -162,13 +163,13 @@ static constexpr double kMaxSimulationTimeMs = 50000.0;
 static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
 static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
-class Simulator {
+class SunstormSimulator {
 public:
     const Workload& workload;
     ConcurrencyController cc;
     const double max_simulation_time_ms;
 
-    Simulator(const Workload& wl)
+    SunstormSimulator(const Workload& wl)
         : workload(wl), cc(wl.db, wl.kWRTTMs),
           max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
@@ -368,6 +369,12 @@ public:
     }
 
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
+        if (!csv_filepath.empty()) {
+            std::filesystem::path p(csv_filepath);
+            if (p.has_parent_path()) {
+                std::filesystem::create_directories(p.parent_path());
+            }
+        }
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
         if (!file.is_open()) {
@@ -392,6 +399,12 @@ public:
     }
 
     bool ExportStatusCsv(const std::string& csv_filepath) const {
+        if (!csv_filepath.empty()) {
+            std::filesystem::path p(csv_filepath);
+            if (p.has_parent_path()) {
+                std::filesystem::create_directories(p.parent_path());
+            }
+        }
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
         if (!file.is_open()) {
@@ -407,6 +420,37 @@ public:
 
         file.close();
         return true;
+    }
+
+    /**
+     * @brief Computes overall latency distributions for each transaction category using SunstormLatencyCalculator.
+     * @return Vector of SunstormOverallLatencyResult.
+     */
+    std::vector<SunstormOverallLatencyResult> ComputeOverallLatencies() const {
+        if (status_ == SunstormSimulationStatus::ABORT_SATURATED) {
+            std::vector<double> abort_rates(workload.categories.size(), 1.0);
+            return SunstormLatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
+        }
+
+        std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
+        auto stats = ComputeAttemptAbortRates();
+        for (const auto& stat : stats) {
+            if (stat.attempt_count == 1 && stat.category_index < first_attempt_abort_rates.size()) {
+                first_attempt_abort_rates[stat.category_index] = stat.abort_rate;
+            }
+        }
+
+        return SunstormLatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
+    }
+
+    /**
+     * @brief Exports calculated overall latencies per category to CSV (latency_results.csv).
+     * @param csv_filepath Output path of the latency CSV file.
+     * @return True if export succeeded; false otherwise.
+     */
+    bool ExportLatenciesCsv(const std::string& csv_filepath) const {
+        auto latencies = ComputeOverallLatencies();
+        return SunstormLatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
     }
 
     bool ExportCsvForPlotting(const std::string& csv_filepath) const {
