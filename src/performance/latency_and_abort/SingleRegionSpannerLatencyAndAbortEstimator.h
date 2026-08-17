@@ -32,6 +32,10 @@ public:
 
     const std::vector<std::shared_ptr<Latency>>& GetAbortLatenciesInDB() const;
 
+    SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
+
+    std::vector<double> GetPhaseLatenciesForTxn(const TxnType& txn_type) const override;
+
 private:
     friend class SingleRegionSpannerLatencyAndAbortEstimatorTest;
 
@@ -39,6 +43,7 @@ private:
 
     std::shared_ptr<Latency> ApplyClientNetworkDelay(const std::shared_ptr<Latency>& base_latency) const;
 
+    SpannerNetworkingOnlyLatencyAndAbortEstimator networking_estimator_;
     std::unique_ptr<SpannerWithCCLatencyAndAbortEstimator> spanner_estimator_;
     std::vector<std::shared_ptr<Latency>> success_latencies_in_DB_;
     std::vector<std::shared_ptr<Latency>> abort_latencies_in_DB_;
