@@ -209,6 +209,10 @@ TEST_F(SSILatencyCalculatorTest, ExportLatenciesCsvTest) {
     EXPECT_TRUE(ok);
     EXPECT_TRUE(fs::exists(temp_csv));
 
+    // Test appending a second workload to verify rows are preserved across runs
+    bool ok2 = SSILatencyCalculator::ExportLatenciesCsv(temp_csv.string(), "test_ssi_wl_2", results);
+    EXPECT_TRUE(ok2);
+
     std::ifstream file(temp_csv.string());
     ASSERT_TRUE(file.is_open());
 
@@ -216,12 +220,18 @@ TEST_F(SSILatencyCalculatorTest, ExportLatenciesCsvTest) {
     std::getline(file, header);
     EXPECT_EQ(header, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
 
-    std::string line1, line2;
+    std::string line1, line2, line3, line4, extra;
     std::getline(file, line1);
     std::getline(file, line2);
+    std::getline(file, line3);
+    std::getline(file, line4);
+    std::getline(file, extra);
 
     EXPECT_FALSE(line1.empty());
     EXPECT_FALSE(line2.empty());
+    EXPECT_FALSE(line3.empty());
+    EXPECT_FALSE(line4.empty());
+    EXPECT_TRUE(extra.empty());
 
     file.close();
     fs::remove(temp_csv);

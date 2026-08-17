@@ -165,13 +165,16 @@ public:
             fs::create_directories(p.parent_path(), ec);
         }
 
-        std::ofstream file(filepath);
+        bool needs_header = !fs::exists(filepath) || fs::file_size(filepath) == 0;
+        std::ofstream file(filepath, std::ios::app);
         if (!file.is_open()) {
             std::cerr << "Failed to open latency export file: " << filepath << std::endl;
             return false;
         }
 
-        file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
+        if (needs_header) {
+            file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
+        }
         for (const auto& res : results) {
             auto format_val = [](double v) -> std::string {
                 if (std::isinf(v)) {
