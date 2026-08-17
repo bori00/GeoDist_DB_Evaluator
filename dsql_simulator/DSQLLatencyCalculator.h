@@ -189,7 +189,7 @@ public:
         for (size_t c = 0; c < workload.categories.size(); ++c) {
             const auto& cat = workload.categories[c].first;
             double success_latency_ms = cat.pre_commit_decide_latency_ms + cat.post_commit_latency_ms;
-            double abort_latency_ms = cat.pre_commit_decide_latency_ms + cat.reject_latency_ms;
+            double abort_latency_ms = cat.reject_latency_ms;
             double abort_rate = (c < first_attempt_abort_rates.size()) ? first_attempt_abort_rates[c] : 0.0;
 
             results.push_back(CalculateCategoryLatency(
