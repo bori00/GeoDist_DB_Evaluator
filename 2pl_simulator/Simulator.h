@@ -492,7 +492,8 @@ private:
                     ab->read_keys,
                     ab->write_keys,
                     ab->start_timestamp,
-                    ab->category_index
+                    ab->category_index,
+                    ab->is_sent_remotely
                 );
                 new_txn->attempt_count = ab->attempt_count + 1;
 

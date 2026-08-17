@@ -129,6 +129,12 @@ public:
             double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
             double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
             double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
+            double is_sent_remotely_pct = 0.0;
+            if (cat_val.isMember("is_sent_remotely_pct")) {
+                is_sent_remotely_pct = cat_val["is_sent_remotely_pct"].asDouble();
+            } else if (cat_val.isMember("sent_remotely_pct")) {
+                is_sent_remotely_pct = cat_val["sent_remotely_pct"].asDouble();
+            }
 
             std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
             for (const auto& pat_val : cat_val["access_patterns"]) {
@@ -178,7 +184,7 @@ public:
                 }
             }
 
-            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns));
+            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns), is_sent_remotely_pct);
             cat_list.push_back({category, weight});
         }
 
@@ -207,7 +213,10 @@ public:
         size_t cat_idx = dist_(rng_);
         const auto& category = categories[cat_idx].first;
 
-        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx);
+        std::uniform_real_distribution<double> remote_dist(0.0, 100.0);
+        bool is_sent_remotely = remote_dist(rng_) < category.is_sent_remotely_pct;
+
+        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx, is_sent_remotely);
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);

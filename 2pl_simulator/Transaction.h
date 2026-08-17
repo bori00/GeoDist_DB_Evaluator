@@ -23,6 +23,7 @@ struct Transaction {
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};
+    bool is_sent_remotely{false};
 
     Transaction() = default;
     Transaction(TxnId id,
@@ -30,7 +31,8 @@ struct Transaction {
                 std::vector<Key> r_keys = {},
                 std::vector<Key> w_keys = {},
                 double start_time = 0.0,
-                size_t cat_idx = 0)
+                size_t cat_idx = 0,
+                bool sent_remotely = false)
         : txn_id(id),
           category_index(cat_idx),
           start_timestamp(start_time),
@@ -39,5 +41,6 @@ struct Transaction {
           write_keys(std::move(w_keys)),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
-          attempt_count(1) {}
+          attempt_count(1),
+          is_sent_remotely(sent_remotely) {}
 };
