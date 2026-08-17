@@ -137,26 +137,8 @@ public:
             }
         }
 
-        if (!root.isMember("max_attempts_in_db") &&
-            !root.isMember("kMaxAttemptsInDBCount") &&
-            !root.isMember("max_attempts_in_db_count") &&
-            !root.isMember("max_retries_in_db") &&
-            !root.isMember("kMaxRetriesInDBCount")) {
-            throw std::runtime_error("Missing mandatory field 'max_attempts_in_db' in workload root JSON");
-        }
-
-        uint32_t max_attempts_in_db = 1;
-        if (root.isMember("max_attempts_in_db")) {
-            max_attempts_in_db = root["max_attempts_in_db"].asUInt();
-        } else if (root.isMember("kMaxAttemptsInDBCount")) {
-            max_attempts_in_db = root["kMaxAttemptsInDBCount"].asUInt();
-        } else if (root.isMember("max_attempts_in_db_count")) {
-            max_attempts_in_db = root["max_attempts_in_db_count"].asUInt();
-        } else if (root.isMember("max_retries_in_db")) {
-            max_attempts_in_db = root["max_retries_in_db"].asUInt();
-        } else if (root.isMember("kMaxRetriesInDBCount")) {
-            max_attempts_in_db = root["kMaxRetriesInDBCount"].asUInt();
-        }
+        check_field(root, "max_attempts_in_db", "workload root JSON");
+        uint32_t max_attempts_in_db = root["max_attempts_in_db"].asUInt();
         Database database(num_regions, max_attempts_in_db, std::move(tables_map));
 
         std::vector<std::pair<TxnCategory, double>> cat_list;
