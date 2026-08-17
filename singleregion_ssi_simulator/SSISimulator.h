@@ -159,7 +159,7 @@ static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
 static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
 static constexpr double kStabilityWindowMs = 5000.0;
 static constexpr double kStabilityCheckIntervalMs = 1000.0;
-static constexpr double kMaxSimulationTimeMs = 50000.0;
+static constexpr double kMaxSimulationTimeMs = 80000.0;
 static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
 static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
@@ -171,7 +171,7 @@ public:
 
     SSISimulator(const Workload& wl)
         : workload(wl), ssi_manager(wl.db),
-          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, kMaxSimulationTimeMs) : kMaxSimulationTimeMs) {}
 
     SSISimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
