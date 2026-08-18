@@ -18,9 +18,9 @@
     ],
     "cockroach_uncertainty_window_ms": 500.0
   },
-  "latency_output_filepath": "global_latency_results_WRTT100ms.csv",
-  "conflict_output_filepath": "global_conflict_results_WRTT100ms.csv",
-  "abort_output_filepath": "global_abort_probability_results_WRTT100ms.csv",
+  "latency_output_filepath": "global_noclockerror_latency_results_WRTT100ms.csv",
+  "conflict_output_filepath": "global_noclockerror_conflict_results_WRTT100ms.csv",
+  "abort_output_filepath": "global_noclockerror_abort_probability_results_WRTT100ms.csv",
   "workload_filepaths": [
     "simple_workload_1tps_100hot_0MR.json",
     "simple_workload_1tps_500hot_0MR.json",
@@ -199,10 +199,9 @@
     "simple_workload_10000tps_1000000hot_50MR.json"
   ],
   "models": [
-    "CockroachWithCC",
     "SpannerWithCC",
-    "Sunstorm",
-    "SingleRegionAuroraDB",
-    "SingleRegionAuroraDBWithInternalRetry"
+    "DSQL",
+    "SingleRegionSpanner",
+    "CockroachWithCC"
   ]
 }

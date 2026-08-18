@@ -3,11 +3,24 @@
     "in_region_txn_read_time_ms": 6,
     "in_region_txn_write_time_ms": 6,
     "compute_time_ms": 6,
-    "wrtt_ms": 100
+    "wrtt_ms": 100,
+    "clock_uncertainty_ms_epsilon": [
+      {
+        "value": 0.0,
+        "prob": 1.0
+      }
+    ],
+    "cockroach_hlc_relative_error_patterns": [
+      {
+        "value": 0.0,
+        "prob": 1.0
+      }
+    ],
+    "cockroach_uncertainty_window_ms": 500.0
   },
-  "latency_output_filepath": "global_latency_results_WRTT100ms.csv",
-  "conflict_output_filepath": "global_conflict_results_WRTT100ms.csv",
-  "abort_output_filepath": "global_abort_probability_results_WRTT100ms.csv",
+  "latency_output_filepath": "global_noclockerror_latency_results_WRTT100ms.csv",
+  "conflict_output_filepath": "global_noclockerror_conflict_results_WRTT100ms.csv",
+  "abort_output_filepath": "global_noclockerror_abort_probability_results_WRTT100ms.csv",
   "workload_filepaths": [
     "simple_workload_1tps_100hot_0MR.json",
     "simple_workload_1tps_500hot_0MR.json",
@@ -186,9 +199,10 @@
     "simple_workload_10000tps_1000000hot_50MR.json"
   ],
   "models": [
+    "CockroachWithCC",
     "SpannerWithCC",
-    "DSQL",
-    "SingleRegionSpanner",
-    "CockroachWithCC"
+    "Sunstorm",
+    "SingleRegionAuroraDB",
+    "SingleRegionAuroraDBWithInternalRetry"
   ]
 }
