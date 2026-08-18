@@ -399,8 +399,9 @@ public:
                     events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
 
                     // First phase: put transaction into NoLocks Phase 1
+                    double remote_delay = (txn->is_sent_remotely ? 0.5 * workload.kWRTTMs : 0.0);
                     events_.push(Event{
-                        current_time_ + txn->category.no_locks_1_latency_ms,
+                        current_time_ + txn->category.no_locks_1_latency_ms + remote_delay,
                         EventType::NoLocksPhase1Done,
                         txn
                     });
@@ -492,7 +493,8 @@ private:
                     ab->read_keys,
                     ab->write_keys,
                     ab->start_timestamp,
-                    ab->category_index
+                    ab->category_index,
+                    ab->is_sent_remotely
                 );
                 new_txn->attempt_count = ab->attempt_count + 1;
 
@@ -503,8 +505,9 @@ private:
                     transactions_.push_back(new_txn);
                 }
 
+                double remote_delay = (new_txn->is_sent_remotely ? 1.0 * workload.kWRTTMs : 0.0);
                 events_.push(Event{
-                    current_time_ + new_txn->category.no_locks_1_latency_ms,
+                    current_time_ + new_txn->category.no_locks_1_latency_ms + remote_delay,
                     EventType::NoLocksPhase1Done,
                     new_txn
                 });
