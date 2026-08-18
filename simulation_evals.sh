@@ -38,6 +38,7 @@ EVALUATIONS=(
     "Sunstorm SRR|$SUNSTORM_BIN|$SCRIPT_DIR/sunstorm_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR"
     "SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt"
     "SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts"
+    "Spanner SingleRegion MRR|$SPANNER_BIN|$SCRIPT_DIR/2pl_simulator/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
 )
 
 # Initialize / clear evals.txt
