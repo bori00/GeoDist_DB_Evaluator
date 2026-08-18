@@ -39,6 +39,7 @@ SingleRegionSpannerLatencyAndAbortEstimator::SingleRegionSpannerLatencyAndAbortE
     const Workload& workload,
     const Environment& environment)
     : LatencyAndAbortEstimator(db_size, workload, environment),
+      networking_estimator_(db_size, CreateSingleRegionWorkload(workload), environment),
       spanner_estimator_(std::make_unique<SpannerWithCCLatencyAndAbortEstimator>(db_size, CreateSingleRegionWorkload(workload), environment)) {
     
     success_latencies_in_DB_ = spanner_estimator_->GetSuccessLatencyForTransactionTypes();
@@ -144,6 +145,25 @@ std::vector<std::shared_ptr<Latency>> SingleRegionSpannerLatencyAndAbortEstimato
     }
 
     return overall_latencies;
+}
+
+SpannerPhaseLatencies SingleRegionSpannerLatencyAndAbortEstimator::GetPhaseLatencies(const TxnType& txn_type) const {
+    TxnGeoCategory new_geo(
+        TxnDataDistribution(TxnDataDistribution::SR),
+        TransactionLocality(TransactionLocality::Home),
+        txn_type.kTxnGeoCategory.kDataReplication
+    );
+
+    TxnType new_txn = txn_type.kInjectedAccessType.has_value()
+        ? TxnType(new_geo, *txn_type.kInjectedAccessType, txn_type.kName)
+        : TxnType(new_geo, txn_type.kTxnDataAccessPattern, txn_type.kName);
+
+    return networking_estimator_.GetPhaseLatencies(new_txn);
+}
+
+std::vector<double> SingleRegionSpannerLatencyAndAbortEstimator::GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
+    SpannerPhaseLatencies phases = GetPhaseLatencies(txn_type);
+    return {phases.no_locks_phase_1, phases.only_read_locks, phases.read_write_locks, phases.no_locks_phase_2};
 }
 
 } // namespace performance

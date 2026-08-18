@@ -175,6 +175,7 @@ add_executable(dsql_eval_batch
         dsql_simulator/DSQLWorkload.h
         dsql_simulator/AccessDataOfKey.h
         dsql_simulator/AdjudicatorSystem.h
+        dsql_simulator/DSQLLatencyCalculator.h
         dsql_simulator/DSQLSimulator.h)
 
 target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
@@ -190,6 +191,7 @@ add_executable(ssi_eval_batch
         singleregion_ssi_simulator/Key.h
         singleregion_ssi_simulator/Transaction.h
         singleregion_ssi_simulator/Workload.h
+        singleregion_ssi_simulator/SSILatencyCalculator.h
         singleregion_ssi_simulator/SSISimulator.h)
 
 target_link_libraries(ssi_eval_batch PRIVATE PkgConfig::JSONCPP)
@@ -204,6 +206,7 @@ add_executable(sunstorm_eval_batch
         sunstorm_simulator/Key.h
         sunstorm_simulator/Transaction.h
         sunstorm_simulator/Workload.h
+        sunstorm_simulator/SunstormLatencyCalculator.h
         sunstorm_simulator/Simulator.h)
 
 target_link_libraries(sunstorm_eval_batch PRIVATE PkgConfig::JSONCPP)
@@ -262,6 +265,9 @@ add_executable(reliability_tests
         tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
         tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
+        tests/performance/DSQLLatencyCalculatorTest.cpp
+        tests/performance/SunstormLatencyCalculatorTest.cpp
+        tests/performance/SSILatencyCalculatorTest.cpp
         cockroach_simulation/DeadlockDetector.cpp
         cockroach_simulation/ConcurrencyController.cpp
         cockroach_simulation/Simulator.cpp)

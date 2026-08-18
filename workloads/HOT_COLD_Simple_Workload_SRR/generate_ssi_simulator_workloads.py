@@ -7,7 +7,7 @@ def main():
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
     # Output directory for Single-Region SSI simulation workloads (SRR)
-    output_dir = os.path.join(project_root, "singleregion_ssi_simulator", "HOT_COLD_SIMPLE_WORKLOAD_SRR")
+    output_dir = os.path.join(project_root, "singleregion_ssi_simulator", "HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
@@ -109,6 +109,8 @@ def main():
             "txn_per_second": float(tps),
             "num_regions": num_regions,
             "restart_aborted_txns": True,
+            "wrtt_ms": 100.0,
+            "max_attempts_in_db": 3,
             "read_time_ms": 6.0,
             "write_time_ms": 6.0,
             "compute_time_ms": 6.0,

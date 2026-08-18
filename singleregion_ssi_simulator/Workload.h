@@ -15,65 +15,72 @@
 #include "TxnCategory.h"
 #include "TxnTableDataAccessPattern.h"
 
-class Workload {
+class SSIWorkload {
 public:
     std::string name{""};
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
+    double kWRTTMs{0.0};
     double read_time_ms{0.0};
     double write_time_ms{0.0};
     double compute_time_ms{0.0};
-    std::vector<std::pair<TxnCategory, double>> categories;
-    Database db;
+    std::vector<std::pair<SSITxnCategory, double>> categories;
+    SSIDatabase db;
 
-    Workload(double txn_per_second,
-             std::vector<std::pair<TxnCategory, double>> categories,
-             Database database,
-             double read_time = 0.0,
-             double write_time = 0.0,
-             double compute_time = 0.0,
-             double min_duration_ms = 1000.0,
-             uint32_t seed = std::random_device{}(),
-             std::string wl_name = "",
-             bool restart_aborted = false)
+    SSIWorkload(double txn_per_second,
+                std::vector<std::pair<SSITxnCategory, double>> categories,
+                SSIDatabase database,
+                double wrtt_ms = 0.0,
+                double read_time = 0.0,
+                double write_time = 0.0,
+                double compute_time = 0.0,
+                double min_duration_ms = 1000.0,
+                uint32_t seed = std::random_device{}(),
+                std::string wl_name = "",
+                bool restart_aborted = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           read_time_ms(read_time),
           write_time_ms(write_time),
           compute_time_ms(compute_time),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
+        init_category_latencies();
         init_distribution();
     }
 
-    Workload(std::string wl_name,
-             double txn_per_second,
-             std::vector<std::pair<TxnCategory, double>> categories,
-             Database database,
-             double read_time = 0.0,
-             double write_time = 0.0,
-             double compute_time = 0.0,
-             double min_duration_ms = 1000.0,
-             uint32_t seed = std::random_device{}(),
-             bool restart_aborted = false)
+    SSIWorkload(std::string wl_name,
+                double txn_per_second,
+                std::vector<std::pair<SSITxnCategory, double>> categories,
+                SSIDatabase database,
+                double wrtt_ms = 0.0,
+                double read_time = 0.0,
+                double write_time = 0.0,
+                double compute_time = 0.0,
+                double min_duration_ms = 1000.0,
+                uint32_t seed = std::random_device{}(),
+                bool restart_aborted = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           read_time_ms(read_time),
           write_time_ms(write_time),
           compute_time_ms(compute_time),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
+        init_category_latencies();
         init_distribution();
     }
 
-    static Workload FromJson(const Json::Value& root, uint32_t seed = std::random_device{}()) {
+    static SSIWorkload FromJson(const Json::Value& root, uint32_t seed = std::random_device{}()) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -93,6 +100,11 @@ public:
         check_field(root, "categories", "workload root JSON");
 
         double min_duration_ms = root["min_simulation_duration_ms"].asDouble();
+
+        if (!root.isMember("wrtt_ms") && !root.isMember("kWRTTMs")) {
+            throw std::runtime_error("Missing required field 'wrtt_ms' in workload root JSON");
+        }
+        double wrtt_ms = root.isMember("wrtt_ms") ? root["wrtt_ms"].asDouble() : root["kWRTTMs"].asDouble();
 
         double read_time_ms = root.isMember("read_time_ms") ? root["read_time_ms"].asDouble() : 0.0;
         double write_time_ms = root.isMember("write_time_ms") ? root["write_time_ms"].asDouble() : 0.0;
@@ -124,7 +136,10 @@ public:
                 tables_map.emplace(t_name, Table(num_keys));
             }
         }
-        Database database(num_regions, std::move(tables_map));
+
+        check_field(root, "max_attempts_in_db", "workload root JSON");
+        uint32_t max_attempts_in_db = root["max_attempts_in_db"].asUInt();
+        Database database(num_regions, max_attempts_in_db, std::move(tables_map));
 
         std::vector<std::pair<TxnCategory, double>> cat_list;
         for (const auto& cat_val : root["categories"]) {
@@ -191,14 +206,16 @@ public:
                 }
             }
 
-            TxnCategory category(std::move(patterns));
+            double in_db_succ = read_time_ms + compute_time_ms + write_time_ms;
+            double in_db_abort = read_time_ms + compute_time_ms;
+            TxnCategory category(std::move(patterns), in_db_succ, in_db_abort);
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
+        return SSIWorkload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
     }
 
-    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
+    static SSIWorkload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);
@@ -212,7 +229,7 @@ public:
         return FromJson(root, seed);
     }
 
-    Transaction GetNextTxn(double start_time = 0.0) const {
+    SSITransaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
@@ -220,7 +237,7 @@ public:
         size_t cat_idx = dist_(rng_);
         const auto& category = categories[cat_idx].first;
 
-        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx);
+        SSITransaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx);
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);
@@ -238,19 +255,19 @@ public:
                 std::uniform_int_distribution<uint32_t> region_dist(0, num_regions - 1);
                 std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
 
-                std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
+                std::set<SSIKey> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
                 size_t target_read_size = txn.read_keys.size() + global->kNumKeysToRead;
                 while (read_keys_set.size() < target_read_size) {
-                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
+                    SSIKey k{global->kTableName, region_dist(rng_), key_dist(rng_)};
                     if (read_keys_set.insert(k).second) {
                         txn.read_keys.push_back(k);
                     }
                 }
 
-                std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
+                std::set<SSIKey> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
                 size_t target_write_size = txn.write_keys.size() + global->kNumKeysToWrite;
                 while (write_keys_set.size() < target_write_size) {
-                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
+                    SSIKey k{global->kTableName, region_dist(rng_), key_dist(rng_)};
                     if (write_keys_set.insert(k).second) {
                         txn.write_keys.push_back(k);
                     }
@@ -259,19 +276,19 @@ public:
                 std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
 
                 for (const auto& [region_id, access] : regional->kRegionAccessPatterns) {
-                    std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
+                    std::set<SSIKey> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
                     size_t target_read_size = txn.read_keys.size() + access.kNumKeysToRead;
                     while (read_keys_set.size() < target_read_size) {
-                        Key k{regional->kTableName, region_id, key_dist(rng_)};
+                        SSIKey k{regional->kTableName, region_id, key_dist(rng_)};
                         if (read_keys_set.insert(k).second) {
                             txn.read_keys.push_back(k);
                         }
                     }
 
-                    std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
+                    std::set<SSIKey> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
                     size_t target_write_size = txn.write_keys.size() + access.kNumKeysToWrite;
                     while (write_keys_set.size() < target_write_size) {
-                        Key k{regional->kTableName, region_id, key_dist(rng_)};
+                        SSIKey k{regional->kTableName, region_id, key_dist(rng_)};
                         if (write_keys_set.insert(k).second) {
                             txn.write_keys.push_back(k);
                         }
@@ -282,7 +299,6 @@ public:
 
         txn.read_keys_to_acquire_count_ = static_cast<int>(txn.read_keys.size());
         txn.write_keys_to_acquire_count_ = static_cast<int>(txn.write_keys.size());
-
         return txn;
     }
 
@@ -290,6 +306,17 @@ private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
+
+    void init_category_latencies() {
+        for (auto& pair : categories) {
+            if (pair.first.in_db_success_latency_ms_ == 0.0) {
+                pair.first.in_db_success_latency_ms_ = read_time_ms + compute_time_ms + write_time_ms;
+            }
+            if (pair.first.in_db_abort_latency_ms_ == 0.0) {
+                pair.first.in_db_abort_latency_ms_ = read_time_ms + compute_time_ms;
+            }
+        }
+    }
 
     void init_distribution() {
         std::vector<double> weights;
@@ -302,3 +329,6 @@ private:
         dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
     }
 };
+
+using Workload = SSIWorkload;
+

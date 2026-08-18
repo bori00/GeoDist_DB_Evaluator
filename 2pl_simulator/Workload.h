@@ -21,6 +21,7 @@ public:
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
+    double kWRTTMs{0.0};
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
 
@@ -30,11 +31,13 @@ public:
              double min_duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
              std::string wl_name = "",
-             bool restart_aborted = false)
+             bool restart_aborted = false,
+             double wrtt_ms = 0.0)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -47,11 +50,13 @@ public:
              Database database,
              double min_duration_ms = 1000.0,
              uint32_t seed = std::random_device{}(),
-             bool restart_aborted = false)
+             bool restart_aborted = false,
+             double wrtt_ms = 0.0)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -76,6 +81,11 @@ public:
         check_field(root, "restart_aborted_txns", "workload root JSON");
         check_field(root, "tables", "workload root JSON");
         check_field(root, "categories", "workload root JSON");
+
+        if (!root.isMember("wrtt_ms") && !root.isMember("kWRTTMs")) {
+            throw std::runtime_error("Missing required field 'wrtt_ms' in workload root JSON");
+        }
+        double wrtt_ms = root.isMember("wrtt_ms") ? root["wrtt_ms"].asDouble() : root["kWRTTMs"].asDouble();
 
         double min_duration_ms = root["min_simulation_duration_ms"].asDouble();
 
@@ -129,6 +139,12 @@ public:
             double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
             double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
             double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
+            double is_sent_remotely_pct = 0.0;
+            if (cat_val.isMember("is_sent_remotely_pct")) {
+                is_sent_remotely_pct = cat_val["is_sent_remotely_pct"].asDouble();
+            } else if (cat_val.isMember("sent_remotely_pct")) {
+                is_sent_remotely_pct = cat_val["sent_remotely_pct"].asDouble();
+            }
 
             std::vector<std::shared_ptr<TxnTableDataAccessPattern>> patterns;
             for (const auto& pat_val : cat_val["access_patterns"]) {
@@ -178,11 +194,11 @@ public:
                 }
             }
 
-            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns));
+            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns), is_sent_remotely_pct);
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms);
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
@@ -207,7 +223,10 @@ public:
         size_t cat_idx = dist_(rng_);
         const auto& category = categories[cat_idx].first;
 
-        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx);
+        std::uniform_real_distribution<double> remote_dist(0.0, 100.0);
+        bool is_sent_remotely = remote_dist(rng_) < category.is_sent_remotely_pct;
+
+        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx, is_sent_remotely);
 
         for (const auto& pattern : category.table_data_access_patterns) {
             auto it = db.kTables.find(pattern->kTableName);

@@ -299,4 +299,40 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, OverallLatencyExplicitGr
     EXPECT_NEAR(abort_overall_50[0]->GetAverage(), expected_overall_avg, 10.0);
 }
 
+TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, GetPhaseLatenciesTest) {
+    auto db_size = std::make_shared<const GlobalDBSize>(3, 100);
+    Environment env(6, 6, 6, 200);
+
+    auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
+    auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
+    TxnGeoCategory geo_mr_remote(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
+    TxnType rw_txn(geo_mr_remote, access_pattern_sr, "RW_Txn");
+
+    std::vector<TxnTypeAndData> txn_types = {
+        {rw_txn, 1.0}
+    };
+    Workload workload(1, txn_types);
+
+    SingleRegionSpannerLatencyAndAbortEstimator estimator(db_size, workload, env);
+
+    auto phases = estimator.GetPhaseLatencies(rw_txn);
+    auto phase_vec = estimator.GetPhaseLatenciesForTxn(rw_txn);
+
+    ASSERT_EQ(phase_vec.size(), 4);
+    EXPECT_DOUBLE_EQ(phase_vec[0], phases.no_locks_phase_1);
+    EXPECT_DOUBLE_EQ(phase_vec[1], phases.only_read_locks);
+    EXPECT_DOUBLE_EQ(phase_vec[2], phases.read_write_locks);
+    EXPECT_DOUBLE_EQ(phase_vec[3], phases.no_locks_phase_2);
+
+    // Single-region SR Home MRR RW:
+    // no_locks_1 = 0 * WRTT + read_time = 6.0
+    // only_read_locks = compute_time + 0 * WRTT = 6.0
+    // read_write_locks = write_time + 2.0 * WRTT = 6 + 400 = 406.0
+    // no_locks_2 = 0 * WRTT = 0.0
+    EXPECT_DOUBLE_EQ(phases.no_locks_phase_1, 6.0);
+    EXPECT_DOUBLE_EQ(phases.only_read_locks, 6.0);
+    EXPECT_DOUBLE_EQ(phases.read_write_locks, 406.0);
+    EXPECT_DOUBLE_EQ(phases.no_locks_phase_2, 0.0);
+}
+
 } // namespace performance

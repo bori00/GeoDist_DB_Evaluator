@@ -9,6 +9,7 @@
 #include "AdjudicatorSystem.h"
 #include "DSQLTransaction.h"
 #include "DSQLWorkload.h"
+#include "DSQLLatencyCalculator.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -447,6 +448,12 @@ public:
      * @return True if export succeeded; false otherwise.
      */
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
+        if (!csv_filepath.empty()) {
+            std::filesystem::path p(csv_filepath);
+            if (p.has_parent_path()) {
+                std::filesystem::create_directories(p.parent_path());
+            }
+        }
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
         if (!file.is_open()) {
@@ -476,6 +483,12 @@ public:
      * @return True if export succeeded; false otherwise.
      */
     bool ExportStatusCsv(const std::string& csv_filepath) const {
+        if (!csv_filepath.empty()) {
+            std::filesystem::path p(csv_filepath);
+            if (p.has_parent_path()) {
+                std::filesystem::create_directories(p.parent_path());
+            }
+        }
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
         if (!file.is_open()) {
@@ -491,6 +504,37 @@ public:
 
         file.close();
         return true;
+    }
+
+    /**
+     * @brief Computes overall latency distributions for each transaction category using DSQLLatencyCalculator.
+     * @return Vector of DSQLOverallLatencyResult.
+     */
+    std::vector<DSQLOverallLatencyResult> ComputeOverallLatencies() const {
+        if (status_ == DSQLSimulationStatus::ABORT_SATURATED) {
+            std::vector<double> abort_rates(workload.categories.size(), 1.0);
+            return DSQLLatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
+        }
+
+        std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
+        auto stats = ComputeAttemptAbortRates();
+        for (const auto& stat : stats) {
+            if (stat.attempt_count == 1 && stat.category_index < first_attempt_abort_rates.size()) {
+                first_attempt_abort_rates[stat.category_index] = stat.abort_rate;
+            }
+        }
+
+        return DSQLLatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
+    }
+
+    /**
+     * @brief Exports calculated overall latencies per category to CSV (latency_results.csv).
+     * @param csv_filepath Output path of the latency CSV file.
+     * @return True if export succeeded; false otherwise.
+     */
+    bool ExportLatenciesCsv(const std::string& csv_filepath) const {
+        auto latencies = ComputeOverallLatencies();
+        return DSQLLatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
     }
 
     /**

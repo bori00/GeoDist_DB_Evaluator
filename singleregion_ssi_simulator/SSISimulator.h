@@ -15,6 +15,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "SSILatencyCalculator.h"
 #include "SSIManager.h"
 #include "Workload.h"
 
@@ -158,7 +159,7 @@ static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
 static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
 static constexpr double kStabilityWindowMs = 5000.0;
 static constexpr double kStabilityCheckIntervalMs = 1000.0;
-static constexpr double kMaxSimulationTimeMs = 50000.0;
+static constexpr double kMaxSimulationTimeMs = 80000.0;
 static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
 static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
@@ -170,7 +171,7 @@ public:
 
     SSISimulator(const Workload& wl)
         : workload(wl), ssi_manager(wl.db),
-          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
+          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, kMaxSimulationTimeMs) : kMaxSimulationTimeMs) {}
 
     SSISimulationStatus GetStatus() const { return status_; }
     double GetCurrentTime() const { return current_time_; }
@@ -390,6 +391,26 @@ public:
 
         file.close();
         return true;
+    }
+
+    std::vector<SSIOverallLatencyResult> ComputeOverallLatencies() const {
+        auto stats = ComputeAttemptAbortRates();
+        std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
+
+        for (const auto& stat : stats) {
+            if (stat.attempt_count == 1 && stat.category_index < first_attempt_abort_rates.size()) {
+                first_attempt_abort_rates[stat.category_index] = stat.abort_rate;
+            }
+        }
+
+        bool is_saturated = (status_ == SSISimulationStatus::ABORT_SATURATED);
+        return SSILatencyCalculator::CalculateWorkloadLatencies(
+            workload, first_attempt_abort_rates, is_saturated);
+    }
+
+    bool ExportLatenciesCsv(const std::string& filepath) const {
+        auto latencies = ComputeOverallLatencies();
+        return SSILatencyCalculator::ExportLatenciesCsv(filepath, workload.name, latencies);
     }
 
     bool ExportStatusCsv(const std::string& csv_filepath) const {
