@@ -43,7 +43,7 @@ std::set<std::string> LoadExistingEvaluatedWorkloads(const fs::path& dir_path) {
     std::set<std::string> abort_workloads = read_csv_workloads(dir_path / "abort_results.csv");
     std::set<std::string> tp_workloads = read_csv_workloads(dir_path / "throughput_results.csv");
     std::set<std::string> status_workloads = read_csv_workloads(dir_path / "status_results.csv");
-    std::set<std::string> stab_txn_workloads = read_csv_workloads(dir_path / "stability_txns_results.csv");
+    std::set<std::string> stab_txn_workloads = read_csv_workloads(dir_path / "stable_txn_counts.csv");
 
     std::set<std::string> evaluated;
     for (const auto& wl : lat_workloads) {
