@@ -1,0 +1,103 @@
+{
+  "name": "simple_workload_1000tps_5000hot_5MR",
+  "db_size": {
+    "region_count": 3,
+    "tables": {
+      "Hot": {
+        "keys_per_region_count": 1666
+      },
+      "Cold": {
+        "keys_per_region_count": 333333
+      }
+    }
+  },
+  "txn_per_second": 1000,
+  "txn_types": [
+    {
+      "name": "SR-Txn",
+      "proportion": 0.95,
+      "distribution": "SR",
+      "locality": "Home",
+      "replication": "SRR",
+      "access_type": "RW",
+      "PerTablePattern": {
+        "tables": {
+          "Hot": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_is_region_X": true,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "Cold": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 0,
+              "home_region_is_region_X": true,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "MR-Txn",
+      "proportion": 0.05,
+      "distribution": "MR",
+      "locality": "Home",
+      "replication": "SRR",
+      "access_type": "RW",
+      "PerTablePattern": {
+        "tables": {
+          "Hot": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 2,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              },
+              "remote_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          },
+          "Cold": {
+            "HomeRemoteRegionPattern": {
+              "home_region_count": 1,
+              "remote_region_count": 2,
+              "home_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              },
+              "remote_region_pattern": {
+                "FixedUniformPattern": {
+                  "read_key_count": 1,
+                  "write_key_count": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
