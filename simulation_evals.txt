@@ -1,0 +1,36 @@
+============================================================
+Evaluation Summary - 2026-08-18 15:02:19
+============================================================
+
+Completed: Spanner SRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/HOT_COLD_Simple_Workload_SRR
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/HOT_COLD_Simple_Workload_MRR
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/cockroach_simulation/HOT_COLD_SIMPLE_WORKLOAD_SRR/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/cockroach_simulation/HOT_COLD_SIMPLE_WORKLOAD_MRR/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: DSQL MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/dsql_simulator/HOT_COLD_SIMPLE_WORKLOAD_MRR
+NOT_CONVERGED workloads count: 1
+------------------------------------------------------------
+Completed: Sunstorm SRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/sunstorm_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: SingleRegion_SSI 1Attempt
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: SingleRegion_SSI 3Attempts
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
