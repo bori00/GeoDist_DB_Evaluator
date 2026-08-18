@@ -5,7 +5,7 @@
     "compute_time_ms": 6,
     "wrtt_ms": 100
   },
-  "latency_phases_output_filepath": "latency_phases_results.csv",
+  "latency_phases_output_filepath": "spanner_latency_phases_results.csv",
   "workload_filepaths": [
     "simple_workload_1tps_100hot_0MR.json",
     "simple_workload_1tps_500hot_0MR.json",
