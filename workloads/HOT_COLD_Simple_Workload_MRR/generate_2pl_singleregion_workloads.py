@@ -1,20 +1,45 @@
 import os
 import json
+import csv
 import sys
 
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
-    # Output directory for Single-Region SSI simulation workloads
-    output_dir = os.path.join(project_root, "singleregion_ssi_simulator", "HOT_COLD_SIMPLE_WORKLOAD_MRR")
+    # Input CSV filepath can be passed as command line argument or searched in default locations
+    if len(sys.argv) > 1:
+        csv_filepath = os.path.abspath(sys.argv[1])
+    else:
+        csv_filepath = os.path.join(script_dir, "singleregionspanner_latency_phases_results.csv")
+        if not os.path.exists(csv_filepath):
+            csv_filepath = os.path.join(project_root, "singleregionspanner_latency_phases_results.csv")
+    
+    # Read phase latencies mapping: (workload_name, txn_index) -> (phase_0, phase_1, phase_2)
+    phase_latencies = {}
+    if os.path.exists(csv_filepath):
+        print(f"Reading phase latencies from: {csv_filepath}")
+        with open(csv_filepath, "r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                wl_name = row["workload"]
+                txn_idx = int(row["txn_index"])
+                p0 = float(row["success_latency_phase_0"])
+                p1 = float(row["success_latency_phase_1"])
+                p2 = float(row["success_latency_phase_2"])
+                phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2)
+    else:
+        exit(1)
+
+    # Output directory for 2PL simulation workloads
+    output_dir = os.path.join(project_root, "2pl_simulator", "HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
     workload_files = [f for f in os.listdir(script_dir) if f.startswith("simple_workload_") and f.endswith(".json")]
     workload_files.sort()
 
-    print(f"Converting {len(workload_files)} analytical workloads into SSI simulator workloads in: {output_dir}")
+    print(f"Converting {len(workload_files)} analytical workloads into 2PL simulator workloads in: {output_dir}")
 
     for w_file in workload_files:
         w_path = os.path.join(script_dir, w_file)
@@ -39,11 +64,19 @@ def main():
             txn_name = txn_data["name"]
             proportion = float(txn_data["proportion"])
 
+            # Retrieve phase latencies (phase 0, phase 1, phase 2)
+            p0, p1, p2 = phase_latencies.get((wl_name, txn_idx), (0.0, 0.0, 0.0))
+
             if txn_name == "SR-Txn":
+                # Represent SR txns by 3 separate types, each accessing data in its own region only
                 weight_per_region = proportion / float(num_regions)
                 for r in range(num_regions):
                     cat = {
                         "weight": weight_per_region,
+                        "no_locks_1_latency_ms": p0,
+                        "read_only_locks_latency_ms": p1,
+                        "read_write_locks_latency_ms": p2,
+                        "sent_remotely_pct": (float(num_regions) - 1) / float(num_regions),
                         "access_patterns": [
                             {
                                 "type": "regional",
@@ -71,8 +104,13 @@ def main():
                     }
                     categories.append(cat)
             elif txn_name == "MR-Txn":
+                # MR txns access data globally across regions (3 keys read/write per table)
                 cat = {
                     "weight": proportion,
+                    "no_locks_1_latency_ms": p0,
+                    "read_only_locks_latency_ms": p1,
+                    "read_write_locks_latency_ms": p2,
+                    "sent_remotely_pct":  (float(num_regions) - 1) / float(num_regions),
                     "access_patterns": [
                         {
                             "type": "global",
@@ -92,6 +130,9 @@ def main():
             else:
                 cat = {
                     "weight": proportion,
+                    "no_locks_1_latency_ms": p0,
+                    "read_only_locks_latency_ms": p1,
+                    "read_write_locks_latency_ms": p2,
                     "access_patterns": [
                         {
                             "type": "global",
@@ -103,24 +144,22 @@ def main():
                 }
                 categories.append(cat)
 
-        ssi_workload = {
+        pl2_workload = {
             "name": wl_name,
             "min_simulation_duration_ms": 10000.0,
             "txn_per_second": float(tps),
+            "wrtt_ms": 100,
             "num_regions": num_regions,
             "restart_aborted_txns": True,
-            "read_time_ms": 6.0,
-            "write_time_ms": 6.0,
-            "compute_time_ms": 6.0,
             "tables": tables,
             "categories": categories
         }
 
         out_path = os.path.join(output_dir, w_file)
         with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(ssi_workload, f, indent=2)
+            json.dump(pl2_workload, f, indent=2)
 
-    print("SSI workload generation complete.")
+    print("All 2PL simulation workloads generated successfully!")
 
 if __name__ == "__main__":
     main()

@@ -30,7 +30,7 @@ def main():
                 p3 = float(row.get("success_latency_phase_3", 0.0))
                 phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2, p3)
     else:
-        print(f"Warning: Phase latencies CSV file '{csv_filepath}' not found. Using default phase latencies (0.0, 0.0, 0.0, 0.0).")
+        exit(1)
 
     # Output directory for CockroachDB simulation workloads
     output_dir = os.path.join(project_root, "cockroach_simulation", "HOT_COLD_SIMPLE_WORKLOAD_SRR", "no_clock_error")

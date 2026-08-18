@@ -29,7 +29,7 @@ def main():
                 p2 = float(row["success_latency_phase_2"])
                 phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2)
     else:
-        print(f"Warning: Phase latencies CSV file '{csv_filepath}' not found. Using default phase latencies (0.0, 0.0, 0.0).")
+        exit(1)
 
     # Output directory for DSQL simulation workloads
     output_dir = os.path.join(project_root, "dsql_simulator", "HOT_COLD_SIMPLE_WORKLOAD_MRR")

@@ -11,9 +11,9 @@ def main():
     if len(sys.argv) > 1:
         csv_filepath = os.path.abspath(sys.argv[1])
     else:
-        csv_filepath = os.path.join(script_dir, "latency_phases_results.csv")
+        csv_filepath = os.path.join(script_dir, "spanner_latency_phases_results.csv")
         if not os.path.exists(csv_filepath):
-            csv_filepath = os.path.join(project_root, "latency_phases_results.csv")
+            csv_filepath = os.path.join(project_root, "spanner_latency_phases_results.csv")
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (phase_0, phase_1, phase_2)
     phase_latencies = {}
@@ -29,7 +29,7 @@ def main():
                 p2 = float(row["success_latency_phase_2"])
                 phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2)
     else:
-        print(f"Warning: Phase latencies CSV file '{csv_filepath}' not found. Using default phase latencies (0.0, 0.0, 0.0).")
+        exit(1)
 
     # Output directory for 2PL simulation workloads
     output_dir = os.path.join(project_root, "2pl_simulator", "HOT_COLD_Simple_Workload_MRR")
@@ -146,6 +146,7 @@ def main():
             "name": wl_name,
             "min_simulation_duration_ms": 10000.0,
             "txn_per_second": float(tps),
+            "wrtt_ms": 100,
             "num_regions": num_regions,
             "restart_aborted_txns": True,
             "tables": tables,
