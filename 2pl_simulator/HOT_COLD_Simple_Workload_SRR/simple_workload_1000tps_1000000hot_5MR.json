@@ -2,6 +2,7 @@
   "name": "simple_workload_1000tps_1000000hot_5MR",
   "min_simulation_duration_ms": 10000.0,
   "txn_per_second": 1000.0,
+  "wrtt_ms": 100,
   "num_regions": 3,
   "restart_aborted_txns": true,
   "tables": [
