@@ -15,6 +15,10 @@
 #include "TxnCategory.h"
 #include "TxnTableDataAccessPattern.h"
 
+// Fixed default RNG seed so that repeated runs of the same workload produce
+// identical results. Must stay in sync with the other simulators' defaults.
+constexpr uint32_t kDefaultWorkloadSeed = 42;
+
 class Workload {
 public:
     std::string name{""};
@@ -29,7 +33,7 @@ public:
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
              double min_duration_ms = 1000.0,
-             uint32_t seed = std::random_device{}(),
+             uint32_t seed = kDefaultWorkloadSeed,
              std::string wl_name = "",
              bool restart_aborted = false,
              double wrtt_ms = 0.0)
@@ -49,7 +53,7 @@ public:
              std::vector<std::pair<TxnCategory, double>> categories,
              Database database,
              double min_duration_ms = 1000.0,
-             uint32_t seed = std::random_device{}(),
+             uint32_t seed = kDefaultWorkloadSeed,
              bool restart_aborted = false,
              double wrtt_ms = 0.0)
         : name(std::move(wl_name)),
@@ -63,7 +67,7 @@ public:
         init_distribution();
     }
 
-    static Workload FromJson(const Json::Value& root, uint32_t seed = std::random_device{}()) {
+    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -201,7 +205,7 @@ public:
         return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms);
     }
 
-    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
+    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);

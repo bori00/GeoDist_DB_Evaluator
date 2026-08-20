@@ -15,6 +15,10 @@
 #include "DSQLTxnCategory.h"
 #include "DSQLTxnTableDataAccessPattern.h"
 
+// Fixed default RNG seed so that repeated runs of the same workload produce
+// identical results. Must stay in sync with the other simulators' defaults.
+constexpr uint32_t kDefaultWorkloadSeed = 42;
+
 class DSQLWorkload {
 public:
     std::string name{""};
@@ -30,7 +34,7 @@ public:
                  DSQLDatabase database,
                  double wrtt_ms,
                  double min_duration_ms,
-                 uint32_t seed = std::random_device{}(),
+                 uint32_t seed = kDefaultWorkloadSeed,
                  std::string wl_name = "",
                  bool restart_aborted = false)
         : name(std::move(wl_name)),
@@ -50,7 +54,7 @@ public:
                  DSQLDatabase database,
                  double wrtt_ms,
                  double min_duration_ms,
-                 uint32_t seed = std::random_device{}(),
+                 uint32_t seed = kDefaultWorkloadSeed,
                  bool restart_aborted = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
@@ -63,7 +67,7 @@ public:
         init_distribution();
     }
 
-    static DSQLWorkload FromJson(const Json::Value& root, uint32_t seed = std::random_device{}()) {
+    static DSQLWorkload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -201,7 +205,7 @@ public:
         return DSQLWorkload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, min_duration_ms, seed, name, restart_aborted);
     }
 
-    static DSQLWorkload LoadFromJsonFile(const std::string& filepath, uint32_t seed = std::random_device{}()) {
+    static DSQLWorkload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);
