@@ -9,6 +9,7 @@
 #include "LockUtilisationCalculator.h"
 #include "SimulationResult.h"
 #include "Simulator.h"
+#include "sim_core/utils/PlotScript.h"
 #include "Workload.h"
 
 namespace fs = std::filesystem;
@@ -111,51 +112,7 @@ fs::path ResolveWorkloadDir(const std::string& input_dir) {
     return input_dir;
 }
 
-fs::path ResolveScriptPath(const fs::path& dir_path, const std::string& script_name) {
-    if (fs::exists(script_name)) {
-        return fs::canonical(script_name);
-    }
-    fs::path p1 = dir_path / script_name;
-    if (fs::exists(p1)) return fs::canonical(p1);
 
-    fs::path p2 = dir_path.parent_path() / script_name;
-    if (fs::exists(p2)) return fs::canonical(p2);
-
-    fs::path p3 = fs::path("..") / "2pl_simulator" / script_name;
-    if (fs::exists(p3)) return fs::canonical(p3);
-
-    fs::path p4 = fs::path("2pl_simulator") / script_name;
-    if (fs::exists(p4)) return fs::canonical(p4);
-
-    return script_name;
-}
-
-fs::path ResolvePythonExecutable(const fs::path& dir_path) {
-    const char* venv_env = std::getenv("VIRTUAL_ENV");
-    if (venv_env != nullptr) {
-        fs::path venv_py = fs::path(venv_env) / "bin" / "python3";
-        if (fs::exists(venv_py)) return fs::absolute(venv_py);
-        fs::path venv_py_plain = fs::path(venv_env) / "bin" / "python";
-        if (fs::exists(venv_py_plain)) return fs::absolute(venv_py_plain);
-    }
-
-    std::vector<fs::path> candidate_venvs = {
-        fs::path(".venv") / "bin" / "python3",
-        fs::path("..") / ".venv" / "bin" / "python3",
-        fs::path("../..") / ".venv" / "bin" / "python3",
-        dir_path / ".venv" / "bin" / "python3",
-        dir_path.parent_path() / ".venv" / "bin" / "python3",
-        dir_path.parent_path().parent_path() / ".venv" / "bin" / "python3"
-    };
-
-    for (const auto& cand : candidate_venvs) {
-        if (fs::exists(cand)) {
-            return fs::absolute(cand);
-        }
-    }
-
-    return "python3";
-}
 
 struct WorkloadParams {
     std::string name;
@@ -321,9 +278,9 @@ int main(int argc, char* argv[]) {
                 fs::path plot_csv_path = dir_path / (stem + "_plot_data.csv");
                 fs::path plot_png_path = dir_path / (stem + "_plot.png");
                 if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
-                    fs::path python_exe = ResolvePythonExecutable(dir_path);
-                    fs::path script_path = ResolveScriptPath(dir_path, "plot_workload.py");
-                    std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                    fs::path python_exe = sim_core::ResolvePythonExecutable(dir_path);
+                    fs::path script_path = sim_core::ResolvePlotScript(dir_path);
+                    std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"" + " --layout family_a --title-prefix \"Performance Analysis\"";
                     std::system(python_cmd.c_str());
                 }
             }
@@ -370,9 +327,9 @@ int main(int argc, char* argv[]) {
                         fs::path plot_png_path = dir_path / (stem + "_plot.png");
                         dummy_result.ExportCsvForPlotting(plot_csv_path.string());
 
-                        fs::path python_exe = ResolvePythonExecutable(dir_path);
-                        fs::path script_path = ResolveScriptPath(dir_path, "plot_workload.py");
-                        std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                        fs::path python_exe = sim_core::ResolvePythonExecutable(dir_path);
+                        fs::path script_path = sim_core::ResolvePlotScript(dir_path);
+                        std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"" + " --layout family_a --title-prefix \"Performance Analysis\"";
                         std::system(python_cmd.c_str());
                     }
 
@@ -408,9 +365,9 @@ int main(int argc, char* argv[]) {
 
                 result.ExportCsvForPlotting(plot_csv_path.string());
 
-                fs::path python_exe = ResolvePythonExecutable(dir_path);
-                fs::path script_path = ResolveScriptPath(dir_path, "plot_workload.py");
-                std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"";
+                fs::path python_exe = sim_core::ResolvePythonExecutable(dir_path);
+                fs::path script_path = sim_core::ResolvePlotScript(dir_path);
+                std::string python_cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + workload_key + "\"" + " --layout family_a --title-prefix \"Performance Analysis\"";
                 int ret = std::system(python_cmd.c_str());
                 if (ret != 0) {
                     std::cerr << "[WARNING] Plot generation failed for " << workload_key << std::endl;

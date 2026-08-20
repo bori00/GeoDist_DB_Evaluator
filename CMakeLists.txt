@@ -32,7 +32,8 @@ target_sources(sim_core INTERFACE
         sim_core/utils/DataPoint.h
         sim_core/utils/TrendAnalysis.h
         sim_core/utils/Statistics.h
-        sim_core/utils/SimulationStatus.h)
+        sim_core/utils/SimulationStatus.h
+        sim_core/utils/PlotScript.h)
 
 # Create a library for the reliability logic
 add_library(reliability

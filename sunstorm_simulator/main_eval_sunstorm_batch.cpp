@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "Simulator.h"
+#include "sim_core/utils/PlotScript.h"
 #include "Workload.h"
 
 namespace fs = std::filesystem;
@@ -68,12 +69,10 @@ bool IsEqualOrWorse(const WorkloadParams& candidate, const WorkloadParams& faile
 void TryGeneratePlot(const fs::path& json_path, const fs::path& plot_csv_path) {
     std::string stem = json_path.stem().string();
     fs::path plot_png_path = json_path.parent_path() / (stem + "_plot.png");
-    fs::path script_path = json_path.parent_path() / "plot_sunstorm_simulation.py";
-    if (!fs::exists(script_path)) {
-        script_path = fs::path("sunstorm_simulator") / "plot_sunstorm_simulation.py";
-    }
+    fs::path script_path = sim_core::ResolvePlotScript(json_path.parent_path());
     if (fs::exists(script_path)) {
-        std::string cmd = "python3 \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + json_path.filename().string() + "\" > /dev/null 2>&1";
+        std::string cmd = "\"" + sim_core::ResolvePythonExecutable(json_path.parent_path()).string()
+                          + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + json_path.filename().string() + "\" --layout family_b --protocol SunStorm > /dev/null 2>&1";
         int ret = std::system(cmd.c_str());
         (void)ret;
     }

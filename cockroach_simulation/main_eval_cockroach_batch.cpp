@@ -8,6 +8,7 @@
 #include <vector>
 #include "SimulationResult.h"
 #include "Simulator.h"
+#include "sim_core/utils/PlotScript.h"
 #include "Workload.h"
 #include "LockUtilisationCalculator.h"
 
@@ -309,10 +310,10 @@ int main(int argc, char* argv[]) {
             result.ExportStabilityTxnsCsv((results_dir / "stability_txns_results.csv").string(), name);
             result.ExportDeadlockAbortsCsv((results_dir / "deadlock_results.csv").string(), name);
 
-            std::string python_cmd = "python3 cockroach_simulation/plot_workload.py \"" + plot_csv_path + "\" \"" + plot_png_path + "\" \"" + name + "\"";
+            std::string python_cmd = "\"" + sim_core::ResolvePythonExecutable().string() + "\" \"" + sim_core::ResolvePlotScript().string() + "\" \"" + plot_csv_path + "\" \"" + plot_png_path + "\" \"" + name + "\""
+                                     + " --layout family_a --title-prefix \"CockroachDB Simulation Analysis\"";
             if (std::system(python_cmd.c_str()) != 0) {
-                python_cmd = "python3 plot_workload.py \"" + plot_csv_path + "\" \"" + plot_png_path + "\" \"" + name + "\"";
-                (void)std::system(python_cmd.c_str());
+                std::cerr << "[WARNING] Plot generation failed for " << name << "\n";
             }
 
             std::cout << "[DONE] Evaluation complete for " << name << "\n";
