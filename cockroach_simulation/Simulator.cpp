@@ -530,7 +530,7 @@ SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_
                              cc_.GetDeadlockAbortsCount());
 
     for (const auto& txn : transactions_) {
-        result.Record(txn);
+        result.Record(txn, txn->original_start_timestamp);
     }
 
     result.FinalizeAnalysis();

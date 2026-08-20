@@ -549,7 +549,7 @@ private:
                                  t_resolved);
 
         for (const auto& txn : transactions_) {
-            result.Record(txn);
+            result.Record(txn, txn->start_timestamp);
         }
 
         result.FinalizeAnalysis();

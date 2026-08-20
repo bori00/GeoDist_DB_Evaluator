@@ -37,7 +37,7 @@ int main(int argc, char* argv[]) {
     std::cout << "\nRunning 2PL simulation..." << std::endl;
     SimulationResult result = simulator.Run();
 
-    result.PrintSummary();
+    PrintSummary(result);
 
     // Export per-category per-transaction data points to CSV and plot
     std::string csv_filepath = "2pl_simulation_results.csv";
