@@ -97,7 +97,9 @@ public:
             return aborted_txns;
         }
 
-        for (const auto& b : txn->in_RW_conflicts) {
+        // Deterministic victim selection: this loop aborts the first eligible
+        // conflict it finds, so hash order must not decide the outcome.
+        for (const auto& b : SortedByAttempt(txn->in_RW_conflicts)) {
             if (b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
             bool chain_found = false;
