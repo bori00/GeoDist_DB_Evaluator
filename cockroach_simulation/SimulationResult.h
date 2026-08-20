@@ -14,91 +14,16 @@
 #include "Transaction.h"
 #include "TxnCategory.h"
 
-struct DataPoint {
-    double timestamp; // transaction original_start_timestamp
-    double value;     // transaction latency (end_timestamp - original_start_timestamp)
-};
+#include "sim_core/utils/DataPoint.h"
+#include "sim_core/utils/Statistics.h"
+#include "sim_core/utils/TrendAnalysis.h"
 
-inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<DataPoint>& data, double bucket_size_ms = 100.0) {
-    if (data.empty() || bucket_size_ms <= 0.0) {
-        return {};
-    }
-
-    struct BucketStat {
-        double sum_values{0.0};
-        size_t count{0};
-    };
-
-    std::map<uint64_t, BucketStat> buckets;
-    for (const auto& pt : data) {
-        uint64_t b_idx = static_cast<uint64_t>(std::floor(pt.timestamp / bucket_size_ms));
-        buckets[b_idx].sum_values += pt.value;
-        buckets[b_idx].count++;
-    }
-
-    std::vector<DataPoint> aggregated;
-    aggregated.reserve(buckets.size());
-    for (const auto& [b_idx, stat] : buckets) {
-        if (stat.count > 0) {
-            double bucket_timestamp = (static_cast<double>(b_idx) + 0.5) * bucket_size_ms;
-            double avg_value = stat.sum_values / static_cast<double>(stat.count);
-            aggregated.push_back(DataPoint{bucket_timestamp, avg_value});
-        }
-    }
-
-    return aggregated;
-}
-
-inline bool is_significantly_increasing_time_aware(const std::vector<DataPoint>& data, double alpha = 0.05) {
-    size_t n = data.size();
-    if (n < 3) return false;
-
-    // 1. Calculate means
-    double sum_t = 0.0, sum_x = 0.0;
-    for (const auto& pt : data) {
-        sum_t += pt.timestamp;
-        sum_x += pt.value;
-    }
-    double mean_t = sum_t / n;
-    double mean_x = sum_x / n;
-
-    // 2. Compute slope (beta1) and intercept (beta0)
-    double num = 0.0, den = 0.0;
-    for (const auto& pt : data) {
-        num += (pt.timestamp - mean_t) * (pt.value - mean_x);
-        den += (pt.timestamp - mean_t) * (pt.timestamp - mean_t);
-    }
-
-    if (den == 0.0) return false; // Avoid division by zero if all timestamps are identical
-
-    double beta1 = num / den;
-
-    // If slope is flat or negative, it's not increasing
-    if (beta1 <= 0.0) return false;
-
-    // 3. Compute Residual Standard Error
-    double rss = 0.0; // Residual sum of squares
-    for (const auto& pt : data) {
-        double pred = mean_x + beta1 * (pt.timestamp - mean_t);
-        double res = pt.value - pred;
-        rss += res * res;
-    }
-
-    double df = static_cast<double>(n - 2); // Degrees of freedom
-    if (df <= 0.0) return false;
-    double residual_variance = rss / df;
-    double se_beta1 = std::sqrt(residual_variance / den); // Standard Error of Slope
-
-    if (se_beta1 == 0.0) return true; // Perfect line fit with positive slope
-
-    // 4. Compute t-statistic
-    double t_stat = beta1 / se_beta1;
-
-    // Critical value approximation for one-tailed test at alpha = 0.05
-    double t_critical = (df > 10.0 ? 1.73 : 2.0);
-
-    return t_stat >= t_critical;
-}
+// DataPoint and the trend-analysis helpers used to be defined here, duplicated
+// verbatim across all five simulators. They now live in sim_core/utils/.
+// These using-declarations keep the unqualified call sites in this file unchanged.
+using sim_core::DataPoint;
+using sim_core::aggregate_into_time_buckets;
+using sim_core::is_significantly_increasing_time_aware;
 
 /// Bucket size in milliseconds for timeline plotting exports.
 constexpr double kPlotBucketSizeMs = 100.0;
@@ -216,25 +141,15 @@ public:
         for (const auto& pt : steady_state_completed_datapoints_) {
             latencies.push_back(pt.value);
         }
-        std::sort(latencies.begin(), latencies.end());
 
-        auto calc_percentile = [&](double pct) -> double {
-            if (latencies.empty()) return -1.0;
-            if (pct <= 0.0) return latencies.front();
-            if (pct >= 100.0) return latencies.back();
-            double rank = (pct / 100.0) * (latencies.size() - 1);
-            size_t lower = static_cast<size_t>(std::floor(rank));
-            size_t upper = static_cast<size_t>(std::ceil(rank));
-            double weight = rank - lower;
-            return latencies[lower] * (1.0 - weight) + latencies[upper] * weight;
-        };
-
-        p25_ = calc_percentile(25.0);
-        p50_ = calc_percentile(50.0);
-        p75_ = calc_percentile(75.0);
-        p90_ = calc_percentile(90.0);
-        p99_ = calc_percentile(99.0);
-        p100_ = calc_percentile(100.0);
+        // Sorting and interpolation now live in sim_core/utils/Statistics.h.
+        const sim_core::PercentileSet pcts = sim_core::ComputePercentileSet(latencies);
+        p25_ = pcts.p25;
+        p50_ = pcts.p50;
+        p75_ = pcts.p75;
+        p90_ = pcts.p90;
+        p99_ = pcts.p99;
+        p100_ = pcts.p100;
     }
 
     double GetP25() const { ComputePercentiles(); return p25_; }
