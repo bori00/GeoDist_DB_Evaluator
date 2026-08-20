@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <set>
 #include <unordered_map>
 #include <vector>
 #include "Database.h"
@@ -90,16 +89,29 @@ public:
         }
     }
 
-    std::set<std::shared_ptr<Transaction>> commitRequest(const std::shared_ptr<Transaction>& txn) {
-        std::set<std::shared_ptr<Transaction>> aborted_txns;
+    /**
+     * @brief Validates txn against its rw-antidependencies and applies aborts.
+     *
+     * Evaluate-then-apply, in two phases, so the result does not depend on the
+     * order in which in_RW_conflicts is traversed. Previously the scan aborted
+     * victims as it went and short-circuited on the first PREPARED conflict,
+     * which made both the victim set and the outcome depend on hash order --
+     * i.e. on heap addresses, and so on the process. Phase 1 only reads status,
+     * phase 2 only writes, so traversal order is no longer observable.
+     *
+     * @return The transactions aborted, ordered deterministically.
+     */
+    std::vector<std::shared_ptr<Transaction>> commitRequest(const std::shared_ptr<Transaction>& txn) {
+        std::vector<std::shared_ptr<Transaction>> aborted_txns;
         if (txn->status == TxnStatus::ABORTED) {
             txn->is_aborted = true;
             return aborted_txns;
         }
 
-        // Deterministic victim selection: this loop aborts the first eligible
-        // conflict it finds, so hash order must not decide the outcome.
-        for (const auto& b : SortedByAttempt(txn->in_RW_conflicts)) {
+        // Phase 1 -- evaluate against the unmodified status snapshot.
+        std::vector<std::shared_ptr<Transaction>> victims;
+        bool prepared_conflict = false;
+        for (const auto& b : txn->in_RW_conflicts) {
             if (b->status == TxnStatus::ABORTED || b->status == TxnStatus::COMMITTED) continue;
 
             bool chain_found = false;
@@ -109,23 +121,41 @@ public:
                     break;
                 }
             }
+            if (!chain_found) continue;
 
-            if (chain_found) {
-                if (b->status == TxnStatus::PREPARED) {
-                    txn->status = TxnStatus::ABORTED;
-                    txn->is_aborted = true;
-                    txn->in_RW_conflicts.clear();
-                    releaseLocks(txn);
-                    aborted_txns.insert(txn);
-                    return aborted_txns;
-                } else {
-                    b->status = TxnStatus::ABORTED;
-                    b->is_aborted = true;
-                    b->in_RW_conflicts.clear();
-                    releaseLocks(b);
-                    aborted_txns.insert(b);
-                }
+            // A PREPARED conflict cannot be aborted, so txn aborts itself instead.
+            if (b->status == TxnStatus::PREPARED) {
+                prepared_conflict = true;
+            } else {
+                victims.push_back(b);
             }
+        }
+
+        // Phase 2 -- apply. Every decision was made in phase 1, so applying one
+        // abort cannot change whether another still qualifies.
+        //
+        // If txn aborts itself, stop there: that resolves the dangerous
+        // structures txn participated in, so the other victims are left alone.
+        if (prepared_conflict) {
+            txn->status = TxnStatus::ABORTED;
+            txn->is_aborted = true;
+            txn->in_RW_conflicts.clear();
+            releaseLocks(txn);
+            aborted_txns.push_back(txn);
+            return aborted_txns;
+        }
+
+        // Only the victims are sorted, never the full conflict set: this list is
+        // short, and its order is observable downstream because retries are
+        // enqueued with equal timestamps into a non-stable priority queue.
+        std::sort(victims.begin(), victims.end(), SSIAttemptLess{});
+
+        for (const auto& b : victims) {
+            b->status = TxnStatus::ABORTED;
+            b->is_aborted = true;
+            b->in_RW_conflicts.clear();
+            releaseLocks(b);
+            aborted_txns.push_back(b);
         }
 
         txn->status = TxnStatus::PREPARED;

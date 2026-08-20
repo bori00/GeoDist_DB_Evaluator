@@ -470,9 +470,7 @@ public:
                     auto txn = event.txn;
                     auto aborted_txns = ssi_manager.commitRequest(txn);
 
-                    // Retries are pushed with equal timestamps and the event queue
-                    // is not stable, so the enqueue order must be pinned.
-                    for (const auto& ab : SortedByAttempt(aborted_txns)) {
+                    for (const auto& ab : aborted_txns) {
                         if (ab) {
                             ScheduleRetry(ab);
                         }
