@@ -217,7 +217,9 @@ public:
                      double arrival_rate_txns_per_sec,
                      const std::vector<std::pair<TxnCategory, double>>& categories,
                      bool abort_rate_is_saturated = false,
-                     bool is_converged = false)
+                     bool is_converged = false,
+                     double t_completed_up_to_ms = 0.0,
+                     double t_resolved_up_to_ms = 0.0)
         : total_simulation_time_ms_(total_sim_time_ms),
           total_generated_txns_(total_gen_txns),
           restart_aborted_txns_(restart_aborted),
@@ -225,7 +227,9 @@ public:
           t_end_(t_end_ms),
           arrival_rate_txns_per_sec_(arrival_rate_txns_per_sec),
           abort_rate_is_saturated_(abort_rate_is_saturated),
-          is_converged_(is_converged) {
+          is_converged_(is_converged),
+          t_completed_up_to_(t_completed_up_to_ms),
+          t_resolved_up_to_(t_resolved_up_to_ms) {
         category_results_.reserve(categories.size());
         for (size_t i = 0; i < categories.size(); ++i) {
             category_results_.emplace_back(i, categories[i].first, categories[i].second);
@@ -243,6 +247,8 @@ public:
 
     double GetTStart() const { return t_start_; }
     double GetTEnd() const { return t_end_; }
+    double GetTCompletedUpTo() const { return t_completed_up_to_; }
+    double GetTResolvedUpTo() const { return t_resolved_up_to_; }
     bool IsConverged() const { return is_converged_; }
     bool IsSaturated() const { return abort_rate_is_saturated_; }
     bool AbortRateIsSaturated() const { return abort_rate_is_saturated_; }
@@ -295,7 +301,7 @@ public:
             return false;
         }
 
-        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms\n";
+        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms,t_completed_up_to_ms,t_resolved_up_to_ms\n";
 
         std::map<uint64_t, double> total_tp_bucket_map;
         std::set<uint64_t> complete_buckets;
@@ -362,7 +368,9 @@ public:
                      << tp << ","
                      << arrival_rate_txns_per_sec_ << ","
                      << plot_t_start << ","
-                     << plot_t_end << "\n";
+                     << plot_t_end << ","
+                     << t_completed_up_to_ << ","
+                     << t_resolved_up_to_ << "\n";
             }
         }
 
@@ -374,7 +382,9 @@ public:
                  << tp << ","
                  << arrival_rate_txns_per_sec_ << ","
                  << plot_t_start << ","
-                 << plot_t_end << "\n";
+                 << plot_t_end << ","
+                 << t_completed_up_to_ << ","
+                 << t_resolved_up_to_ << "\n";
         }
 
         file.close();
@@ -644,6 +654,8 @@ private:
     double arrival_rate_txns_per_sec_{0.0};
 
     bool is_converged_{false};
+    double t_completed_up_to_{0.0};
+    double t_resolved_up_to_{0.0};
     bool abort_rate_is_saturated_{false};
 
     std::vector<CategoryAnalysisResult> category_results_;

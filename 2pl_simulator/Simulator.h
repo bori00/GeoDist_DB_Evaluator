@@ -534,6 +534,8 @@ private:
     }
 
     SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
+        double t_completed = GetTCompletedUpTo();
+        double t_resolved = GetTResolvedUpTo();
         SimulationResult result(current_time_,
                                  transactions_.size(),
                                  workload.restart_aborted_txns,
@@ -542,7 +544,9 @@ private:
                                  workload.kTxnPerSecond,
                                  workload.categories,
                                  is_saturated,
-                                 is_converged);
+                                 is_converged,
+                                 t_completed,
+                                 t_resolved);
 
         for (const auto& txn : transactions_) {
             result.Record(txn);
