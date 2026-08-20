@@ -20,6 +20,20 @@ include_directories(
     src/performance/io
 )
 
+# Shared simulator core (sim_core).
+#
+# Header-only on purpose: the trend-analysis and statistics helpers are `inline`
+# so the compiler still inlines them at every call site. Moving them into a
+# compiled translation unit would change floating-point contraction and could
+# perturb simulation results in the last bits. See sim_core/utils/TrendAnalysis.h.
+add_library(sim_core INTERFACE)
+target_include_directories(sim_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_sources(sim_core INTERFACE
+        sim_core/utils/DataPoint.h
+        sim_core/utils/TrendAnalysis.h
+        sim_core/utils/Statistics.h
+        sim_core/utils/SimulationStatus.h)
+
 # Create a library for the reliability logic
 add_library(reliability
         src/reliability/config/PlacementStrategy.h
@@ -145,7 +159,7 @@ add_executable(2pl_main
         2pl_simulator/SimulationResult.h
         2pl_simulator/LockUtilisationCalculator.h)
 
-target_link_libraries(2pl_main PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(2pl_main PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(2pl_eval_batch
         2pl_simulator/main_eval_batch.cpp
@@ -162,7 +176,7 @@ add_executable(2pl_eval_batch
         2pl_simulator/SimulationResult.h
         2pl_simulator/LockUtilisationCalculator.h)
 
-target_link_libraries(2pl_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(2pl_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(dsql_eval_batch
         dsql_simulator/main_eval_dsql_batch.cpp
@@ -178,7 +192,7 @@ add_executable(dsql_eval_batch
         dsql_simulator/DSQLLatencyCalculator.h
         dsql_simulator/DSQLSimulator.h)
 
-target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(dsql_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(ssi_eval_batch
         singleregion_ssi_simulator/main_eval_ssi_batch.cpp
@@ -194,7 +208,7 @@ add_executable(ssi_eval_batch
         singleregion_ssi_simulator/SSILatencyCalculator.h
         singleregion_ssi_simulator/SSISimulator.h)
 
-target_link_libraries(ssi_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(ssi_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(sunstorm_eval_batch
         sunstorm_simulator/main_eval_sunstorm_batch.cpp
@@ -209,7 +223,7 @@ add_executable(sunstorm_eval_batch
         sunstorm_simulator/SunstormLatencyCalculator.h
         sunstorm_simulator/Simulator.h)
 
-target_link_libraries(sunstorm_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(sunstorm_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(cockroach_eval_batch
         cockroach_simulation/main_eval_cockroach_batch.cpp
@@ -226,7 +240,7 @@ add_executable(cockroach_eval_batch
         cockroach_simulation/SimulationResult.h
         cockroach_simulation/LockUtilisationCalculator.h)
 
-target_link_libraries(cockroach_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(cockroach_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 # Google Test Integration
 include(FetchContent)
@@ -275,7 +289,17 @@ add_executable(reliability_tests
 target_link_libraries(reliability_tests
         reliability
         performance
+        sim_core
+        GTest::gtest_main)
+
+add_executable(sim_core_tests
+        tests/sim_core/TrendAnalysisTest.cpp
+        tests/sim_core/StatisticsTest.cpp)
+
+target_link_libraries(sim_core_tests
+        sim_core
         GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(reliability_tests)
+gtest_discover_tests(sim_core_tests)
