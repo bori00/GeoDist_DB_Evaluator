@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -41,8 +42,8 @@ public:
         RegisterWriteAttempt(txn, t_now_ms, txn->home_region_id);
     }
 
-    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
-        std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
+    SunstormAbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
+        SunstormAbortMap aborted_txns_map;
 
         aborted_txns_map = VerifyNoDangerousStructures(txn, txn->home_region_id);
         if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED) {
@@ -58,8 +59,8 @@ public:
 
 
 
-    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
-        std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
+    SunstormAbortMap RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
+        SunstormAbortMap aborted_txns_map;
 
         for (uint32_t r = 0; r < num_regions; ++r) {
             if (r != txn->home_region_id) {
@@ -137,7 +138,7 @@ private:
     void RequestCommit_RemoteRegion(const std::shared_ptr<Transaction>& txn,
                                    uint32_t region_id,
                                    double t_now_ms,
-                                   std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map) {
+                                   SunstormAbortMap& aborted_txns_map) {
         RegisterReadAttempt(txn, t_now_ms, region_id);
         RegisterWriteAttempt(txn, t_now_ms, region_id);
 
@@ -147,8 +148,10 @@ private:
         }
 
         auto remote_aborts = VerifyNoDangerousStructures(txn, region_id);
-        for (const auto& [ab_txn, reg_set] : remote_aborts) {
-            aborted_txns_map[ab_txn].insert(reg_set.begin(), reg_set.end());
+        for (const auto& [ab_id, entry] : remote_aborts) {
+            auto& merged = aborted_txns_map[ab_id];
+            merged.txn = entry.txn;
+            merged.regions.insert(entry.regions.begin(), entry.regions.end());
         }
 
         if (txn->status_known_to_region[region_id] != TxnStatus::ABORTED) {
@@ -157,11 +160,13 @@ private:
     }
 
     void abortTxnInRegion(const std::shared_ptr<Transaction>& target_txn,
-                          std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map,
+                          SunstormAbortMap& aborted_txns_map,
                           uint32_t region_id) {
         target_txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
         releaseLocksInRegion(target_txn, region_id);
-        aborted_txns_map[target_txn].insert(region_id);
+        auto& entry = aborted_txns_map[target_txn->txn_id];
+        entry.txn = target_txn;
+        entry.regions.insert(region_id);
     }
 
     bool VerifyValidAsyncSnapshotPerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
@@ -196,17 +201,22 @@ private:
         return true;
     }
 
-    std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        std::map<std::shared_ptr<Transaction>, std::set<uint32_t>> aborted_txns_map;
+    SunstormAbortMap VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        SunstormAbortMap aborted_txns_map;
         if (txn->status_known_to_region[region_id] == TxnStatus::ABORTED) return aborted_txns_map;
 
+        // Evaluate before applying: aborting as we scan made both the victim set
+        // and the outcome depend on the traversal order of in_RW_conflicts,
+        // which is a pointer-keyed set and so ordered by heap address.
+        bool self_abort = false;
+        std::vector<std::shared_ptr<Transaction>> victims;
         for (const auto& b : txn->in_RW_conflicts[region_id]) {
             if (b->status_known_to_region[region_id] == TxnStatus::ABORTED) continue;
 
             bool is_b_prep = (b->status_known_to_region[region_id] == TxnStatus::PREPARED);
             if ((txn->is_multi_region || b->is_multi_region) && is_b_prep) {
-                abortTxnInRegion(txn, aborted_txns_map, region_id);
-                return aborted_txns_map;
+                self_abort = true;
+                continue;
             }
 
             bool chain_found = false;
@@ -219,12 +229,30 @@ private:
 
             if (chain_found) {
                 if (is_b_prep || b->status_known_to_region[region_id] == TxnStatus::COMMITTED) {
-                    abortTxnInRegion(txn, aborted_txns_map, region_id);
-                    return aborted_txns_map;
+                    self_abort = true;
                 } else {
-                    abortTxnInRegion(b, aborted_txns_map, region_id);
+                    victims.push_back(b);
                 }
             }
+        }
+
+        // txn aborting itself resolves the structures it is part of, so the
+        // victims are left alone in that case.
+        if (self_abort) {
+            abortTxnInRegion(txn, aborted_txns_map, region_id);
+            return aborted_txns_map;
+        }
+
+        // Apply in a fixed order: aborted_txns_map is an unordered_map, whose
+        // iteration order depends on insertion sequence, and that order reaches
+        // the event queue. txn_id alone is not unique (retries reuse it).
+        std::sort(victims.begin(), victims.end(),
+                  [](const std::shared_ptr<Transaction>& x, const std::shared_ptr<Transaction>& y) {
+                      if (x->txn_id != y->txn_id) return x->txn_id < y->txn_id;
+                      return x->attempt_count < y->attempt_count;
+                  });
+        for (const auto& b : victims) {
+            abortTxnInRegion(b, aborted_txns_map, region_id);
         }
 
         for (const auto& d : txn->out_RW_conflicts[region_id]) {

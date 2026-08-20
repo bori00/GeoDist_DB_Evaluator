@@ -594,8 +594,10 @@ private:
     std::priority_queue<SunstormEvent, std::vector<SunstormEvent>, std::greater<SunstormEvent>> events_;
     std::vector<SunstormAttemptRecord> attempt_records_;
 
-    void ProcessAbortedTransactions(const std::map<std::shared_ptr<Transaction>, std::set<uint32_t>>& aborted_txns_map) {
-        for (const auto& [ab, abort_regions] : aborted_txns_map) {
+    void ProcessAbortedTransactions(const SunstormAbortMap& aborted_txns_map) {
+        for (const auto& [ab_id, entry] : aborted_txns_map) {
+            const auto& ab = entry.txn;
+            const auto& abort_regions = entry.regions;
             uint32_t home = ab->home_region_id;
 
             if (ab->attempt_count == 1) {
