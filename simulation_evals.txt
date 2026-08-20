@@ -1,5 +1,5 @@
 ============================================================
-Evaluation Summary - 2026-08-18 18:05:00
+Evaluation Summary - 2026-08-20 13:00:32
 ============================================================
 
 Completed: Spanner SRR
@@ -20,7 +20,7 @@ NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: DSQL MRR
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/dsql_simulator/HOT_COLD_SIMPLE_WORKLOAD_MRR
-NOT_CONVERGED workloads count: 1
+NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: Sunstorm SRR
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/sunstorm_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR
