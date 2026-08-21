@@ -1,0 +1,290 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// Batch-evaluation helpers shared by all five simulators: workload parameter
+// parsing from the filename, difficulty ordering, monotonic pruning and the
+// resume/skip bookkeeping. The protocol-specific parts (which CSVs exist, how
+// the workload directory is located, whether names carry the .json extension)
+// are parameters rather than separate copies.
+
+namespace sim_core {
+
+namespace fs = std::filesystem;
+
+/// Whether a workload is identified by "name.json" or by the bare stem.
+/// 2PL, DSQL, SSI and Sunstorm use the filename; Cockroach uses the stem.
+enum class WorkloadNameStyle { kFilename, kStem };
+
+/// Defined below; ParseBatchCli needs it.
+inline fs::path ResolveWorkloadDir(const std::string& input_dir,
+                                   const std::vector<fs::path>& search_prefixes);
+
+/// Uniform plot artifact names, shared by every simulator.
+inline constexpr const char* kPlotDataSuffix = "_plot_data.csv";
+inline constexpr const char* kPlotPngSuffix = "_plot.png";
+
+/// Resolved command line for a batch evaluator.
+///
+/// All simulators take the same shape: a workload directory, an optional
+/// results directory (defaulting to the workload directory), and a plot toggle.
+/// Plots always go to <results_dir>/plots.
+struct BatchCliArgs {
+    fs::path workload_dir;
+    fs::path results_dir;
+    fs::path plots_dir;
+    bool create_plots{true};
+    bool valid{false};
+};
+
+/// Parses "<workload_dir> [results_dir] [--plot|-p] [--no-plot]".
+/// Plotting is on by default; --no-plot disables it.
+inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
+                                  const std::vector<fs::path>& search_prefixes,
+                                  const std::string& default_workload_dir = "") {
+    BatchCliArgs args;
+    std::vector<std::string> positionals;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--plot" || arg == "-p") {
+            args.create_plots = true;
+        } else if (arg == "--no-plot") {
+            args.create_plots = false;
+        } else if (!arg.empty() && arg[0] != '-') {
+            positionals.push_back(arg);
+        }
+    }
+
+    std::string raw_workload_dir = default_workload_dir;
+    if (!positionals.empty()) raw_workload_dir = positionals[0];
+    if (raw_workload_dir.empty()) return args;
+
+    args.workload_dir = ResolveWorkloadDir(raw_workload_dir, search_prefixes);
+    if (!fs::exists(args.workload_dir) || !fs::is_directory(args.workload_dir)) {
+        return args;
+    }
+
+    args.results_dir = (positionals.size() > 1) ? fs::path(positionals[1]) : args.workload_dir;
+    fs::create_directories(args.results_dir);
+    args.plots_dir = args.results_dir / "plots";
+    fs::create_directories(args.plots_dir);
+    args.valid = true;
+    return args;
+}
+
+/// Difficulty parameters extracted from a workload's filename (or its JSON).
+struct WorkloadParams {
+    std::string name;
+    fs::path file_path;
+    double tps{0.0};
+    double mr_pct{0.0};
+    uint64_t hot_keys{0};
+    bool parsed_valid{false};
+};
+
+template <typename WorkloadT>
+WorkloadParams ParseWorkloadParams(const fs::path& file_path, WorkloadNameStyle name_style = WorkloadNameStyle::kFilename) {
+    WorkloadParams params;
+    params.file_path = file_path;
+    std::string stem = file_path.stem().string();
+    params.name = (name_style == WorkloadNameStyle::kFilename) ? file_path.filename().string() : stem;
+
+    size_t tps_pos = stem.find("tps_");
+    size_t hot_pos = stem.find("hot_");
+    size_t mr_pos = stem.rfind("MR");
+
+    if (tps_pos != std::string::npos && hot_pos != std::string::npos && mr_pos != std::string::npos) {
+        size_t prefix_pos = stem.rfind('_', tps_pos);
+        if (prefix_pos != std::string::npos) {
+            std::string tps_str = stem.substr(prefix_pos + 1, tps_pos - prefix_pos - 1);
+            std::string hot_str = stem.substr(tps_pos + 4, hot_pos - (tps_pos + 4));
+            std::string mr_str = stem.substr(hot_pos + 4, mr_pos - (hot_pos + 4));
+            try {
+                params.tps = std::stod(tps_str);
+                params.hot_keys = std::stoull(hot_str);
+                params.mr_pct = std::stod(mr_str);
+                params.parsed_valid = true;
+                return params;
+            } catch (...) {}
+        }
+    }
+
+    try {
+        WorkloadT wl = WorkloadT::LoadFromJsonFile(file_path.string());
+        params.tps = wl.kTxnPerSecond;
+        if (wl.db.kTables.count("Hot") > 0) {
+            params.hot_keys = static_cast<uint64_t>(wl.db.kTables.at("Hot").kNumKeysPerRegion) * wl.db.kNumRegions;
+        }
+        params.parsed_valid = true;
+    } catch (...) {}
+
+    return params;
+}
+
+/// Orders workloads easiest-first: ascending TPS, then ascending multi-region
+/// percentage, then descending hot-key count (more hot keys = less contention).
+/// Evaluating in this order lets a saturated workload prune all harder ones.
+inline void SortByDifficulty(std::vector<WorkloadParams>& workload_list) {
+    std::sort(workload_list.begin(), workload_list.end(),
+        [](const WorkloadParams& a, const WorkloadParams& b) {
+            if (a.tps != b.tps) return a.tps < b.tps;
+            if (a.mr_pct != b.mr_pct) return a.mr_pct < b.mr_pct;
+            return a.hot_keys > b.hot_keys;
+        });
+}
+
+/// True when `candidate` is at least as contended as `failed` in every
+/// dimension, i.e. it cannot do better and can be pruned.
+inline bool IsEqualOrWorse(const WorkloadParams& candidate, const WorkloadParams& failed) {
+    if (!candidate.parsed_valid || !failed.parsed_valid) return false;
+    return (candidate.tps >= failed.tps &&
+            candidate.mr_pct >= failed.mr_pct &&
+            candidate.hot_keys <= failed.hot_keys);
+}
+
+void FilterCSVToValidWorkloads(const fs::path& csv_path, const std::set<std::string>& valid_workloads, const std::string& header) {
+    if (!fs::exists(csv_path)) {
+        std::ofstream file(csv_path);
+        file << header << "\n";
+        return;
+    }
+
+    std::ifstream file(csv_path);
+    if (!file.is_open()) return;
+
+    std::vector<std::string> kept_lines;
+    std::string line;
+    bool is_header = true;
+
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            kept_lines.push_back(line);
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name;
+        if (std::getline(ss, workload_name, ',')) {
+            if (valid_workloads.count(workload_name) > 0) {
+                kept_lines.push_back(line);
+            }
+        }
+    }
+    file.close();
+
+    std::ofstream out_file(csv_path, std::ios::trunc);
+    for (const auto& l : kept_lines) {
+        out_file << l << "\n";
+    }
+}
+
+inline std::set<std::string> LoadExistingEvaluatedWorkloads(
+        const fs::path& dir_path, const std::vector<std::string>& required_csvs) {
+    auto read_csv_workloads = [&](const fs::path& csv_path) -> std::set<std::string> {
+        std::set<std::string> workloads;
+        if (!fs::exists(csv_path)) return workloads;
+        std::ifstream file(csv_path);
+        if (!file.is_open()) return workloads;
+
+        std::string line;
+        bool is_header = true;
+        while (std::getline(file, line)) {
+            if (line.empty()) continue;
+            if (is_header) {
+                is_header = false;
+                continue;
+            }
+            std::stringstream ss(line);
+            std::string workload_name;
+            if (std::getline(ss, workload_name, ',')) {
+                if (!workload_name.empty()) {
+                    workloads.insert(workload_name);
+                }
+            }
+        }
+        return workloads;
+    };
+
+    // A workload counts as evaluated only when it appears in every required CSV.
+    // The set differs per protocol: Cockroach additionally writes deadlock_results.csv,
+    // and names its stability file stability_txns_results.csv rather than stable_txn_counts.csv.
+    std::vector<std::set<std::string>> present;
+    present.reserve(required_csvs.size());
+    for (const auto& csv : required_csvs) {
+        present.push_back(read_csv_workloads(dir_path / csv));
+    }
+
+    std::set<std::string> evaluated;
+    if (present.empty()) return evaluated;
+    for (const auto& wl : present.front()) {
+        bool in_all = true;
+        for (size_t i = 1; i < present.size(); ++i) {
+            if (present[i].count(wl) == 0) { in_all = false; break; }
+        }
+        if (in_all) {
+            evaluated.insert(wl);
+        }
+    }
+
+    return evaluated;
+}
+
+inline fs::path ResolveWorkloadDir(const std::string& input_dir,
+                                   const std::vector<fs::path>& search_prefixes) {
+    if (fs::exists(input_dir) && fs::is_directory(input_dir)) {
+        return fs::canonical(input_dir);
+    }
+    for (const auto& prefix : search_prefixes) {
+        fs::path candidate = prefix.empty() ? fs::path(input_dir) : (prefix / input_dir);
+        if (fs::exists(candidate) && fs::is_directory(candidate)) {
+            return fs::canonical(candidate);
+        }
+    }
+    return fs::path(input_dir);
+}
+
+template <typename WorkloadT>
+std::vector<WorkloadParams> LoadFailedWorkloadsFromCsv(const fs::path& dir_path,
+                                                       WorkloadNameStyle name_style = WorkloadNameStyle::kFilename) {
+    std::vector<WorkloadParams> failed;
+    fs::path lat_csv = dir_path / "latency_results.csv";
+    if (!fs::exists(lat_csv)) return failed;
+
+    std::ifstream file(lat_csv);
+    if (!file.is_open()) return failed;
+
+    std::string line;
+    bool is_header = true;
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name, txn_idx, avg_lat;
+        if (std::getline(ss, workload_name, ',') &&
+            std::getline(ss, txn_idx, ',') &&
+            std::getline(ss, avg_lat, ',')) {
+            if (avg_lat == "inf" || avg_lat == "INF" || avg_lat == "nan") {
+                fs::path json_path = dir_path / workload_name;
+                WorkloadParams p = ParseWorkloadParams<WorkloadT>(json_path, name_style);
+                if (p.parsed_valid) {
+                    failed.push_back(p);
+                }
+            }
+        }
+    }
+    return failed;
+}
+
+}  // namespace sim_core
