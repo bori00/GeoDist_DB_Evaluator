@@ -6,10 +6,10 @@
 #include <ctime>
 #include <stdexcept>
 
-Simulator::Simulator() : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::Cockroach()), workload_("", 0.0, {}, Database(0, {}), {{0.0, 1.0}}), cc_(workload_.seed) {}
+Simulator::Simulator() : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()), workload_("", 0.0, {}, Database(0, {}), {{0.0, 1.0}}), cc_(workload_.seed) {}
 
 Simulator::Simulator(Workload workload)
-    : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::Cockroach()),
+    : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
       workload_(std::move(workload)), cc_(workload_.seed) {
     if (workload_.kTxnPerSecond > 0.0) {
         stability_interval_ms = std::max((100.0 / workload_.kTxnPerSecond) * 1000.0, 5000.0);

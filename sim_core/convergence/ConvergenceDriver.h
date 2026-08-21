@@ -20,38 +20,22 @@
 
 namespace sim_core {
 
-/// Stopping-criteria constants. These genuinely differ between the two
-/// simulators today; the presets below preserve each one's current values so
-/// extracting this engine changes no results. Harmonizing them is a separate,
-/// deliberate decision requiring a full re-run.
+/// Stopping-criteria constants.
+///
+/// 2PL and Cockroach used to differ here -- 0.99 vs 0.975, `>` vs `>=`, and a
+/// minimum of 5 vs 20 stability-window transactions. Those divergences were
+/// unintentional; both now use `rate >= 0.99` over at least 20 stability-window
+/// transactions, so their convergence decisions are directly comparable.
 struct ConvergenceConfig {
     double saturation_abort_rate_threshold{0.99};
-    /// 2PL tests `rate > threshold`; Cockroach tests `rate >= threshold`.
-    bool saturation_threshold_inclusive{false};
-    size_t min_txns_stability{5};
+    size_t min_txns_stability{20};
     size_t min_txns_saturation{25};
 };
 
 namespace convergence_presets {
 
-inline ConvergenceConfig TwoPL() {
-    ConvergenceConfig c;
-    c.saturation_abort_rate_threshold = 0.99;
-    c.saturation_threshold_inclusive = false;
-    c.min_txns_stability = 5;
-    c.min_txns_saturation = 25;
-    return c;
-}
-
-inline ConvergenceConfig Cockroach() {
-    ConvergenceConfig c;
-    // TODO(bori00): set back to 0.99 and run for longer.
-    c.saturation_abort_rate_threshold = 0.975;
-    c.saturation_threshold_inclusive = true;
-    c.min_txns_stability = 20;
-    c.min_txns_saturation = 25;
-    return c;
-}
+/// Shared by every transaction-list simulator.
+inline ConvergenceConfig FamilyA() { return ConvergenceConfig{}; }
 
 }  // namespace convergence_presets
 
@@ -104,7 +88,11 @@ public:
             std::vector<bool> all_cat_attempt1_aborted;
 
             for (const auto& txn : d().ConvTransactions()) {
-                if (txn->category_index == c && d().ConvRefStart(txn) <= window_end) {
+                // Strictly before window_end: window_end is GetTResolvedUpTo(), i.e.
+                // the start of the earliest *unresolved* first attempt. Including it
+                // counted that one transaction as a first-attempt success, diluting
+                // the rate by ~1/N every window and masking real saturation.
+                if (txn->category_index == c && d().ConvRefStart(txn) < window_end) {
                     all_cat_attempt1_starts.push_back(d().ConvRefStart(txn));
                     all_cat_attempt1_aborted.push_back(d().ConvIsAborted(txn) || txn->attempt_count > 1);
                 }
@@ -141,10 +129,7 @@ public:
 
             if (total >= cfg_.min_txns_saturation) {
                 double rate = static_cast<double>(aborted) / static_cast<double>(total);
-                const bool saturated = cfg_.saturation_threshold_inclusive
-                                          ? (rate >= cfg_.saturation_abort_rate_threshold)
-                                          : (rate > cfg_.saturation_abort_rate_threshold);
-                if (saturated) {
+                if (rate >= cfg_.saturation_abort_rate_threshold) {
                     return true;
                 }
             }

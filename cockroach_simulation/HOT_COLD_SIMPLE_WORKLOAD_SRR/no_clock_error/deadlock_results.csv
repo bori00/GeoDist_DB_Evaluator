@@ -103,7 +103,7 @@ simple_workload_100tps_10000hot_50MR,0,0,0
 simple_workload_100tps_5000hot_50MR,0,0,0
 simple_workload_100tps_1000hot_50MR,5,0,0
 simple_workload_100tps_500hot_50MR,23,0,0
-simple_workload_100tps_100hot_50MR,529,0,0
+simple_workload_100tps_100hot_50MR,1080310,0,0
 simple_workload_1000tps_1000000hot_0MR,0,0,0
 simple_workload_1000tps_100000hot_0MR,0,0,0
 simple_workload_1000tps_10000hot_0MR,0,0,0
@@ -123,7 +123,7 @@ simple_workload_1000tps_100000hot_5MR,0,0,0
 simple_workload_1000tps_10000hot_5MR,5,0,0
 simple_workload_1000tps_5000hot_5MR,11,0,0
 simple_workload_1000tps_1000hot_5MR,240,0,0
-simple_workload_1000tps_500hot_5MR,11428,0,0
+simple_workload_1000tps_500hot_5MR,534321,0,0
 simple_workload_1000tps_100hot_5MR,0,0,0
 simple_workload_1000tps_1000000hot_10MR,0,0,0
 simple_workload_1000tps_100000hot_10MR,0,0,0
@@ -136,7 +136,7 @@ simple_workload_1000tps_1000000hot_50MR,0,0,0
 simple_workload_1000tps_100000hot_50MR,0,0,0
 simple_workload_1000tps_10000hot_50MR,53,0,0
 simple_workload_1000tps_5000hot_50MR,232,0,0
-simple_workload_1000tps_1000hot_50MR,5171,0,0
+simple_workload_1000tps_1000hot_50MR,10387,0,0
 simple_workload_1000tps_500hot_50MR,0,0,0
 simple_workload_1000tps_100hot_50MR,0,0,0
 simple_workload_10000tps_1000000hot_0MR,0,0,0
@@ -150,13 +150,13 @@ simple_workload_10000tps_1000000hot_1MR,1,0,0
 simple_workload_10000tps_100000hot_1MR,4,0,0
 simple_workload_10000tps_10000hot_1MR,437,0,0
 simple_workload_10000tps_5000hot_1MR,5308,0,0
-simple_workload_10000tps_1000hot_1MR,1647,0,0
+simple_workload_10000tps_1000hot_1MR,3339,0,0
 simple_workload_10000tps_500hot_1MR,0,0,0
 simple_workload_10000tps_100hot_1MR,0,0,0
 simple_workload_10000tps_1000000hot_5MR,2,0,0
 simple_workload_10000tps_100000hot_5MR,24,0,0
 simple_workload_10000tps_10000hot_5MR,3057,0,0
-simple_workload_10000tps_5000hot_5MR,61341,0,0
+simple_workload_10000tps_5000hot_5MR,120618,0,0
 simple_workload_10000tps_1000hot_5MR,0,0,0
 simple_workload_10000tps_500hot_5MR,0,0,0
 simple_workload_10000tps_100hot_5MR,0,0,0
@@ -169,7 +169,7 @@ simple_workload_10000tps_500hot_10MR,0,0,0
 simple_workload_10000tps_100hot_10MR,0,0,0
 simple_workload_10000tps_1000000hot_50MR,15,0,0
 simple_workload_10000tps_100000hot_50MR,492,0,0
-simple_workload_10000tps_10000hot_50MR,53201,0,0
+simple_workload_10000tps_10000hot_50MR,105997,0,0
 simple_workload_10000tps_5000hot_50MR,0,0,0
 simple_workload_10000tps_1000hot_50MR,0,0,0
 simple_workload_10000tps_500hot_50MR,0,0,0
