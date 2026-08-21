@@ -479,12 +479,18 @@ private:
     std::vector<std::shared_ptr<Transaction>> transactions_;
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
 
+    /// Total transaction aborts over the whole run, matching Cockroach's counter.
+    /// 2PL uses wound-wait, which *prevents* deadlocks rather than detecting
+    /// them, so its deadlock-abort count is always 0.
+    size_t total_aborts_count_{0};
+
     void ProcessGrantResult(const LockGrantResult& result) {
         std::set<std::shared_ptr<Transaction>> processed_aborts;
         for (const auto& ab : result.aborted_txns) {
             if (!ab || processed_aborts.count(ab) > 0) continue;
             processed_aborts.insert(ab);
 
+            total_aborts_count_++;
             ab->is_aborted = true;
             if (workload.restart_aborted_txns) {
                 auto new_txn = std::make_shared<Transaction>(
@@ -546,7 +552,9 @@ private:
                                  is_saturated,
                                  is_converged,
                                  t_completed,
-                                 t_resolved);
+                                 t_resolved,
+                                 total_aborts_count_,
+                                 /*deadlock_aborts_count=*/0);
 
         for (const auto& txn : transactions_) {
             result.Record(txn, txn->start_timestamp);

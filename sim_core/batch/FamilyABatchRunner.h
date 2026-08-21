@@ -1,0 +1,192 @@
+#pragma once
+
+#include <filesystem>
+#include <iostream>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "sim_core/batch/BatchCommon.h"
+#include "sim_core/utils/PlotScript.h"
+
+// Shared batch runner for the transaction-list simulators (2PL, Cockroach).
+//
+// Both evaluate a directory of workloads easiest-first, prune harder ones once
+// an easier one saturates, and export the same six aggregate CSVs plus a
+// per-workload stats file and plot. The protocol differences are the naming
+// below and the workload loader -- Cockroach threads a clock-error distribution
+// (read from config.json) into every Workload construction, which is why the
+// loader is a callable rather than a fixed call.
+
+namespace sim_core {
+
+struct FamilyANaming {
+    std::string label;              ///< "Spanner (2PL)" -- log lines
+    std::string plot_title_prefix;  ///< passed to plot_simulation.py --title-prefix
+    WorkloadNameStyle name_style{WorkloadNameStyle::kFilename};
+    std::vector<fs::path> search_prefixes;
+    std::string default_workload_dir;
+};
+
+/**
+ * @brief Runs a full batch evaluation.
+ *
+ * @param load_workload Callable (const fs::path&) -> WorkloadT.
+ */
+template <typename WorkloadT, typename SimulatorT, typename LockUtilCalcT, typename LoadWorkloadFn>
+int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWorkloadFn load_workload) {
+    BatchCliArgs cli = ParseBatchCli(argc, argv, naming.search_prefixes, naming.default_workload_dir);
+    if (!cli.valid) {
+        std::cerr << "Usage: " << argv[0] << " <workload_directory> [results_directory] [--no-plot]\n";
+        return 1;
+    }
+    const fs::path workload_dir = cli.workload_dir;
+    const fs::path results_dir = cli.results_dir;
+    const fs::path plots_dir = cli.plots_dir;
+    const bool create_plots = cli.create_plots;
+
+    std::cout << naming.label << " batch evaluator\n";
+    std::cout << "Target workload directory: " << fs::absolute(workload_dir) << "\n";
+    std::cout << "Output results directory: " << fs::absolute(results_dir) << "\n";
+
+    const fs::path latency_csv_path = results_dir / "latency_results.csv";
+    const fs::path abort_csv_path = results_dir / "abort_results.csv";
+    const fs::path throughput_csv_path = results_dir / "throughput_results.csv";
+    const fs::path status_csv_path = results_dir / "status_results.csv";
+    const fs::path stability_txns_csv_path = results_dir / "stable_txn_counts.csv";
+    const fs::path deadlock_csv_path = results_dir / "deadlock_results.csv";
+
+    std::vector<WorkloadParams> workload_list;
+    for (const auto& entry : fs::directory_iterator(workload_dir)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
+        // config.json carries settings, not a workload.
+        if (entry.path().filename().string().rfind("config", 0) == 0) continue;
+        workload_list.push_back(ParseWorkloadParams<WorkloadT>(entry.path(), naming.name_style));
+    }
+    SortByDifficulty(workload_list);
+    std::cout << "Found " << workload_list.size() << " JSON workload file(s) in directory.\n";
+
+    // Drop rows for workloads that either no longer exist on disk or were never
+    // fully evaluated (e.g. an interrupted run left partial rows behind).
+    std::set<std::string> present_workloads;
+    for (const auto& wp : workload_list) present_workloads.insert(wp.name);
+    std::set<std::string> evaluated = LoadExistingEvaluatedWorkloads(results_dir, kFamilyARequiredCsvs);
+    std::set<std::string> keep;
+    for (const auto& name : evaluated) {
+        if (present_workloads.count(name) > 0) keep.insert(name);
+    }
+    std::cout << "Found " << keep.size() << " previously evaluated workload(s).\n";
+
+    FilterCSVToValidWorkloads(latency_csv_path, keep, "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100");
+    FilterCSVToValidWorkloads(abort_csv_path, keep, "workload,txn_index,attempt,abort_probability");
+    FilterCSVToValidWorkloads(throughput_csv_path, keep, "workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate");
+    FilterCSVToValidWorkloads(status_csv_path, keep, "workload,status");
+    FilterCSVToValidWorkloads(stability_txns_csv_path, keep, "workload,txn_index,total_txns,completed_txns");
+    FilterCSVToValidWorkloads(deadlock_csv_path, keep, "workload,total_aborts,deadlock_aborts,deadlock_abort_percentage");
+
+    std::set<std::string> existing_workloads = keep;
+    std::vector<WorkloadParams> saturated_workloads =
+        LoadSaturatedWorkloadsFromStatusCsv<WorkloadT>(workload_dir, status_csv_path, naming.name_style);
+    if (!saturated_workloads.empty()) {
+        std::cout << "Loaded " << saturated_workloads.size() << " previously saturated workload parameter(s).\n";
+    }
+
+    auto run_plot = [&](const fs::path& plot_csv_path, const fs::path& plot_png_path,
+                        const std::string& workload_key) {
+        fs::path python_exe = ResolvePythonExecutable(workload_dir);
+        fs::path script_path = ResolvePlotScript(workload_dir);
+        std::string cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \""
+                        + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \""
+                        + workload_key + "\" --layout family_a --title-prefix \""
+                        + naming.plot_title_prefix + "\"";
+        if (std::system(cmd.c_str()) != 0) {
+            std::cerr << "[WARNING] Plot generation failed for " << workload_key << "\n";
+        }
+    };
+
+    for (const auto& params : workload_list) {
+        const std::string workload_key = params.name;
+        const std::string stem = params.file_path.stem().string();
+        const fs::path plot_csv_path = plots_dir / (stem + kPlotDataSuffix);
+        const fs::path plot_png_path = plots_dir / (stem + kPlotPngSuffix);
+
+        // Already-evaluated workloads are left alone even when they would be
+        // pruned: their rows are recorded, and re-pruning would duplicate them.
+        if (existing_workloads.count(workload_key) > 0) {
+            std::cout << "[SKIP] Workload already evaluated: " << workload_key << "\n";
+            if (create_plots && fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                run_plot(plot_csv_path, plot_png_path, workload_key);
+            }
+            continue;
+        }
+
+        bool should_prune = false;
+        WorkloadParams pruning_cause;
+        for (const auto& failed : saturated_workloads) {
+            if (IsEqualOrWorse(params, failed)) {
+                should_prune = true;
+                pruning_cause = failed;
+                break;
+            }
+        }
+
+        try {
+            WorkloadT workload = load_workload(params.file_path);
+
+            if (should_prune) {
+                std::cout << "\n[SKIP PRUNED] Workload '" << workload_key
+                          << "' pruned because easier workload '" << pruning_cause.name
+                          << "' saturated (TPS: " << pruning_cause.tps
+                          << ", MR: " << pruning_cause.mr_pct
+                          << "%, HOT: " << pruning_cause.hot_keys << ").\n";
+            } else {
+                std::cout << "\n[RUN] Evaluating workload: " << workload_key << "\n";
+            }
+
+            // A pruned workload is recorded as saturated without simulating it.
+            using ResultT = decltype(std::declval<SimulatorT&>().Run());
+            ResultT result = should_prune
+                ? ResultT(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond,
+                          workload.categories, /*abort_rate_is_saturated=*/true, /*is_converged=*/false)
+                : SimulatorT(workload).Run();
+
+            LockUtilCalcT lock_calculator(workload);
+            auto lock_result = lock_calculator.Calculate();
+            lock_result.ExportCsv((results_dir / (stem + "_stats.csv")).string());
+
+            result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
+            result.ExportAbortRatesCsv(abort_csv_path.string(), workload_key);
+            result.ExportThroughputCsv(throughput_csv_path.string(), workload_key);
+            result.ExportStatusCsv(status_csv_path.string(), workload_key);
+            result.ExportStabilityTxnCountsCsv(stability_txns_csv_path.string(), workload_key);
+            result.ExportDeadlockAbortsCsv(deadlock_csv_path.string(), workload_key);
+
+            if (create_plots) {
+                result.ExportCsvForPlotting(plot_csv_path.string());
+                run_plot(plot_csv_path, plot_png_path, workload_key);
+            }
+
+            existing_workloads.insert(workload_key);
+
+            if (should_prune) {
+                saturated_workloads.push_back(params);
+            } else if (result.IsSaturated()) {
+                // Prune only on ABORT_SATURATED, matching the status table.
+                // NOT_CONVERGED means the run hit its time budget, which implies
+                // nothing about harder workloads.
+                std::cout << "[SATURATED] Workload " << workload_key
+                          << " saturated. Pruning enabled for harder workloads.\n";
+                saturated_workloads.push_back(params);
+            } else {
+                std::cout << "[DONE] Successfully evaluated and recorded: " << workload_key << "\n";
+            }
+        } catch (const std::exception& ex) {
+            std::cerr << "[ERROR] Failed to run workload " << workload_key << ": " << ex.what() << "\n";
+        }
+    }
+
+    std::cout << "\nBatch evaluation completed.\n";
+    return 0;
+}
+
+}  // namespace sim_core

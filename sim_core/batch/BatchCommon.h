@@ -28,6 +28,12 @@ enum class WorkloadNameStyle { kFilename, kStem };
 inline fs::path ResolveWorkloadDir(const std::string& input_dir,
                                    const std::vector<fs::path>& search_prefixes);
 
+/// The CSV set every transaction-list simulator (2PL, Cockroach) writes.
+/// A workload counts as evaluated only when it appears in all of them.
+inline const std::vector<std::string> kFamilyARequiredCsvs = {
+    "latency_results.csv", "abort_results.csv", "throughput_results.csv",
+    "status_results.csv", "stable_txn_counts.csv", "deadlock_results.csv"};
+
 /// Uniform plot artifact names, shared by every simulator.
 inline constexpr const char* kPlotDataSuffix = "_plot_data.csv";
 inline constexpr const char* kPlotPngSuffix = "_plot.png";
@@ -252,39 +258,51 @@ inline fs::path ResolveWorkloadDir(const std::string& input_dir,
     return fs::path(input_dir);
 }
 
+/**
+ * @brief Workloads previously recorded as ABORT_SATURATED, read from the status CSV.
+ *
+ * The status table is the single source of truth for pruning: a workload is
+ * pruned only when an easier one is known to have saturated. Reading it from
+ * disk means pruning survives a restart, and it deliberately ignores other
+ * outcomes -- NOT_CONVERGED means "ran out of time", not "too contended", so it
+ * says nothing about harder workloads.
+ *
+ * @param workload_dir Directory holding the workload JSONs (may differ from the
+ *        results directory).
+ */
 template <typename WorkloadT>
-std::vector<WorkloadParams> LoadFailedWorkloadsFromCsv(const fs::path& dir_path,
-                                                       WorkloadNameStyle name_style = WorkloadNameStyle::kFilename) {
-    std::vector<WorkloadParams> failed;
-    fs::path lat_csv = dir_path / "latency_results.csv";
-    if (!fs::exists(lat_csv)) return failed;
+std::vector<WorkloadParams> LoadSaturatedWorkloadsFromStatusCsv(
+        const fs::path& workload_dir,
+        const fs::path& status_csv_path,
+        WorkloadNameStyle name_style = WorkloadNameStyle::kFilename) {
+    std::vector<WorkloadParams> saturated;
+    if (!fs::exists(status_csv_path)) return saturated;
 
-    std::ifstream file(lat_csv);
-    if (!file.is_open()) return failed;
+    std::ifstream file(status_csv_path);
+    if (!file.is_open()) return saturated;
 
     std::string line;
     bool is_header = true;
     while (std::getline(file, line)) {
         if (line.empty()) continue;
-        if (is_header) {
-            is_header = false;
-            continue;
-        }
+        if (is_header) { is_header = false; continue; }
+
         std::stringstream ss(line);
-        std::string workload_name, txn_idx, avg_lat;
-        if (std::getline(ss, workload_name, ',') &&
-            std::getline(ss, txn_idx, ',') &&
-            std::getline(ss, avg_lat, ',')) {
-            if (avg_lat == "inf" || avg_lat == "INF" || avg_lat == "nan") {
-                fs::path json_path = dir_path / workload_name;
-                WorkloadParams p = ParseWorkloadParams<WorkloadT>(json_path, name_style);
-                if (p.parsed_valid) {
-                    failed.push_back(p);
-                }
-            }
+        std::string workload_name, status_str;
+        if (!std::getline(ss, workload_name, ',')) continue;
+        if (!std::getline(ss, status_str, ',')) continue;
+        if (workload_name.empty() || status_str != "ABORT_SATURATED") continue;
+
+        fs::path json_path = workload_dir / workload_name;
+        if (!fs::exists(json_path)) {
+            json_path = workload_dir / (workload_name + ".json");
+        }
+        WorkloadParams p = ParseWorkloadParams<WorkloadT>(json_path, name_style);
+        if (p.parsed_valid) {
+            saturated.push_back(p);
         }
     }
-    return failed;
+    return saturated;
 }
 
 }  // namespace sim_core
