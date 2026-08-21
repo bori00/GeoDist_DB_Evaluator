@@ -17,6 +17,8 @@ BUILD_TARGETS=(2pl_eval_batch cockroach_eval_batch dsql_eval_batch ssi_eval_batc
 
 DO_CLEAN=0
 CLEAN_ONLY=0
+LIST_ONLY=0
+ONLY_FILTERS=()
 
 usage() {
     cat <<'EOF'
@@ -30,7 +32,16 @@ Options:
                     batch runners skip workloads that already have results, so
                     without this a second run silently skips everything.
       --clean-only  Delete the generated result files and exit without running.
+  -o, --only PAT    Restrict cleaning and running to evaluations whose name
+                    matches PAT (case-insensitive substring). Repeatable, and
+                    accepts a comma-separated list. Without it, all run.
+  -l, --list        List the evaluation names and exit.
   -h, --help        Show this message.
+
+Examples:
+  ./simulation_evals.sh --clean-only --only ssi        # clean just the two SSI evals
+  ./simulation_evals.sh --clean --only "Spanner MRR"   # clean + re-run one eval
+  ./simulation_evals.sh --only ssi,dsql                # run two, clean nothing
 
 Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42,
 so two clean runs must produce byte-identical CSVs. To verify:
@@ -46,6 +57,19 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         -c|--clean)    DO_CLEAN=1 ;;
         --clean-only)  DO_CLEAN=1; CLEAN_ONLY=1 ;;
+        -l|--list)     LIST_ONLY=1 ;;
+        -o|--only)
+            if [ -z "$2" ]; then echo "Error: --only needs a pattern"; exit 1; fi
+            IFS=',' read -r -a _pats <<< "$2"
+            for _p in "${_pats[@]}"; do
+                [ -n "$_p" ] && ONLY_FILTERS+=("$_p")
+            done
+            shift ;;
+        --only=*)
+            IFS=',' read -r -a _pats <<< "${1#--only=}"
+            for _p in "${_pats[@]}"; do
+                [ -n "$_p" ] && ONLY_FILTERS+=("$_p")
+            done ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
@@ -100,9 +124,56 @@ EVALUATIONS=(
     "Spanner SingleRegion MRR|$SPANNER_BIN|$SCRIPT_DIR/2pl_simulator/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
 )
 
-# Validate that every evaluation directory exists before doing any work, so a
-# typo fails fast instead of halfway through a multi-hour run.
-for eval_entry in "${EVALUATIONS[@]}"; do
+if [ "$LIST_ONLY" -eq 1 ]; then
+    echo "Available evaluations:"
+    for eval_entry in "${EVALUATIONS[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
+    done
+    exit 0
+fi
+
+# Apply --only. Matching is case-insensitive substring against the eval name, so
+# "ssi" selects both SSI entries and "Spanner MRR" selects exactly one.
+SELECTED=()
+if [ "${#ONLY_FILTERS[@]}" -eq 0 ]; then
+    SELECTED=("${EVALUATIONS[@]}")
+else
+    for eval_entry in "${EVALUATIONS[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
+        for pat in "${ONLY_FILTERS[@]}"; do
+            lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
+            case "$lname" in
+                *"$lpat"*) SELECTED+=("$eval_entry"); break ;;
+            esac
+        done
+    done
+    # A filter that matches nothing is a typo: fail rather than silently no-op.
+    for pat in "${ONLY_FILTERS[@]}"; do
+        lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
+        matched=0
+        for eval_entry in "${EVALUATIONS[@]}"; do
+            IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+            lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
+            case "$lname" in *"$lpat"*) matched=1; break ;; esac
+        done
+        if [ "$matched" -eq 0 ]; then
+            echo "Error: --only '$pat' matched no evaluation. Use --list to see the names."
+            exit 1
+        fi
+    done
+    echo "Selected ${#SELECTED[@]} of ${#EVALUATIONS[@]} evaluation(s):"
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        echo "  - $eval_name"
+    done
+    echo ""
+fi
+
+# Validate that every selected evaluation directory exists before doing any work,
+# so a typo fails fast instead of halfway through a multi-hour run.
+for eval_entry in "${SELECTED[@]}"; do
     IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
     if [ ! -d "$eval_dir" ]; then
         echo "Error: Workload directory for '$eval_name' does not exist: $eval_dir"
@@ -118,7 +189,7 @@ if [ "$DO_CLEAN" -eq 1 ]; then
     echo "============================================================"
     # Deduplicate directories: some binaries are used for several eval entries.
     CLEANED_DIRS=""
-    for eval_entry in "${EVALUATIONS[@]}"; do
+    for eval_entry in "${SELECTED[@]}"; do
         IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
         case " $CLEANED_DIRS " in
             *" $eval_dir "*) continue ;;
@@ -165,7 +236,7 @@ echo "Starting sequential evaluation runs..."
 echo "Results will be summarized in $EVALS_OUTPUT"
 echo ""
 
-for eval_entry in "${EVALUATIONS[@]}"; do
+for eval_entry in "${SELECTED[@]}"; do
     IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
 
     echo "============================================================"
