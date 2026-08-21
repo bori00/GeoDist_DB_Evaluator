@@ -19,6 +19,7 @@
 #include "Workload.h"
 #include "SunstormLatencyCalculator.h"
 
+#include "sim_core/core/FamilyBSimulatorBase.h"
 #include "sim_core/utils/DataPoint.h"
 #include "sim_core/utils/SimulationStatus.h"
 #include "sim_core/utils/TrendAnalysis.h"
@@ -53,52 +54,31 @@ struct SunstormEvent {
     }
 };
 
-struct SunstormAttemptRecord {
-    double start_time{0.0};
-    double decision_time{0.0};
-    size_t category_index{0};
-    int attempt_count{1};
-    bool is_aborted{false};
-};
 
-struct SunstormAttemptStat {
-    size_t category_index{0};
-    int attempt_count{1};
-    uint64_t total_attempts{0};
-    uint64_t aborted_attempts{0};
-    double abort_rate{0.0};
-};
 
 // SunstormSimulationStatus was one of three identical enums; the canonical
 // definition now lives in sim_core/utils/SimulationStatus.h. The alias and
 // forwarding function keep every existing call site in this file unchanged.
+using sim_core::AttemptRecord;
+using sim_core::AttemptStat;
+
 using SunstormSimulationStatus = sim_core::SimulationStatus;
 
 inline std::string SunstormSimulationStatusToString(SunstormSimulationStatus status) {
     return sim_core::SimulationStatusToString(status);
 }
 
-static constexpr double kBucketSizeMs = 100.0;
-static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
-static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
-static constexpr double kStabilityWindowMs = 5000.0;
-static constexpr double kStabilityCheckIntervalMs = 1000.0;
 static constexpr double kMaxSimulationTimeMs = 50000.0;
-static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
-static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
-class SunstormSimulator {
+class SunstormSimulator : public sim_core::FamilyBSimulatorBase<SunstormSimulator, Workload> {
 public:
-    const Workload& workload;
     ConcurrencyController cc;
     const double max_simulation_time_ms;
 
     SunstormSimulator(const Workload& wl)
-        : workload(wl), cc(wl.db, wl.kWRTTMs),
+        : sim_core::FamilyBSimulatorBase<SunstormSimulator, Workload>(wl), cc(wl.db, wl.kWRTTMs),
           max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
-    SunstormSimulationStatus GetStatus() const { return status_; }
-    double GetCurrentTime() const { return current_time_; }
 
     double GetUnfinishedAttempt1TimespanEnd() const {
         while (!initial_txns_.empty() &&
@@ -114,183 +94,10 @@ public:
         return current_time_;
     }
 
-    double GetTimespanStart() const {
-        if (status_ == SunstormSimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
-            return converged_t_start_;
-        }
-        if (status_ == SunstormSimulationStatus::ABORT_SATURATED && saturated_t_start_ > 0.0) {
-            return saturated_t_start_;
-        }
-        return 1000.0;
-    }
 
-    double GetTimespanEnd() const {
-        if (status_ == SunstormSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
-            return converged_t_end_;
-        }
-        if (status_ == SunstormSimulationStatus::ABORT_SATURATED && saturated_t_end_ > 0.0) {
-            return saturated_t_end_;
-        }
-        return GetUnfinishedAttempt1TimespanEnd();
-    }
 
-    std::vector<SunstormAttemptStat> ComputeAttemptAbortRates() const {
-        double t_start = GetTimespanStart();
-        double t_end = GetTimespanEnd();
 
-        std::map<std::pair<size_t, int>, std::pair<uint64_t, uint64_t>> stats;
 
-        for (const auto& rec : attempt_records_) {
-            if (rec.start_time >= t_start && rec.start_time <= t_end) {
-                auto key = std::make_pair(rec.category_index, rec.attempt_count);
-                stats[key].first += 1;
-                if (rec.is_aborted) {
-                    stats[key].second += 1;
-                }
-            }
-        }
-
-        std::vector<SunstormAttemptStat> result;
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            int max_attempt = 1;
-            for (const auto& [key, val] : stats) {
-                if (key.first == c && key.second > max_attempt) {
-                    max_attempt = key.second;
-                }
-            }
-
-            for (int a = 1; a <= max_attempt; ++a) {
-                auto key = std::make_pair(c, a);
-                uint64_t total = 0;
-                uint64_t aborted = 0;
-                auto it = stats.find(key);
-                if (it != stats.end()) {
-                    total = it->second.first;
-                    aborted = it->second.second;
-                }
-                double rate = (total > 0) ? (static_cast<double>(aborted) / static_cast<double>(total)) : 0.0;
-                result.push_back(SunstormAttemptStat{c, a, total, aborted, rate});
-            }
-        }
-
-        return result;
-    }
-
-    bool CheckAbortRateSaturation() const {
-        double window_end = GetUnfinishedAttempt1TimespanEnd();
-        if (window_end < kAbortRateSaturationIntervalMs) {
-            return false;
-        }
-
-        double default_window_start = window_end - kAbortRateSaturationIntervalMs;
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> all_cat_attempt1;
-            for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1 && rec.start_time <= window_end) {
-                    all_cat_attempt1.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
-                }
-            }
-
-            if (all_cat_attempt1.size() < kMinTxnsPerCategoryInSaturationWindow) {
-                continue;
-            }
-
-            double cat_window_start = default_window_start;
-            size_t count_in_default_window = 0;
-            for (const auto& pt : all_cat_attempt1) {
-                if (pt.timestamp >= default_window_start) {
-                    count_in_default_window++;
-                }
-            }
-
-            if (count_in_default_window < kMinTxnsPerCategoryInSaturationWindow) {
-                size_t target_idx = all_cat_attempt1.size() - kMinTxnsPerCategoryInSaturationWindow;
-                cat_window_start = all_cat_attempt1[target_idx].timestamp;
-            }
-
-            uint64_t total = 0;
-            uint64_t aborted = 0;
-            for (const auto& pt : all_cat_attempt1) {
-                if (pt.timestamp >= cat_window_start) {
-                    total++;
-                    if (pt.value == 1.0) {
-                        aborted++;
-                    }
-                }
-            }
-
-            if (total >= kMinTxnsPerCategoryInSaturationWindow) {
-                double rate = static_cast<double>(aborted) / static_cast<double>(total);
-                if (rate > 0.99) {
-                    saturated_t_start_ = cat_window_start;
-                    saturated_t_end_ = window_end;
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    bool CheckConvergence(double& out_converged_t_start, double& out_converged_t_end) const {
-        double t_end_candidate = GetUnfinishedAttempt1TimespanEnd();
-        if (t_end_candidate < 1000.0 + kStabilityWindowMs) {
-            return false;
-        }
-
-        double default_window_start = t_end_candidate - kStabilityWindowMs;
-        double min_cat_window_start = default_window_start;
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> all_cat_attempt1_datapoints;
-            for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1 && rec.start_time <= t_end_candidate) {
-                    all_cat_attempt1_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
-                }
-            }
-
-            if (all_cat_attempt1_datapoints.size() < kMinTxnsPerCategoryInStabilityWindow) {
-                return false;
-            }
-
-            double cat_window_start = default_window_start;
-            size_t count_in_default_window = 0;
-            for (const auto& pt : all_cat_attempt1_datapoints) {
-                if (pt.timestamp >= default_window_start) {
-                    count_in_default_window++;
-                }
-            }
-
-            if (count_in_default_window < kMinTxnsPerCategoryInStabilityWindow) {
-                size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
-                cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
-            }
-
-            if (cat_window_start < min_cat_window_start) {
-                min_cat_window_start = cat_window_start;
-            }
-
-            std::vector<DataPoint> cat_datapoints;
-            for (const auto& pt : all_cat_attempt1_datapoints) {
-                if (pt.timestamp >= cat_window_start) {
-                    cat_datapoints.push_back(pt);
-                }
-            }
-
-            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
-            if (is_significantly_increasing_time_aware(bucketed)) {
-                return false;
-            }
-        }
-
-        out_converged_t_start = min_cat_window_start;
-        out_converged_t_end = t_end_candidate;
-        return true;
-    }
 
     bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
         if (!csv_filepath.empty()) {
@@ -377,41 +184,6 @@ public:
         return SunstormLatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
     }
 
-    bool ExportCsvForPlotting(const std::string& csv_filepath) const {
-        std::ofstream file(csv_filepath);
-        if (!file.is_open()) {
-            std::cerr << "Failed to open plot CSV file for writing: " << csv_filepath << std::endl;
-            return false;
-        }
-
-        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
-
-        double t_start = GetTimespanStart();
-        double t_end = GetTimespanEnd();
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> cat_datapoints;
-            for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1) {
-                    cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
-                }
-            }
-
-            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
-            for (const auto& pt : bucketed) {
-                file << c << ","
-                     << pt.timestamp << ","
-                     << 0.0 << ","
-                     << pt.value << ","
-                     << t_start << ","
-                     << t_end << "\n";
-            }
-        }
-
-        file.close();
-        return true;
-    }
 
     void Run() {
         current_time_ = 0.0;
@@ -503,7 +275,7 @@ public:
                             if (txn->attempt_count == 1) {
                                 attempt1_finished_txn_ids_.insert(txn->txn_id);
                             }
-                            attempt_records_.push_back(SunstormAttemptRecord{
+                            attempt_records_.push_back(AttemptRecord{
                                 txn->start_timestamp,
                                 current_time_,
                                 txn->category_index,
@@ -544,7 +316,7 @@ public:
                         if (txn->attempt_count == 1) {
                             attempt1_finished_txn_ids_.insert(txn->txn_id);
                         }
-                        attempt_records_.push_back(SunstormAttemptRecord{
+                        attempt_records_.push_back(AttemptRecord{
                             txn->start_timestamp,
                             current_time_,
                             txn->category_index,
@@ -583,16 +355,9 @@ public:
     }
 
 private:
-    double current_time_{0.0};
-    double converged_t_start_{0.0};
-    double converged_t_end_{0.0};
-    mutable double saturated_t_start_{0.0};
-    mutable double saturated_t_end_{0.0};
-    SunstormSimulationStatus status_{SunstormSimulationStatus::NOT_CONVERGED};
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<SunstormEvent, std::vector<SunstormEvent>, std::greater<SunstormEvent>> events_;
-    std::vector<SunstormAttemptRecord> attempt_records_;
 
     void ProcessAbortedTransactions(const SunstormAbortMap& aborted_txns_map) {
         for (const auto& [ab_id, entry] : aborted_txns_map) {
@@ -604,7 +369,7 @@ private:
                 attempt1_finished_txn_ids_.insert(ab->txn_id);
             }
 
-            attempt_records_.push_back(SunstormAttemptRecord{
+            attempt_records_.push_back(AttemptRecord{
                 ab->start_timestamp,
                 current_time_,
                 ab->category_index,

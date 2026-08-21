@@ -17,6 +17,7 @@
 #include <unordered_set>
 #include <cmath>
 
+#include "sim_core/core/FamilyBSimulatorBase.h"
 #include "sim_core/utils/DataPoint.h"
 #include "sim_core/utils/SimulationStatus.h"
 #include "sim_core/utils/TrendAnalysis.h"
@@ -60,58 +61,37 @@ struct DSQLEventPriorityCompare {
 /**
  * @brief Tracks execution details of a single transaction attempt.
  */
-struct DSQLAttemptRecord {
-    double start_time{0.0};
-    double decision_time{0.0};
-    size_t category_index{0};
-    int attempt_count{1};
-    bool is_aborted{false};
-};
 
 /**
  * @brief Summarizes attempt-level statistics for a transaction category.
  */
-struct DSQLAttemptStat {
-    size_t category_index{0};
-    int attempt_count{1};
-    uint64_t total_attempts{0};
-    uint64_t aborted_attempts{0};
-    double abort_rate{0.0};
-};
 
 // DSQLSimulationStatus was one of three identical enums; the canonical
 // definition now lives in sim_core/utils/SimulationStatus.h. The alias and
 // forwarding function keep every existing call site in this file unchanged.
+using sim_core::AttemptRecord;
+using sim_core::AttemptStat;
+
 using DSQLSimulationStatus = sim_core::SimulationStatus;
 
 inline std::string DSQLSimulationStatusToString(DSQLSimulationStatus status) {
     return sim_core::SimulationStatusToString(status);
 }
 
-static constexpr double kBucketSizeMs = 100.0;
-static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
-static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
-static constexpr double kStabilityWindowMs = 5000.0;
-static constexpr double kStabilityCheckIntervalMs = 1000.0;
 static constexpr double kMaxSimulationTimeMs = 50000.0;
-static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
-static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
 /**
  * @brief Main discrete-event simulator for DSQL (Distributed SQL 2PC).
  */
-class DSQLSimulator {
+class DSQLSimulator : public sim_core::FamilyBSimulatorBase<DSQLSimulator, DSQLWorkload> {
 public:
-    const DSQLWorkload& workload;
     AdjudicatorSystem adjudicator;
     const double max_simulation_time_ms;
 
     DSQLSimulator(const DSQLWorkload& wl)
-        : workload(wl), adjudicator(wl),
+        : sim_core::FamilyBSimulatorBase<DSQLSimulator, DSQLWorkload>(wl), adjudicator(wl),
           max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
-    DSQLSimulationStatus GetStatus() const { return status_; }
-    double GetCurrentTime() const { return current_time_; }
 
     const std::vector<std::shared_ptr<DSQLTransaction>>& GetTransactions() const {
         return transactions_;
@@ -137,205 +117,10 @@ public:
         return current_time_;
     }
 
-    /**
-     * @brief Gets the start timestamp of the evaluation timespan window.
-     */
-    double GetTimespanStart() const {
-        if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_start_ > 0.0) {
-            return converged_t_start_;
-        }
-        if (status_ == DSQLSimulationStatus::ABORT_SATURATED && saturated_t_start_ > 0.0) {
-            return saturated_t_start_;
-        }
-        return 1000.0;
-    }
 
-    /**
-     * @brief Gets the end timestamp of the evaluation timespan window.
-     */
-    double GetTimespanEnd() const {
-        if (status_ == DSQLSimulationStatus::CONVERGED && converged_t_end_ > 0.0) {
-            return converged_t_end_;
-        }
-        if (status_ == DSQLSimulationStatus::ABORT_SATURATED && saturated_t_end_ > 0.0) {
-            return saturated_t_end_;
-        }
-        return GetUnfinishedAttempt1TimespanEnd();
-    }
 
-    /**
-     * @brief Computes attempt-level abort rates for each transaction category within the steady-state window.
-     * @return Vector of DSQLAttemptStat containing total attempts, aborted attempts, and abort rates.
-     */
-    std::vector<DSQLAttemptStat> ComputeAttemptAbortRates() const {
-        double t_start = GetTimespanStart();
-        double t_end = GetTimespanEnd();
 
-        // Map: (category_index, attempt_count) -> (total_attempts, aborted_attempts)
-        std::map<std::pair<size_t, int>, std::pair<uint64_t, uint64_t>> stats;
 
-        for (const auto& rec : attempt_records_) {
-            if (rec.start_time >= t_start && rec.start_time <= t_end) {
-                auto key = std::make_pair(rec.category_index, rec.attempt_count);
-                stats[key].first += 1;
-                if (rec.is_aborted) {
-                    stats[key].second += 1;
-                }
-            }
-        }
-
-        std::vector<DSQLAttemptStat> result;
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            int max_attempt = 1;
-            for (const auto& [key, val] : stats) {
-                if (key.first == c && key.second > max_attempt) {
-                    max_attempt = key.second;
-                }
-            }
-
-            for (int a = 1; a <= max_attempt; ++a) {
-                auto key = std::make_pair(c, a);
-                uint64_t total = 0;
-                uint64_t aborted = 0;
-                auto it = stats.find(key);
-                if (it != stats.end()) {
-                    total = it->second.first;
-                    aborted = it->second.second;
-                }
-                double rate = (total > 0) ? (static_cast<double>(aborted) / static_cast<double>(total)) : 0.0;
-                result.push_back(DSQLAttemptStat{c, a, total, aborted, rate});
-            }
-        }
-
-        return result;
-    }
-
-    /**
-     * @brief Checks if any transaction category has a 1st-attempt abort rate > 0.99 over at least kMinTxnsPerCategoryInSaturationWindow transactions ending at GetUnfinishedAttempt1TimespanEnd().
-     * @return True if abort rate saturation is detected; false otherwise.
-     */
-    bool CheckAbortRateSaturation() const {
-        double window_end = GetUnfinishedAttempt1TimespanEnd();
-        if (window_end < kAbortRateSaturationIntervalMs) {
-            return false;
-        }
-
-        double default_window_start = window_end - kAbortRateSaturationIntervalMs;
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> all_cat_attempt1;
-            for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1 && rec.start_time <= window_end) {
-                    all_cat_attempt1.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
-                }
-            }
-
-            // Never declare saturation if there are not at least 25 transactions total for this category
-            if (all_cat_attempt1.size() < kMinTxnsPerCategoryInSaturationWindow) {
-                continue;
-            }
-
-            double cat_window_start = default_window_start;
-            size_t count_in_default_window = 0;
-            for (const auto& pt : all_cat_attempt1) {
-                if (pt.timestamp >= default_window_start) {
-                    count_in_default_window++;
-                }
-            }
-
-            if (count_in_default_window < kMinTxnsPerCategoryInSaturationWindow) {
-                size_t target_idx = all_cat_attempt1.size() - kMinTxnsPerCategoryInSaturationWindow;
-                cat_window_start = all_cat_attempt1[target_idx].timestamp;
-            }
-
-            uint64_t total = 0;
-            uint64_t aborted = 0;
-            for (const auto& pt : all_cat_attempt1) {
-                if (pt.timestamp >= cat_window_start) {
-                    total++;
-                    if (pt.value == 1.0) {
-                        aborted++;
-                    }
-                }
-            }
-
-            if (total >= kMinTxnsPerCategoryInSaturationWindow) {
-                double rate = static_cast<double>(aborted) / static_cast<double>(total);
-                if (rate > 0.99) {
-                    saturated_t_start_ = cat_window_start;
-                    saturated_t_end_ = window_end;
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @brief Checks if all transaction categories show no significantly increasing trend in 1st-attempt abort rates.
-     * @param out_converged_t_start Output parameter set to the minimum stability window start timestamp upon convergence.
-     * @param out_converged_t_end Output parameter set to the T_end candidate timestamp upon convergence.
-     * @return True if stability convergence criteria are satisfied; false otherwise.
-     */
-    bool CheckConvergence(double& out_converged_t_start, double& out_converged_t_end) const {
-        double t_end_candidate = GetUnfinishedAttempt1TimespanEnd();
-        if (t_end_candidate < 1000.0 + kStabilityWindowMs) {
-            return false;
-        }
-
-        double default_window_start = t_end_candidate - kStabilityWindowMs;
-        double min_cat_window_start = default_window_start;
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> all_cat_attempt1_datapoints;
-            for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1 && rec.start_time <= t_end_candidate) {
-                    all_cat_attempt1_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
-                }
-            }
-
-            if (all_cat_attempt1_datapoints.size() < kMinTxnsPerCategoryInStabilityWindow) {
-                return false;
-            }
-
-            double cat_window_start = default_window_start;
-            size_t count_in_default_window = 0;
-            for (const auto& pt : all_cat_attempt1_datapoints) {
-                if (pt.timestamp >= default_window_start) {
-                    count_in_default_window++;
-                }
-            }
-
-            if (count_in_default_window < kMinTxnsPerCategoryInStabilityWindow) {
-                size_t target_idx = all_cat_attempt1_datapoints.size() - kMinTxnsPerCategoryInStabilityWindow;
-                cat_window_start = all_cat_attempt1_datapoints[target_idx].timestamp;
-            }
-
-            if (cat_window_start < min_cat_window_start) {
-                min_cat_window_start = cat_window_start;
-            }
-
-            std::vector<DataPoint> cat_datapoints;
-            for (const auto& pt : all_cat_attempt1_datapoints) {
-                if (pt.timestamp >= cat_window_start) {
-                    cat_datapoints.push_back(pt);
-                }
-            }
-
-            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
-            if (is_significantly_increasing_time_aware(bucketed)) {
-                return false;
-            }
-        }
-
-        out_converged_t_start = min_cat_window_start;
-        out_converged_t_end = t_end_candidate;
-        return true;
-    }
 
     /**
      * @brief Exports attempt-level transaction abort rates per category to CSV (abort_results.csv).
@@ -432,46 +217,6 @@ public:
         return DSQLLatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
     }
 
-    /**
-     * @brief Exports 100ms bucketized abort rates and timespan markers to CSV (*_plot_data.csv) for Python plotting.
-     * @param csv_filepath Output path of the plotting CSV file.
-     * @return True if export succeeded; false otherwise.
-     */
-    bool ExportCsvForPlotting(const std::string& csv_filepath) const {
-        std::ofstream file(csv_filepath);
-        if (!file.is_open()) {
-            std::cerr << "Failed to open plot CSV file for writing: " << csv_filepath << std::endl;
-            return false;
-        }
-
-        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
-
-        double t_start = GetTimespanStart();
-        double t_end = GetTimespanEnd();
-        size_t num_categories = workload.categories.size();
-
-        for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> cat_datapoints;
-            for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1) {
-                    cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
-                }
-            }
-
-            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
-            for (const auto& pt : bucketed) {
-                file << c << ","
-                     << pt.timestamp << ","
-                     << 0.0 << ","
-                     << pt.value << ","
-                     << t_start << ","
-                     << t_end << "\n";
-            }
-        }
-
-        file.close();
-        return true;
-    }
 
     /**
      * @brief Runs the main discrete-event simulation until convergence, abort saturation, max time, or queue depletion.
@@ -554,7 +299,7 @@ public:
                         attempt1_finished_txn_ids_.insert(txn->txn_id);
                     }
 
-                    attempt_records_.push_back(DSQLAttemptRecord{
+                    attempt_records_.push_back(AttemptRecord{
                         txn->start_timestamp,
                         current_time_,
                         txn->category_index,
@@ -631,16 +376,9 @@ public:
     }
 
 private:
-    double current_time_{0.0};
-    double converged_t_start_{0.0};
-    double converged_t_end_{0.0};
-    mutable double saturated_t_start_{0.0};
-    mutable double saturated_t_end_{0.0};
-    DSQLSimulationStatus status_{DSQLSimulationStatus::NOT_CONVERGED};
     std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
     std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
     std::unordered_set<DSQLTxnId> attempt1_finished_txn_ids_;
     std::priority_queue<DSQLEvent, std::vector<DSQLEvent>, DSQLEventPriorityCompare> events_;
 
-    std::vector<DSQLAttemptRecord> attempt_records_;
 };
