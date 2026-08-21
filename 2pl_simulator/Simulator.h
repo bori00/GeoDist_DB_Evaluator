@@ -10,6 +10,7 @@
 #include <vector>
 #include "LockingSystem.h"
 #include "SimulationResult.h"
+#include "sim_core/convergence/ConvergenceDriver.h"
 #include "Transaction.h"
 #include "Workload.h"
 
@@ -48,10 +49,8 @@ struct EventPriorityCompare {
 constexpr double kMaxSimulationTimeCutoffMs = 1000000.0;
 
 /// Minimum number of transactions per category required in the stability window.
-constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
 
 /// Minimum number of transactions per category required for abort rate saturation.
-constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
 
 /**
  * @brief Discrete Event Simulator for Two-Phase Locking (2PL) concurrency control.
@@ -59,7 +58,7 @@ constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
  * Simulates transaction arrivals, locking request phases, lock contention, aborts/retries,
  * and computes overall performance, latency distributions, and stability metrics.
  */
-class Simulator {
+class Simulator : public sim_core::ConvergenceDriver<Simulator> {
 public:
     const Workload& workload;
     LockingSystem locking_system;
@@ -70,7 +69,8 @@ public:
     double max_simulation_time_cutoff_ms{kMaxSimulationTimeCutoffMs};
 
     Simulator(const Workload& wl)
-        : workload(wl), locking_system(wl.db) {
+        : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::TwoPL()),
+          workload(wl), locking_system(wl.db) {
         if (workload.kTxnPerSecond > 0.0) {
             stability_interval_ms = std::max((100.0 / workload.kTxnPerSecond) * 1000.0, 5000.0);
         }
@@ -84,231 +84,28 @@ public:
             }
         }
         if (workload.kTxnPerSecond > 0.0 && min_weight > 0.0) {
-            double req_cutoff = (kMinTxnsPerCategoryInStabilityWindow * 3.0) / (min_weight * workload.kTxnPerSecond) * 1000.0;
+            double req_cutoff = (convergence_config().min_txns_stability * 3.0) / (min_weight * workload.kTxnPerSecond) * 1000.0;
             max_simulation_time_cutoff_ms = std::max(kMaxSimulationTimeCutoffMs, req_cutoff);
         }
     }
 
     double GetCurrentTime() const { return current_time_; }
 
+    // Accessors used by sim_core::ConvergenceDriver.
+    double ConvCurrentTime() const { return current_time_; }
+    const std::vector<std::shared_ptr<Transaction>>& ConvTransactions() const { return transactions_; }
+    static double ConvRefStart(const std::shared_ptr<Transaction>& txn) { return txn->start_timestamp; }
+    static bool ConvIsAborted(const std::shared_ptr<Transaction>& txn) { return txn->is_aborted; }
+    size_t ConvNumCategories() const { return workload.categories.size(); }
+    double ConvCategoryWeight(size_t i) const { return workload.categories[i].second; }
+
     const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const { return transactions_; }
 
-    /**
-     * @brief Computes T_completed_up_to: simulation timestamp up to which all dispatched transactions have completed.
-     */
-    double GetTCompletedUpTo() const {
-        double earliest_in_flight = current_time_;
-        for (const auto& txn : transactions_) {
-            if (!txn->end_timestamp.has_value()) {
-                if (txn->start_timestamp < earliest_in_flight) {
-                    earliest_in_flight = txn->start_timestamp;
-                }
-            }
-        }
-        return earliest_in_flight;
-    }
 
-    /**
-     * @brief Computes T_resolved_up_to: simulation timestamp up to which all transactions have completed OR their 1st attempt has aborted.
-     */
-    double GetTResolvedUpTo() const {
-        double earliest_unresolved = current_time_;
-        for (const auto& txn : transactions_) {
-            if (txn->attempt_count == 1 && !txn->is_aborted && !txn->end_timestamp.has_value()) {
-                if (txn->start_timestamp < earliest_unresolved) {
-                    earliest_unresolved = txn->start_timestamp;
-                }
-            }
-        }
-        return earliest_unresolved;
-    }
 
-    /**
-     * @brief Checks if 1st-attempt abort rate exceeds 0.99 for any category over at least kMinTxnsPerCategoryInSaturationWindow transactions ending at window_end.
-     */
-    bool CheckAbortRateSaturation(double default_window_start, double window_end) const {
-        size_t num_cats = workload.categories.size();
-        if (num_cats == 0) return false;
 
-        for (size_t c = 0; c < num_cats; ++c) {
-            std::vector<double> all_cat_attempt1_starts;
-            std::vector<bool> all_cat_attempt1_aborted;
 
-            for (const auto& txn : transactions_) {
-                if (txn->category_index == c && txn->start_timestamp <= window_end) {
-                    all_cat_attempt1_starts.push_back(txn->start_timestamp);
-                    all_cat_attempt1_aborted.push_back(txn->is_aborted || txn->attempt_count > 1);
-                }
-            }
 
-            // Never declare saturation if there are not at least 25 transactions total for this category
-            if (all_cat_attempt1_starts.size() < kMinTxnsPerCategoryInSaturationWindow) {
-                continue;
-            }
-
-            double cat_window_start = default_window_start;
-            size_t count_in_default_window = 0;
-            for (double ts : all_cat_attempt1_starts) {
-                if (ts >= default_window_start) {
-                    count_in_default_window++;
-                }
-            }
-
-            if (count_in_default_window < kMinTxnsPerCategoryInSaturationWindow) {
-                size_t target_idx = all_cat_attempt1_starts.size() - kMinTxnsPerCategoryInSaturationWindow;
-                cat_window_start = all_cat_attempt1_starts[target_idx];
-            }
-
-            uint64_t total = 0;
-            uint64_t aborted = 0;
-            for (size_t i = 0; i < all_cat_attempt1_starts.size(); ++i) {
-                if (all_cat_attempt1_starts[i] >= cat_window_start) {
-                    total++;
-                    if (all_cat_attempt1_aborted[i]) {
-                        aborted++;
-                    }
-                }
-            }
-
-            if (total >= kMinTxnsPerCategoryInSaturationWindow) {
-                double rate = static_cast<double>(aborted) / static_cast<double>(total);
-                if (rate > 0.99) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @brief Checks if any transaction category shows a significantly increasing trend in latency or abort rate over window [window_start, window_end].
-     */
-    bool CheckStabilityTrends(double window_start, double window_end) const {
-        size_t num_cats = workload.categories.size();
-        if (num_cats == 0) return false;
-
-        std::vector<std::vector<DataPoint>> cat_latencies(num_cats);
-        std::vector<std::vector<DataPoint>> cat_aborts(num_cats);
-
-        for (const auto& txn : transactions_) {
-            if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
-                size_t c = txn->category_index;
-                if (c < num_cats) {
-                    if (!txn->is_aborted && txn->end_timestamp.has_value()) {
-                        double lat = txn->end_timestamp.value() - txn->start_timestamp;
-                        cat_latencies[c].push_back(DataPoint{txn->start_timestamp, lat});
-                        cat_aborts[c].push_back(DataPoint{txn->start_timestamp, txn->attempt_count > 1 ? 1.0 : 0.0});
-                    } else if (txn->is_aborted) {
-                        cat_aborts[c].push_back(DataPoint{txn->start_timestamp, 1.0});
-                    }
-                }
-            }
-        }
-
-        for (size_t c = 0; c < num_cats; ++c) {
-            auto bucketed_lat = aggregate_into_time_buckets(cat_latencies[c], 100.0);
-            if (is_significantly_increasing_time_aware(bucketed_lat)) {
-                return true;
-            }
-            auto bucketed_ab = aggregate_into_time_buckets(cat_aborts[c], 100.0);
-            if (is_significantly_increasing_time_aware(bucketed_ab)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @brief Returns t_start adjusted to an earlier timestamp if the window [t_start, t_end] contains fewer
-     *        than kMinTxnsPerCategoryInStabilityWindow transactions for any category.
-     */
-    double GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const {
-        size_t num_cats = workload.categories.size();
-        if (num_cats == 0) return t_start;
-
-        std::vector<size_t> cat_window_counts(num_cats, 0);
-        for (const auto& txn : transactions_) {
-            if (txn->start_timestamp >= t_start && txn->start_timestamp <= t_end) {
-                size_t c = txn->category_index;
-                if (c < num_cats) {
-                    cat_window_counts[c]++;
-                }
-            }
-        }
-
-        bool all_sufficient = true;
-        for (size_t c = 0; c < num_cats; ++c) {
-            if (cat_window_counts[c] < kMinTxnsPerCategoryInStabilityWindow) {
-                all_sufficient = false;
-                break;
-            }
-        }
-
-        // Fast path: if all categories already have enough transactions in [t_start, t_end], return immediately
-        if (all_sufficient) {
-            return t_start;
-        }
-
-        // Slow path: collect start timestamps up to t_end only when adjustment is needed
-        std::vector<std::vector<double>> cat_txn_starts(num_cats);
-        for (const auto& txn : transactions_) {
-            if (txn->start_timestamp <= t_end) {
-                size_t c = txn->category_index;
-                if (c < num_cats) {
-                    cat_txn_starts[c].push_back(txn->start_timestamp);
-                }
-            }
-        }
-
-        double new_t_start = t_start;
-
-        for (size_t c = 0; c < num_cats; ++c) {
-            if (cat_window_counts[c] >= kMinTxnsPerCategoryInStabilityWindow) continue;
-
-            auto& starts = cat_txn_starts[c];
-            if (starts.empty()) continue;
-            std::sort(starts.begin(), starts.end());
-
-            if (starts.size() >= kMinTxnsPerCategoryInStabilityWindow) {
-                double req_start = starts[starts.size() - kMinTxnsPerCategoryInStabilityWindow];
-                if (req_start < new_t_start) {
-                    new_t_start = req_start;
-                }
-            } else {
-                double req_start = starts.front();
-                if (req_start < new_t_start) {
-                    new_t_start = req_start;
-                }
-            }
-        }
-
-        return std::max(0.0, new_t_start);
-    }
-
-    /**
-     * @brief Checks if every category with non-zero weight has at least min_count transactions in [window_start, window_end].
-     */
-    bool HasEnoughTxnsPerCategory(double window_start, double window_end, size_t min_count) const {
-        size_t num_cats = workload.categories.size();
-        if (num_cats == 0) return true;
-
-        std::vector<size_t> cat_counts(num_cats, 0);
-        for (const auto& txn : transactions_) {
-            if (txn->start_timestamp >= window_start && txn->start_timestamp <= window_end) {
-                size_t c = txn->category_index;
-                if (c < num_cats) {
-                    cat_counts[c]++;
-                }
-            }
-        }
-
-        for (size_t c = 0; c < num_cats; ++c) {
-            if (workload.categories[c].second > 0.0 && cat_counts[c] < min_count) {
-                return false;
-            }
-        }
-        return true;
-    }
 
     /**
      * @brief Executes the discrete event simulation.
@@ -365,7 +162,7 @@ public:
                 if (t_comp >= stability_interval_ms) {
                     double stab_start = std::max(0.0, t_comp - stability_interval_ms);
                     stab_start = GetAdjustedTStartForMinTxnCount(stab_start, t_comp);
-                    bool has_enough_txns = HasEnoughTxnsPerCategory(stab_start, t_comp, kMinTxnsPerCategoryInStabilityWindow);
+                    bool has_enough_txns = HasEnoughTxnsPerCategory(stab_start, t_comp, convergence_config().min_txns_stability);
                     bool increasing = CheckStabilityTrends(stab_start, t_comp);
 
                     if (!has_enough_txns || increasing) {

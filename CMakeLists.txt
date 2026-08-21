@@ -38,7 +38,8 @@ target_sources(sim_core INTERFACE
         sim_core/core/FamilyBSimulatorBase.h
         sim_core/batch/BatchCommon.h
         sim_core/batch/FamilyBBatchRunner.h
-        sim_core/batch/FamilyABatchRunner.h)
+        sim_core/batch/FamilyABatchRunner.h
+        sim_core/convergence/ConvergenceDriver.h)
 
 # Create a library for the reliability logic
 add_library(reliability

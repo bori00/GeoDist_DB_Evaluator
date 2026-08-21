@@ -9,6 +9,7 @@
 #include "Transaction.h"
 #include "Workload.h"
 #include "SimulationResult.h"
+#include "sim_core/convergence/ConvergenceDriver.h"
 
 /**
  * @brief Discrete simulation event types for CockroachDB transaction processing lifecycle.
@@ -58,24 +59,16 @@ constexpr double kMvccGcWatermarkIntervalMs = 250.0;
  * Manages the priority queue of simulation events, drives transaction lifecycle transitions,
  * evaluates convergence/saturation stopping criteria, and periodically triggers MVCC garbage collection.
  */
-class Simulator {
+class Simulator : public sim_core::ConvergenceDriver<Simulator> {
 private:
     Workload workload_;           ///< Workload configuration containing database topology, categories, and rates.
     ConcurrencyController cc_;   ///< Concurrency controller enforcing CockroachDB serializable MVCC and SSI locking.
 
-    /**
-     * @brief Priority queue storing scheduled simulation events ordered by ascending timestamp_ms.
-     */
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> event_queue_;
     uint64_t next_event_id_{1};
     double current_time_ms_{0.0};
     std::mt19937 rng_;
 
-    /**
-     * @brief Vector storing exactly one TxnPtr per logical transaction dispatch.
-     *        When a transaction aborts and retries, its entry in this vector is updated in-place
-     *        to point to the new retry transaction instance while preserving original_start_timestamp.
-     */
     std::vector<TxnPtr> transactions_;
 
     double last_mvcc_gc_watermark_ts_{0.0};
@@ -84,10 +77,7 @@ private:
     double stability_interval_ms{5000.0};
     double check_abort_rate_saturation_ms{5000.0};
     double check_interim_time_ms{1000.0};
-    double saturation_abort_rate_threshold{0.975}; //TODO(bori00): set back to 0.99 and run for longer
     double max_simulation_time_cutoff_ms{kDefaultMaxSimulationTimeCutoffMs};
-    size_t kMinTxnsPerCategoryInSaturationWindow{25};
-    size_t kMinTxnsPerCategoryInStabilityWindow{20};
     size_t total_aborts_count_{0};
 
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, const Key& key = Key(), uint32_t read_refresh_for_write_count = 0);
@@ -95,45 +85,12 @@ private:
     void CheckAndRunMVCCGarbageCollection();
     void AbortTransaction(const TxnPtr& txn, double event_time_ms);
 
-    /**
-     * @brief Computes T_completed_up_to: simulation timestamp up to which ALL initial transaction dispatches
-     *        have completed committing. Evaluates original_start_timestamp of in-flight transactions (`!end_timestamp.has_value()`).
-     *        Used to define the steady-state stability window [t_start, t_end].
-     */
-    double GetTCompletedUpTo() const;
 
-    /**
-     * @brief Computes T_resolved_up_to: simulation timestamp up to which ALL initial transaction dispatches have had their
-     *        1st attempt resolved (either completed OR aborted). Evaluates original_start_timestamp of 1st-attempt active transactions.
-     *        Used for gating early abort-rate saturation checks.
-     */
-    double GetTResolvedUpTo() const;
 
-    /**
-     * @brief Checks if 1st-attempt abort rate exceeds 0.99 for any category over at least kMinTxnsPerCategoryInSaturationWindow transactions ending at window_end.
-     */
-    bool CheckAbortRateSaturation(double default_window_start, double window_end) const;
 
-    /**
-     * @brief Checks if any transaction category shows a significantly increasing trend in latency or abort rate over window [window_start, window_end].
-     */
-    bool CheckStabilityTrends(double window_start, double window_end) const;
 
-    /**
-     * @brief Checks if every category with non-zero weight has at least min_count 1st-attempt transactions in [window_start, window_end].
-     */
-    bool HasEnoughTxnsPerCategory(double window_start, double window_end, size_t min_count) const;
 
-    /**
-     * @brief Returns t_start adjusted to an earlier timestamp if the window [t_start, t_end] contains fewer
-     *        than kMinTxnsPerCategoryInStabilityWindow 1st-attempt transactions for any category.
-     */
-    double GetAdjustedTStartForMinTxnCount(double t_start, double t_end) const;
 
-    /**
-     * @brief Computes the lowest active HLC commit timestamp (`txn->commit_timestamp`) among all ACTIVE transactions.
-     *        Used as the watermark boundary for safe MVCC history garbage collection.
-     */
     double GetLowestActiveTxnTimestamp() const;
 
     // Determines read refresh latency based on transaction read/write locality (local vs remote)
@@ -142,14 +99,19 @@ private:
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
 
-    /**
-     * @brief Constructs SimulationResult object and records transaction stats across steady-state window [t_start, t_end].
-     */
     SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
 
 public:
     Simulator();
     explicit Simulator(Workload workload);
+
+    // Accessors used by sim_core::ConvergenceDriver.
+    double ConvCurrentTime() const { return current_time_ms_; }
+    const std::vector<TxnPtr>& ConvTransactions() const { return transactions_; }
+    static double ConvRefStart(const TxnPtr& txn) { return txn->original_start_timestamp; }
+    static bool ConvIsAborted(const TxnPtr& txn) { return txn->GetStatus() == TxnStatus::ABORTED; }
+    size_t ConvNumCategories() const { return workload_.categories.size(); }
+    double ConvCategoryWeight(size_t i) const { return workload_.categories[i].second; }
 
     // Run simulation with stopping criteria and return SimulationResult
     SimulationResult Run();
