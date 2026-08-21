@@ -58,6 +58,9 @@ public:
     static constexpr double kStabilityCheckIntervalMs = 1000.0;
     static constexpr size_t kMinTxnsPerCategoryInStabilityWindow = 5;
     static constexpr size_t kMinTxnsPerCategoryInSaturationWindow = 25;
+    /// 1st-attempt abort rate above which a category counts as saturated.
+    /// Family A uses its own value (2PL 0.99, Cockroach 0.975).
+    static constexpr double kAbortRateSaturationThreshold = 0.99;
 
     explicit FamilyBSimulatorBase(const WorkloadT& wl) : workload(wl) {}
 
@@ -177,7 +180,7 @@ public:
 
             if (total >= kMinTxnsPerCategoryInSaturationWindow) {
                 double rate = static_cast<double>(aborted) / static_cast<double>(total);
-                if (rate > 0.99) {
+                if (rate > kAbortRateSaturationThreshold) {
                     saturated_t_start_ = cat_window_start;
                     saturated_t_end_ = window_end;
                     return true;
