@@ -1,5 +1,5 @@
 ============================================================
-Evaluation Summary - 2026-08-21 17:23:25
+Evaluation Summary - 2026-08-21 18:25:42
 ============================================================
 
 Completed: Spanner SRR
@@ -12,7 +12,7 @@ NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: Cockroach SRR
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/cockroach_simulation/HOT_COLD_SIMPLE_WORKLOAD_SRR/no_clock_error
-NOT_CONVERGED workloads count: 1
+NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: Cockroach MRR
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/cockroach_simulation/HOT_COLD_SIMPLE_WORKLOAD_MRR/no_clock_error

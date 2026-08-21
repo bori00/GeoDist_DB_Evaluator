@@ -498,11 +498,11 @@ simple_workload_100tps_500hot_50MR,1,16.6,16.6667,0.996
 simple_workload_100tps_500hot_50MR,2,13.6,16.6667,0.816
 simple_workload_100tps_500hot_50MR,3,49.8,50,0.996
 simple_workload_100tps_500hot_50MR,total,100,100,1
-simple_workload_100tps_100hot_50MR,0,18.1818,16.6667,1.09091
-simple_workload_100tps_100hot_50MR,1,18.1818,16.6667,1.09091
-simple_workload_100tps_100hot_50MR,2,27.2727,16.6667,1.63636
-simple_workload_100tps_100hot_50MR,3,36.3636,50,0.727273
-simple_workload_100tps_100hot_50MR,total,100,100,1
+simple_workload_100tps_100hot_50MR,0,0,16.6667,0
+simple_workload_100tps_100hot_50MR,1,0,16.6667,0
+simple_workload_100tps_100hot_50MR,2,0,16.6667,0
+simple_workload_100tps_100hot_50MR,3,0,50,0
+simple_workload_100tps_100hot_50MR,total,0.0,100,0.0
 simple_workload_1000tps_1000000hot_0MR,0,321,333.333,0.963
 simple_workload_1000tps_1000000hot_0MR,1,333.4,333.333,1.0002
 simple_workload_1000tps_1000000hot_0MR,2,345.6,333.333,1.0368

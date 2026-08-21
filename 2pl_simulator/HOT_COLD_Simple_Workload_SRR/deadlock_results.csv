@@ -103,7 +103,7 @@ simple_workload_100tps_10000hot_50MR.json,1,0,0
 simple_workload_100tps_5000hot_50MR.json,3,0,0
 simple_workload_100tps_1000hot_50MR.json,16,0,0
 simple_workload_100tps_500hot_50MR.json,30,0,0
-simple_workload_100tps_100hot_50MR.json,1787,0,0
+simple_workload_100tps_100hot_50MR.json,925,0,0
 simple_workload_1000tps_1000000hot_0MR.json,0,0,0
 simple_workload_1000tps_100000hot_0MR.json,0,0,0
 simple_workload_1000tps_10000hot_0MR.json,2,0,0

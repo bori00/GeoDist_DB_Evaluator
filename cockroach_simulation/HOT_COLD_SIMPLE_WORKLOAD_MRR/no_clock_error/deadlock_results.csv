@@ -103,7 +103,7 @@ simple_workload_100tps_10000hot_50MR,0,0,0
 simple_workload_100tps_5000hot_50MR,0,0,0
 simple_workload_100tps_1000hot_50MR,5,0,0
 simple_workload_100tps_500hot_50MR,36,0,0
-simple_workload_100tps_100hot_50MR,27306,1,3.6622e-05
+simple_workload_100tps_100hot_50MR,538,1,0.00185874
 simple_workload_1000tps_1000000hot_0MR,0,0,0
 simple_workload_1000tps_100000hot_0MR,0,0,0
 simple_workload_1000tps_10000hot_0MR,0,0,0
