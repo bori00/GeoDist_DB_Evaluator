@@ -1,4 +1,4 @@
-workload,txn_index,throughput
+workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate
 simple_workload_1tps_1000000hot_0MR,0,0.34,0.333333,1.02
 simple_workload_1tps_1000000hot_0MR,1,0.31,0.333333,0.93
 simple_workload_1tps_1000000hot_0MR,2,0.35,0.333333,1.05

@@ -1,4 +1,4 @@
-workload,txn_index,txns_in_stability_window
+workload,txn_index,total_txns,completed_txns
 simple_workload_1tps_1000000hot_0MR,0,34,34
 simple_workload_1tps_1000000hot_0MR,1,32,31
 simple_workload_1tps_1000000hot_0MR,2,35,35

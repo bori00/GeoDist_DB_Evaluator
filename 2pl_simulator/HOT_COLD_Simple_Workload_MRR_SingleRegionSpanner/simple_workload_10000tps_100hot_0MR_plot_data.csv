@@ -1,4 +1,0 @@
-category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms,t_completed_up_to_ms,t_resolved_up_to_ms
-0,0,0,0,0,10000,0,0,0,0
-1,0,0,0,0,10000,0,0,0,0
-2,0,0,0,0,10000,0,0,0,0
