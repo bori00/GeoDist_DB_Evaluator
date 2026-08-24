@@ -3,18 +3,18 @@
 #include <cstddef>
 #include <string>
 #include <vector>
-#include "DSQLTxnCategory.h"
-#include "DSQLWorkload.h"
+#include "TxnCategory.h"
+#include "Workload.h"
 #include "sim_core/latency/LatencyCalculator.h"
 
 // The retry-latency model is shared with SSI and Sunstorm; see
 // sim_core/latency/LatencyCalculator.h. Only DSQL's workload mapping lives here.
-using DSQLOverallLatencyResult = sim_core::OverallLatencyResult;
+using OverallLatencyResult = sim_core::OverallLatencyResult;
 
 /**
  * @brief Maps a DSQL workload onto the shared retry-latency model.
  */
-class DSQLLatencyCalculator {
+class LatencyCalculator {
 public:
     /**
      * @brief Computes the overall latency distribution for a single category.
@@ -24,7 +24,7 @@ public:
      * @param abort_rate 1st-attempt abort rate.
      * @param is_saturated Whether the category/workload is saturated (results in infinite latency).
      */
-    static DSQLOverallLatencyResult CalculateCategoryLatency(
+    static OverallLatencyResult CalculateCategoryLatency(
         size_t category_index,
         double success_latency_ms,
         double abort_latency_ms,
@@ -51,12 +51,12 @@ public:
      * @param first_attempt_abort_rates Vector of 1st-attempt abort rates per category.
      * @param is_saturated Whether the workload is saturated.
      */
-    static std::vector<DSQLOverallLatencyResult> CalculateWorkloadLatencies(
-        const DSQLWorkload& workload,
+    static std::vector<OverallLatencyResult> CalculateWorkloadLatencies(
+        const Workload& workload,
         const std::vector<double>& first_attempt_abort_rates,
         bool is_saturated = false) {
 
-        std::vector<DSQLOverallLatencyResult> results;
+        std::vector<OverallLatencyResult> results;
         results.reserve(workload.categories.size());
 
         for (size_t c = 0; c < workload.categories.size(); ++c) {
@@ -78,7 +78,7 @@ public:
     static bool ExportLatenciesCsv(
         const std::string& csv_filepath,
         const std::string& workload_name,
-        const std::vector<DSQLOverallLatencyResult>& results) {
+        const std::vector<OverallLatencyResult>& results) {
         return sim_core::LatencyCalculator::ExportLatenciesCsv(csv_filepath, workload_name, results);
     }
 };

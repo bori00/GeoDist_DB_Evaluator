@@ -5,12 +5,12 @@
 #include <unordered_set>
 #include "Transaction.h"
 
-class SSILockData {
+class LockData {
 public:
     std::unordered_set<std::shared_ptr<Transaction>> readers;
     std::unordered_set<std::shared_ptr<Transaction>> writers;
 
-    SSILockData() = default;
+    LockData() = default;
 
     void cleanupWriters() {
         for (auto it = writers.begin(); it != writers.end(); ) {

@@ -4,32 +4,32 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-#include "DSQLKey.h"
-#include "DSQLTxnCategory.h"
+#include "sim_core/workload/Key.h"
+#include "TxnCategory.h"
 
-using DSQLTxnId = uint64_t;
+using TxnId = uint64_t;
 
-struct DSQLTransaction {
-    DSQLTxnId txn_id{0};
+struct Transaction {
+    TxnId txn_id{0};
     size_t category_index{0};
     const double start_timestamp{0.0};
     const double original_start_time_ms{0.0};
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
 
-    DSQLTxnCategory category;
-    std::vector<DSQLKey> read_keys;
-    std::vector<DSQLKey> write_keys;
+    TxnCategory category;
+    std::vector<Key> read_keys;
+    std::vector<Key> write_keys;
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};
 
-    DSQLTransaction() = default;
-    DSQLTransaction(DSQLTxnId id,
-                    DSQLTxnCategory cat,
-                    std::vector<DSQLKey> r_keys = {},
-                    std::vector<DSQLKey> w_keys = {},
+    Transaction() = default;
+    Transaction(TxnId id,
+                    TxnCategory cat,
+                    std::vector<Key> r_keys = {},
+                    std::vector<Key> w_keys = {},
                     double start_time = 0.0,
                     size_t cat_idx = 0,
                     double orig_start_time = -1.0)

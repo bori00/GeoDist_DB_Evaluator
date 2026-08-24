@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 #include "AccessDataOfKey.h"
-#include "DSQLDatabase.h"
-#include "DSQLKey.h"
-#include "DSQLTransaction.h"
-#include "DSQLWorkload.h"
+#include "sim_core/workload/Database.h"
+#include "sim_core/workload/Key.h"
+#include "Transaction.h"
+#include "Workload.h"
 
 class AdjudicatorSystem {
 public:
@@ -21,18 +21,18 @@ public:
 
     AdjudicatorSystem() = default;
 
-    explicit AdjudicatorSystem(const DSQLDatabase& db, double commit_future_delta = 50.0)
+    explicit AdjudicatorSystem(const Database& db, double commit_future_delta = 50.0)
         : kTCommitFutureDelta(commit_future_delta) {
         init_access_data(db);
     }
 
-    explicit AdjudicatorSystem(const DSQLWorkload& wl)
+    explicit AdjudicatorSystem(const Workload& wl)
         : kTCommitFutureDelta(0.5 * wl.kWRTTMs) {
         init_access_data(wl.db);
     }
 
 private:
-    void init_access_data(const DSQLDatabase& db) {
+    void init_access_data(const Database& db) {
         for (const auto& [table_name, table] : db.kTables) {
             access_data[table_name] = std::vector<std::vector<AccessDataOfKey>>(
                 db.kNumRegions,
@@ -43,7 +43,7 @@ private:
 
 public:
 
-    AccessDataOfKey& GetAccessDataOfKey(const DSQLKey& key) {
+    AccessDataOfKey& GetAccessDataOfKey(const Key& key) {
         auto table_it = access_data.find(key.table_name);
         if (table_it == access_data.end()) {
             throw std::out_of_range("Table '" + key.table_name + "' not found in AdjudicatorSystem");
@@ -57,7 +57,7 @@ public:
         return table_it->second[key.region][key.key_id];
     }
 
-    const AccessDataOfKey& GetAccessDataOfKey(const DSQLKey& key) const {
+    const AccessDataOfKey& GetAccessDataOfKey(const Key& key) const {
         auto table_it = access_data.find(key.table_name);
         if (table_it == access_data.end()) {
             throw std::out_of_range("Table '" + key.table_name + "' not found in AdjudicatorSystem");
@@ -71,7 +71,7 @@ public:
         return table_it->second[key.region][key.key_id];
     }
 
-    bool AttemptCommit(const DSQLTransaction& txn, double T_now) {
+    bool AttemptCommit(const Transaction& txn, double T_now) {
         double t_commit = T_now + kTCommitFutureDelta;
         for (const auto& key : txn.write_keys) {
             const auto& access = GetAccessDataOfKey(key);

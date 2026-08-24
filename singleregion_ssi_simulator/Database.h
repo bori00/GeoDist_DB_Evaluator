@@ -4,16 +4,17 @@
 #include <map>
 #include <string>
 #include <utility>
-#include "Table.h"
+#include "sim_core/workload/Table.h"
 
-class SSIDatabase {
+// Not shared: SSI's database carries kMaxAttemptsInDBCount, the number of
+// in-DB attempts before a transaction is rejected back to the client. The
+// other simulators have no equivalent.
+class Database {
 public:
     uint32_t kNumRegions;
     uint32_t kMaxAttemptsInDBCount;
-    std::map<std::string, SSITable> kTables;
+    std::map<std::string, Table> kTables;
 
-    SSIDatabase(uint32_t num_regions, uint32_t max_attempts_in_db, std::map<std::string, SSITable> tables = {})
+    Database(uint32_t num_regions, uint32_t max_attempts_in_db, std::map<std::string, Table> tables = {})
         : kNumRegions(num_regions), kMaxAttemptsInDBCount(max_attempts_in_db), kTables(std::move(tables)) {}
 };
-
-using Database = SSIDatabase;

@@ -14,6 +14,7 @@
 #include "Transaction.h"
 #include "TxnCategory.h"
 #include "sim_core/workload/TxnTableDataAccessPattern.h"
+#include "sim_core/workload/KeyGenerator.h"
 
 struct ClockErrorPattern {
     double value{0.0};
@@ -374,66 +375,7 @@ public:
             category.home_region_id = home_dist(rng_);
         }
 
-        std::vector<Key> read_keys;
-        std::vector<Key> write_keys;
-
-        for (const auto& pattern : category.table_data_access_patterns) {
-            auto it = db.kTables.find(pattern->kTableName);
-            if (it == db.kTables.end()) {
-                continue;
-            }
-            uint32_t num_keys_per_region = it->second.kNumKeysPerRegion;
-            uint32_t num_regions = db.kNumRegions;
-
-            if (num_keys_per_region == 0 || num_regions == 0) {
-                continue;
-            }
-
-            if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pattern)) {
-                std::uniform_int_distribution<uint32_t> region_dist(0, num_regions - 1);
-                std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
-
-                std::set<Key> read_keys_set(read_keys.begin(), read_keys.end());
-                size_t target_read_size = read_keys.size() + global->kNumKeysToRead;
-                while (read_keys_set.size() < target_read_size) {
-                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
-                    if (read_keys_set.insert(k).second) {
-                        read_keys.push_back(k);
-                    }
-                }
-
-                std::set<Key> write_keys_set(write_keys.begin(), write_keys.end());
-                size_t target_write_size = write_keys.size() + global->kNumKeysToWrite;
-                while (write_keys_set.size() < target_write_size) {
-                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
-                    if (write_keys_set.insert(k).second) {
-                        write_keys.push_back(k);
-                    }
-                }
-            } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pattern)) {
-                std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
-
-                for (const auto& [region_id, access] : regional->kRegionAccessPatterns) {
-                    std::set<Key> read_keys_set(read_keys.begin(), read_keys.end());
-                    size_t target_read_size = read_keys.size() + access.kNumKeysToRead;
-                    while (read_keys_set.size() < target_read_size) {
-                        Key k{regional->kTableName, region_id, key_dist(rng_)};
-                        if (read_keys_set.insert(k).second) {
-                            read_keys.push_back(k);
-                        }
-                    }
-
-                    std::set<Key> write_keys_set(write_keys.begin(), write_keys.end());
-                    size_t target_write_size = write_keys.size() + access.kNumKeysToWrite;
-                    while (write_keys_set.size() < target_write_size) {
-                        Key k{regional->kTableName, region_id, key_dist(rng_)};
-                        if (write_keys_set.insert(k).second) {
-                            write_keys.push_back(k);
-                        }
-                    }
-                }
-            }
-        }
+        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
         double clock_error = SampleClockError();
         double initial_commit_ts = start_time + clock_error;
@@ -445,8 +387,8 @@ public:
                            category.home_region_id,
                            max_clock_offset_ms,
                            cat_idx,
-                           std::move(read_keys),
-                           std::move(write_keys),
+                           std::move(keys.read_keys),
+                           std::move(keys.write_keys),
                            1, // attempt_count 1
                            initial_commit_ts);
     }

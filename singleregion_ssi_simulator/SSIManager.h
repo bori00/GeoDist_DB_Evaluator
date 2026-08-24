@@ -5,13 +5,13 @@
 #include <unordered_map>
 #include <vector>
 #include "Database.h"
-#include "Key.h"
-#include "SSILockData.h"
+#include "sim_core/workload/Key.h"
+#include "LockData.h"
 #include "Transaction.h"
 
 class SSIManager {
 public:
-    std::unordered_map<Key, SSILockData> lock_table;
+    std::unordered_map<Key, LockData> lock_table;
 
     SSIManager() = default;
 
@@ -20,7 +20,7 @@ public:
             for (uint32_t r = 0; r < db.kNumRegions; ++r) {
                 for (uint32_t id = 0; id < table.kNumKeysPerRegion; ++id) {
                     Key k{table_name, r, id};
-                    lock_table[k] = SSILockData{};
+                    lock_table[k] = LockData{};
                 }
             }
         }
@@ -148,7 +148,7 @@ public:
         // Only the victims are sorted, never the full conflict set: this list is
         // short, and its order is observable downstream because retries are
         // enqueued with equal timestamps into a non-stable priority queue.
-        std::sort(victims.begin(), victims.end(), SSIAttemptLess{});
+        std::sort(victims.begin(), victims.end(), AttemptLess{});
 
         for (const auto& b : victims) {
             b->status = TxnStatus::ABORTED;

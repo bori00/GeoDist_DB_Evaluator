@@ -8,8 +8,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "Database.h"
-#include "Key.h"
+#include "sim_core/workload/Database.h"
+#include "sim_core/workload/Key.h"
 #include "LockData.h"
 #include "Transaction.h"
 
@@ -42,8 +42,8 @@ public:
         RegisterWriteAttempt(txn, t_now_ms, txn->home_region_id);
     }
 
-    SunstormAbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
-        SunstormAbortMap aborted_txns_map;
+    AbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
+        AbortMap aborted_txns_map;
 
         aborted_txns_map = VerifyNoDangerousStructures(txn, txn->home_region_id);
         if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED) {
@@ -59,8 +59,8 @@ public:
 
 
 
-    SunstormAbortMap RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
-        SunstormAbortMap aborted_txns_map;
+    AbortMap RequestCommit_Remote(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
+        AbortMap aborted_txns_map;
 
         for (uint32_t r = 0; r < num_regions; ++r) {
             if (r != txn->home_region_id) {
@@ -138,7 +138,7 @@ private:
     void RequestCommit_RemoteRegion(const std::shared_ptr<Transaction>& txn,
                                    uint32_t region_id,
                                    double t_now_ms,
-                                   SunstormAbortMap& aborted_txns_map) {
+                                   AbortMap& aborted_txns_map) {
         RegisterReadAttempt(txn, t_now_ms, region_id);
         RegisterWriteAttempt(txn, t_now_ms, region_id);
 
@@ -160,7 +160,7 @@ private:
     }
 
     void abortTxnInRegion(const std::shared_ptr<Transaction>& target_txn,
-                          SunstormAbortMap& aborted_txns_map,
+                          AbortMap& aborted_txns_map,
                           uint32_t region_id) {
         target_txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
         releaseLocksInRegion(target_txn, region_id);
@@ -201,8 +201,8 @@ private:
         return true;
     }
 
-    SunstormAbortMap VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        SunstormAbortMap aborted_txns_map;
+    AbortMap VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        AbortMap aborted_txns_map;
         if (txn->status_known_to_region[region_id] == TxnStatus::ABORTED) return aborted_txns_map;
 
         // Evaluate before applying: aborting as we scan made both the victim set

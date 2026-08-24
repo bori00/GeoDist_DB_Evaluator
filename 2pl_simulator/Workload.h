@@ -14,6 +14,7 @@
 #include "Transaction.h"
 #include "TxnCategory.h"
 #include "sim_core/workload/TxnTableDataAccessPattern.h"
+#include "sim_core/workload/KeyGenerator.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -230,68 +231,10 @@ public:
         std::uniform_real_distribution<double> remote_dist(0.0, 100.0);
         bool is_sent_remotely = remote_dist(rng_) < category.is_sent_remotely_pct;
 
-        Transaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx, is_sent_remotely);
+        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
-        for (const auto& pattern : category.table_data_access_patterns) {
-            auto it = db.kTables.find(pattern->kTableName);
-            if (it == db.kTables.end()) {
-                continue;
-            }
-            uint32_t num_keys_per_region = it->second.kNumKeysPerRegion;
-            uint32_t num_regions = db.kNumRegions;
-
-            if (num_keys_per_region == 0 || num_regions == 0) {
-                continue;
-            }
-
-            if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pattern)) {
-                std::uniform_int_distribution<uint32_t> region_dist(0, num_regions - 1);
-                std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
-
-                std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
-                size_t target_read_size = txn.read_keys.size() + global->kNumKeysToRead;
-                while (read_keys_set.size() < target_read_size) {
-                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
-                    if (read_keys_set.insert(k).second) {
-                        txn.read_keys.push_back(k);
-                    }
-                }
-
-                std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
-                size_t target_write_size = txn.write_keys.size() + global->kNumKeysToWrite;
-                while (write_keys_set.size() < target_write_size) {
-                    Key k{global->kTableName, region_dist(rng_), key_dist(rng_)};
-                    if (write_keys_set.insert(k).second) {
-                        txn.write_keys.push_back(k);
-                    }
-                }
-            } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pattern)) {
-                std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
-
-                for (const auto& [region_id, access] : regional->kRegionAccessPatterns) {
-                    std::set<Key> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
-                    size_t target_read_size = txn.read_keys.size() + access.kNumKeysToRead;
-                    while (read_keys_set.size() < target_read_size) {
-                        Key k{regional->kTableName, region_id, key_dist(rng_)};
-                        if (read_keys_set.insert(k).second) {
-                            txn.read_keys.push_back(k);
-                        }
-                    }
-
-                    std::set<Key> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
-                    size_t target_write_size = txn.write_keys.size() + access.kNumKeysToWrite;
-                    while (write_keys_set.size() < target_write_size) {
-                        Key k{regional->kTableName, region_id, key_dist(rng_)};
-                        if (write_keys_set.insert(k).second) {
-                            txn.write_keys.push_back(k);
-                        }
-                    }
-                }
-            }
-        }
-
-        txn.read_keys_to_acquire_count_ = static_cast<int>(txn.read_keys.size());
-        txn.write_keys_to_acquire_count_ = static_cast<int>(txn.write_keys.size());
+        Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
+                        std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely);
 
         return txn;
     }

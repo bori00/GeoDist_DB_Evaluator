@@ -8,12 +8,12 @@
 
 // The retry-latency model is shared with DSQL and SSI; see
 // sim_core/latency/LatencyCalculator.h. Only Sunstorm's workload mapping lives here.
-using SunstormOverallLatencyResult = sim_core::OverallLatencyResult;
+using OverallLatencyResult = sim_core::OverallLatencyResult;
 
 /**
  * @brief Maps a Sunstorm workload onto the shared retry-latency model.
  */
-class SunstormLatencyCalculator {
+class LatencyCalculator {
 public:
     /**
      * @brief Computes the overall latency distribution for a single category.
@@ -23,7 +23,7 @@ public:
      * @param first_attempt_abort_rate Measured or estimated steady-state 1st-attempt abort rate in [0, 1].
      * @param is_saturated True if the workload saturated (aborts diverging).
      */
-    static SunstormOverallLatencyResult CalculateCategoryLatency(
+    static OverallLatencyResult CalculateCategoryLatency(
         size_t category_index,
         double success_latency_ms,
         double abort_latency_ms,
@@ -47,12 +47,12 @@ public:
     /**
      * @brief Computes overall latencies for all categories in a Sunstorm workload.
      */
-    static std::vector<SunstormOverallLatencyResult> CalculateWorkloadLatencies(
+    static std::vector<OverallLatencyResult> CalculateWorkloadLatencies(
         const Workload& workload,
         const std::vector<double>& first_attempt_abort_rates,
         bool is_saturated = false) {
 
-        std::vector<SunstormOverallLatencyResult> results;
+        std::vector<OverallLatencyResult> results;
         results.reserve(workload.categories.size());
 
         for (size_t c = 0; c < workload.categories.size(); ++c) {
@@ -79,7 +79,7 @@ public:
     static bool ExportLatenciesCsv(
         const std::string& csv_filepath,
         const std::string& workload_name,
-        const std::vector<SunstormOverallLatencyResult>& results) {
+        const std::vector<OverallLatencyResult>& results) {
         return sim_core::LatencyCalculator::ExportLatenciesCsv(csv_filepath, workload_name, results);
     }
 };

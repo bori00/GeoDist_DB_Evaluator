@@ -10,8 +10,8 @@
 #include <utility>
 #include <vector>
 #include <assert.h>
-#include "Database.h"
-#include "Key.h"
+#include "sim_core/workload/Database.h"
+#include "sim_core/workload/Key.h"
 #include "LocksOfKey.h"
 #include "Transaction.h"
 

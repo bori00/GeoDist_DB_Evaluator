@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "../../sunstorm_simulator/SunstormLatencyCalculator.h"
+#include "../../sunstorm_simulator/LatencyCalculator.h"
 #include "../../sunstorm_simulator/Workload.h"
 #include "../../sunstorm_simulator/Simulator.h"
 #include <filesystem>
@@ -61,7 +61,7 @@ TEST_F(SunstormLatencyCalculatorTest, ZeroAbortRateTest) {
     double ab_lat = 18.0;
     double abort_rate = 0.0;
 
-    auto result = SunstormLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
+    auto result = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
     EXPECT_FALSE(result.is_saturated);
@@ -82,7 +82,7 @@ TEST_F(SunstormLatencyCalculatorTest, NonZeroAbortRateDistributionTest) {
     double ab_lat = 118.0;
     double abort_rate = 0.2;
 
-    auto result = SunstormLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
+    auto result = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
     EXPECT_FALSE(result.is_saturated);
@@ -112,7 +112,7 @@ TEST_F(SunstormLatencyCalculatorTest, SaturatedAbortRateTest) {
     double succ_lat = 18.0;
     double ab_lat = 18.0;
 
-    auto result_sat = SunstormLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 0.5, true);
+    auto result_sat = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 0.5, true);
     EXPECT_TRUE(result_sat.is_saturated);
     EXPECT_TRUE(std::isinf(result_sat.avg_latency));
     EXPECT_TRUE(std::isinf(result_sat.p25));
@@ -122,7 +122,7 @@ TEST_F(SunstormLatencyCalculatorTest, SaturatedAbortRateTest) {
     EXPECT_TRUE(std::isinf(result_sat.p99));
     EXPECT_TRUE(std::isinf(result_sat.p100));
 
-    auto result_rate1 = SunstormLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 1.0, false);
+    auto result_rate1 = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 1.0, false);
     EXPECT_TRUE(result_rate1.is_saturated);
     EXPECT_TRUE(std::isinf(result_rate1.avg_latency));
 }
@@ -130,7 +130,7 @@ TEST_F(SunstormLatencyCalculatorTest, SaturatedAbortRateTest) {
 TEST_F(SunstormLatencyCalculatorTest, WorkloadLatenciesCalculationTest) {
     std::vector<double> abort_rates = {0.1, 0.3};
 
-    auto results = SunstormLatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
+    auto results = LatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
 
     ASSERT_EQ(results.size(), 2);
 
@@ -163,9 +163,9 @@ TEST_F(SunstormLatencyCalculatorTest, ExportLatenciesCsvTest) {
     }
 
     std::vector<double> abort_rates = {0.0, 0.2};
-    auto results = SunstormLatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
+    auto results = LatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
 
-    bool export_ok = SunstormLatencyCalculator::ExportLatenciesCsv(temp_csv.string(), workload_->name, results);
+    bool export_ok = LatencyCalculator::ExportLatenciesCsv(temp_csv.string(), workload_->name, results);
     EXPECT_TRUE(export_ok);
     EXPECT_TRUE(fs::exists(temp_csv));
 
@@ -188,7 +188,7 @@ TEST_F(SunstormLatencyCalculatorTest, ExportLatenciesCsvTest) {
 }
 
 TEST_F(SunstormLatencyCalculatorTest, SimulatorIntegrationTest) {
-    SunstormSimulator simulator(*workload_);
+    Simulator simulator(*workload_);
     simulator.Run();
 
     auto latencies = simulator.ComputeOverallLatencies();

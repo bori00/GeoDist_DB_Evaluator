@@ -11,5 +11,5 @@ int main(int argc, char* argv[]) {
         /*latency_results_csv=*/"latency_results.csv",
         /*plot_data_suffix=*/"_plot.csv",
     };
-    return sim_core::RunFamilyBBatch<Workload, SunstormSimulator>(argc, argv, naming);
+    return sim_core::RunFamilyBBatch<Workload, Simulator>(argc, argv, naming);
 }

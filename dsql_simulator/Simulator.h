@@ -7,9 +7,9 @@
 #include <queue>
 #include <vector>
 #include "AdjudicatorSystem.h"
-#include "DSQLTransaction.h"
-#include "DSQLWorkload.h"
-#include "DSQLLatencyCalculator.h"
+#include "Transaction.h"
+#include "Workload.h"
+#include "LatencyCalculator.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -32,7 +32,7 @@ using sim_core::is_significantly_increasing_time_aware;
 /**
  * @brief Discrete-event types processed in the DSQL simulation event loop.
  */
-enum class DSQLEventType {
+enum class EventType {
     TxnArrival,                 ///< New transaction arrival
     PreCommitDecideDone,        ///< 2PC pre-commit decision completed
     TxnRetryArrival,            ///< Retried transaction arrival after abort delay
@@ -43,17 +43,17 @@ enum class DSQLEventType {
 /**
  * @brief Represents a single discrete event scheduled in the simulator's priority queue.
  */
-struct DSQLEvent {
+struct Event {
     double timestamp{0.0};
-    DSQLEventType type{DSQLEventType::TxnArrival};
-    std::shared_ptr<DSQLTransaction> txn{nullptr};
+    EventType type{EventType::TxnArrival};
+    std::shared_ptr<Transaction> txn{nullptr};
 };
 
 /**
- * @brief Min-heap comparator for DSQLEvent ordering by ascending timestamp.
+ * @brief Min-heap comparator for Event ordering by ascending timestamp.
  */
-struct DSQLEventPriorityCompare {
-    bool operator()(const DSQLEvent& a, const DSQLEvent& b) const {
+struct EventPriorityCompare {
+    bool operator()(const Event& a, const Event& b) const {
         return a.timestamp > b.timestamp; // min-heap by event timestamp
     }
 };
@@ -66,34 +66,31 @@ struct DSQLEventPriorityCompare {
  * @brief Summarizes attempt-level statistics for a transaction category.
  */
 
-// DSQLSimulationStatus was one of three identical enums; the canonical
+// SimulationStatus was one of three identical enums; the canonical
 // definition now lives in sim_core/utils/SimulationStatus.h. The alias and
 // forwarding function keep every existing call site in this file unchanged.
 using sim_core::AttemptRecord;
 using sim_core::AttemptStat;
 
-using DSQLSimulationStatus = sim_core::SimulationStatus;
+using SimulationStatus = sim_core::SimulationStatus;
 
-inline std::string DSQLSimulationStatusToString(DSQLSimulationStatus status) {
-    return sim_core::SimulationStatusToString(status);
-}
 
 static constexpr double kMaxSimulationTimeMs = 50000.0;
 
 /**
  * @brief Main discrete-event simulator for DSQL (Distributed SQL 2PC).
  */
-class DSQLSimulator : public sim_core::FamilyBSimulatorBase<DSQLSimulator, DSQLWorkload> {
+class Simulator : public sim_core::FamilyBSimulatorBase<Simulator, Workload> {
 public:
     AdjudicatorSystem adjudicator;
     const double max_simulation_time_ms;
 
-    DSQLSimulator(const DSQLWorkload& wl)
-        : sim_core::FamilyBSimulatorBase<DSQLSimulator, DSQLWorkload>(wl), adjudicator(wl),
+    Simulator(const Workload& wl)
+        : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), adjudicator(wl),
           max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
 
-    const std::vector<std::shared_ptr<DSQLTransaction>>& GetTransactions() const {
+    const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const {
         return transactions_;
     }
 
@@ -187,20 +184,20 @@ public:
             file << "workload,status\n";
         }
 
-        file << workload.name << "," << DSQLSimulationStatusToString(status_) << "\n";
+        file << workload.name << "," << sim_core::SimulationStatusToString(status_) << "\n";
 
         file.close();
         return true;
     }
 
     /**
-     * @brief Computes overall latency distributions for each transaction category using DSQLLatencyCalculator.
-     * @return Vector of DSQLOverallLatencyResult.
+     * @brief Computes overall latency distributions for each transaction category using LatencyCalculator.
+     * @return Vector of OverallLatencyResult.
      */
-    std::vector<DSQLOverallLatencyResult> ComputeOverallLatencies() const {
-        if (status_ == DSQLSimulationStatus::ABORT_SATURATED) {
+    std::vector<OverallLatencyResult> ComputeOverallLatencies() const {
+        if (status_ == SimulationStatus::ABORT_SATURATED) {
             std::vector<double> abort_rates(workload.categories.size(), 1.0);
-            return DSQLLatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
+            return LatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
         }
 
         std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
@@ -211,7 +208,7 @@ public:
             }
         }
 
-        return DSQLLatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
+        return LatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
     }
 
     /**
@@ -221,7 +218,7 @@ public:
      */
     bool ExportLatenciesCsv(const std::string& csv_filepath) const {
         auto latencies = ComputeOverallLatencies();
-        return DSQLLatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
+        return LatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
     }
 
 
@@ -234,7 +231,7 @@ public:
         converged_t_end_ = 0.0;
         saturated_t_start_ = 0.0;
         saturated_t_end_ = 0.0;
-        status_ = DSQLSimulationStatus::NOT_CONVERGED;
+        status_ = SimulationStatus::NOT_CONVERGED;
         transactions_.clear();
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
@@ -245,14 +242,14 @@ public:
         }
 
         // Schedule initial transaction arrival at t = 0.0
-        events_.push(DSQLEvent{0.0, DSQLEventType::TxnArrival, nullptr});
+        events_.push(Event{0.0, EventType::TxnArrival, nullptr});
         // Schedule periodic saturation check starting at kAbortRateSaturationCheckIntervalMs
-        events_.push(DSQLEvent{kAbortRateSaturationCheckIntervalMs, DSQLEventType::AbortRateSaturationCheck, nullptr});
+        events_.push(Event{kAbortRateSaturationCheckIntervalMs, EventType::AbortRateSaturationCheck, nullptr});
         // Schedule periodic stability check starting at 1000.0 + kStabilityWindowMs
-        events_.push(DSQLEvent{1000.0 + kStabilityWindowMs, DSQLEventType::StabilityCheck, nullptr});
+        events_.push(Event{1000.0 + kStabilityWindowMs, EventType::StabilityCheck, nullptr});
 
-        while (!events_.empty() && status_ == DSQLSimulationStatus::NOT_CONVERGED) {
-            DSQLEvent event = events_.top();
+        while (!events_.empty() && status_ == SimulationStatus::NOT_CONVERGED) {
+            Event event = events_.top();
             events_.pop();
 
             if (event.timestamp > max_simulation_time_ms) {
@@ -262,8 +259,8 @@ public:
             current_time_ = event.timestamp;
 
             switch (event.type) {
-                case DSQLEventType::TxnArrival: {
-                    auto txn = std::make_shared<DSQLTransaction>(workload.GetNextTxn(current_time_));
+                case EventType::TxnArrival: {
+                    auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
                     transactions_.push_back(txn);
                     initial_txns_.push_back(txn);
 
@@ -271,19 +268,19 @@ public:
                     if (workload.kTxnPerSecond > 0.0) {
                         double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                         double next_arrival = current_time_ + inter_arrival_ms;
-                        events_.push(DSQLEvent{next_arrival, DSQLEventType::TxnArrival, nullptr});
+                        events_.push(Event{next_arrival, EventType::TxnArrival, nullptr});
                     }
 
                     // Put transaction into execution state for pre_commit_decide_latency_ms
-                    events_.push(DSQLEvent{
+                    events_.push(Event{
                         current_time_ + txn->category.pre_commit_decide_latency_ms,
-                        DSQLEventType::PreCommitDecideDone,
+                        EventType::PreCommitDecideDone,
                         txn
                     });
                     break;
                 }
 
-                case DSQLEventType::PreCommitDecideDone: {
+                case EventType::PreCommitDecideDone: {
                     auto txn = event.txn;
 
                     bool success = adjudicator.AttemptCommit(*txn, current_time_);
@@ -294,9 +291,9 @@ public:
                         txn->is_aborted = true;
                         if (workload.restart_aborted_txns) {
                             double retry_time = current_time_ + txn->category.post_abort_latency_ms;
-                            events_.push(DSQLEvent{
+                            events_.push(Event{
                                 retry_time,
-                                DSQLEventType::TxnRetryArrival,
+                                EventType::TxnRetryArrival,
                                 txn
                             });
                         }
@@ -317,11 +314,11 @@ public:
                     break;
                 }
 
-                case DSQLEventType::TxnRetryArrival: {
+                case EventType::TxnRetryArrival: {
                     auto ab = event.txn;
 
                     // Reschedule transaction from the beginning
-                    auto new_txn = std::make_shared<DSQLTransaction>(
+                    auto new_txn = std::make_shared<Transaction>(
                         ab->txn_id,
                         ab->category,
                         ab->read_keys,
@@ -339,41 +336,41 @@ public:
                         transactions_.push_back(new_txn);
                     }
 
-                    events_.push(DSQLEvent{
+                    events_.push(Event{
                         current_time_ + new_txn->category.pre_commit_decide_latency_ms,
-                        DSQLEventType::PreCommitDecideDone,
+                        EventType::PreCommitDecideDone,
                         new_txn
                     });
                     break;
                 }
 
-                case DSQLEventType::AbortRateSaturationCheck: {
+                case EventType::AbortRateSaturationCheck: {
                     if (CheckAbortRateSaturation()) {
-                        status_ = DSQLSimulationStatus::ABORT_SATURATED;
+                        status_ = SimulationStatus::ABORT_SATURATED;
                         break;
                     }
                     double next_check = current_time_ + kAbortRateSaturationCheckIntervalMs;
-                    events_.push(DSQLEvent{
+                    events_.push(Event{
                         next_check,
-                        DSQLEventType::AbortRateSaturationCheck,
+                        EventType::AbortRateSaturationCheck,
                         nullptr
                     });
                     break;
                 }
 
-                case DSQLEventType::StabilityCheck: {
+                case EventType::StabilityCheck: {
                     double conv_t_start = 0.0;
                     double conv_t_end = 0.0;
                     if (CheckConvergence(conv_t_start, conv_t_end)) {
-                        status_ = DSQLSimulationStatus::CONVERGED;
+                        status_ = SimulationStatus::CONVERGED;
                         converged_t_start_ = conv_t_start;
                         converged_t_end_ = conv_t_end;
                         break;
                     }
                     double next_check = current_time_ + kStabilityCheckIntervalMs;
-                    events_.push(DSQLEvent{
+                    events_.push(Event{
                         next_check,
-                        DSQLEventType::StabilityCheck,
+                        EventType::StabilityCheck,
                         nullptr
                     });
                     break;
@@ -383,9 +380,9 @@ public:
     }
 
 private:
-    std::vector<std::shared_ptr<DSQLTransaction>> transactions_;
-    std::vector<std::shared_ptr<DSQLTransaction>> initial_txns_;
-    std::unordered_set<DSQLTxnId> attempt1_finished_txn_ids_;
-    std::priority_queue<DSQLEvent, std::vector<DSQLEvent>, DSQLEventPriorityCompare> events_;
+    std::vector<std::shared_ptr<Transaction>> transactions_;
+    std::vector<std::shared_ptr<Transaction>> initial_txns_;
+    std::unordered_set<TxnId> attempt1_finished_txn_ids_;
+    std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
 
 };

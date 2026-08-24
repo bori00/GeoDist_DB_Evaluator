@@ -41,7 +41,8 @@ target_sources(sim_core INTERFACE
         sim_core/workload/TxnTableDataAccessPattern.h
         sim_core/workload/Key.h
         sim_core/workload/Table.h
-        sim_core/workload/Database.h)
+        sim_core/workload/Database.h
+        sim_core/workload/KeyGenerator.h)
 
 # Create a library for the reliability logic
 add_library(reliability
@@ -181,32 +182,26 @@ target_link_libraries(2pl_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(dsql_eval_batch
         dsql_simulator/main_eval_dsql_batch.cpp
-        dsql_simulator/DSQLTxnCategory.h
-        dsql_simulator/DSQLTable.h
-        dsql_simulator/DSQLDatabase.h
-        dsql_simulator/DSQLTxnTableDataAccessPattern.h
-        dsql_simulator/DSQLKey.h
-        dsql_simulator/DSQLTransaction.h
-        dsql_simulator/DSQLWorkload.h
+        dsql_simulator/TxnCategory.h
+        dsql_simulator/Transaction.h
+        dsql_simulator/Workload.h
         dsql_simulator/AccessDataOfKey.h
         dsql_simulator/AdjudicatorSystem.h
-        dsql_simulator/DSQLLatencyCalculator.h
-        dsql_simulator/DSQLSimulator.h)
+        dsql_simulator/LatencyCalculator.h
+        dsql_simulator/Simulator.h)
 
 target_link_libraries(dsql_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(ssi_eval_batch
         singleregion_ssi_simulator/main_eval_ssi_batch.cpp
         singleregion_ssi_simulator/TxnCategory.h
-        singleregion_ssi_simulator/Table.h
         singleregion_ssi_simulator/Database.h
         singleregion_ssi_simulator/SSIManager.h
-        singleregion_ssi_simulator/SSILockData.h
-        singleregion_ssi_simulator/Key.h
+        singleregion_ssi_simulator/LockData.h
         singleregion_ssi_simulator/Transaction.h
         singleregion_ssi_simulator/Workload.h
-        singleregion_ssi_simulator/SSILatencyCalculator.h
-        singleregion_ssi_simulator/SSISimulator.h)
+        singleregion_ssi_simulator/LatencyCalculator.h
+        singleregion_ssi_simulator/Simulator.h)
 
 target_link_libraries(ssi_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
@@ -216,7 +211,7 @@ add_executable(sunstorm_eval_batch
         sunstorm_simulator/ConcurrencyController.h
         sunstorm_simulator/Transaction.h
         sunstorm_simulator/Workload.h
-        sunstorm_simulator/SunstormLatencyCalculator.h
+        sunstorm_simulator/LatencyCalculator.h
         sunstorm_simulator/Simulator.h)
 
 target_link_libraries(sunstorm_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)

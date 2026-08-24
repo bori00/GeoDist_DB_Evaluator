@@ -17,7 +17,7 @@
 #include <vector>
 #include "ConcurrencyController.h"
 #include "Workload.h"
-#include "SunstormLatencyCalculator.h"
+#include "LatencyCalculator.h"
 
 #include "sim_core/core/FamilyBSimulatorBase.h"
 #include "sim_core/utils/DataPoint.h"
@@ -31,7 +31,7 @@ using sim_core::DataPoint;
 using sim_core::aggregate_into_time_buckets;
 using sim_core::is_significantly_increasing_time_aware;
 
-enum class SunstormEventType {
+enum class EventType {
     TxnArrival,
     RequestRead_Local,
     RequestWrite_Local,
@@ -43,40 +43,37 @@ enum class SunstormEventType {
     StabilityCheck
 };
 
-struct SunstormEvent {
+struct Event {
     double timestamp{0.0};
-    SunstormEventType type{SunstormEventType::TxnArrival};
+    EventType type{EventType::TxnArrival};
     std::shared_ptr<Transaction> txn{nullptr};
     uint32_t region_id{0};
 
-    bool operator>(const SunstormEvent& other) const {
+    bool operator>(const Event& other) const {
         return timestamp > other.timestamp;
     }
 };
 
 
 
-// SunstormSimulationStatus was one of three identical enums; the canonical
+// SimulationStatus was one of three identical enums; the canonical
 // definition now lives in sim_core/utils/SimulationStatus.h. The alias and
 // forwarding function keep every existing call site in this file unchanged.
 using sim_core::AttemptRecord;
 using sim_core::AttemptStat;
 
-using SunstormSimulationStatus = sim_core::SimulationStatus;
+using SimulationStatus = sim_core::SimulationStatus;
 
-inline std::string SunstormSimulationStatusToString(SunstormSimulationStatus status) {
-    return sim_core::SimulationStatusToString(status);
-}
 
 static constexpr double kMaxSimulationTimeMs = 50000.0;
 
-class SunstormSimulator : public sim_core::FamilyBSimulatorBase<SunstormSimulator, Workload> {
+class Simulator : public sim_core::FamilyBSimulatorBase<Simulator, Workload> {
 public:
     ConcurrencyController cc;
     const double max_simulation_time_ms;
 
-    SunstormSimulator(const Workload& wl)
-        : sim_core::FamilyBSimulatorBase<SunstormSimulator, Workload>(wl), cc(wl.db, wl.kWRTTMs),
+    Simulator(const Workload& wl)
+        : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), cc(wl.db, wl.kWRTTMs),
           max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
 
 
@@ -147,20 +144,20 @@ public:
             file << "workload,status\n";
         }
 
-        file << workload.name << "," << SunstormSimulationStatusToString(status_) << "\n";
+        file << workload.name << "," << sim_core::SimulationStatusToString(status_) << "\n";
 
         file.close();
         return true;
     }
 
     /**
-     * @brief Computes overall latency distributions for each transaction category using SunstormLatencyCalculator.
-     * @return Vector of SunstormOverallLatencyResult.
+     * @brief Computes overall latency distributions for each transaction category using LatencyCalculator.
+     * @return Vector of OverallLatencyResult.
      */
-    std::vector<SunstormOverallLatencyResult> ComputeOverallLatencies() const {
-        if (status_ == SunstormSimulationStatus::ABORT_SATURATED) {
+    std::vector<OverallLatencyResult> ComputeOverallLatencies() const {
+        if (status_ == SimulationStatus::ABORT_SATURATED) {
             std::vector<double> abort_rates(workload.categories.size(), 1.0);
-            return SunstormLatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
+            return LatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
         }
 
         std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
@@ -171,7 +168,7 @@ public:
             }
         }
 
-        return SunstormLatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
+        return LatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
     }
 
     /**
@@ -181,7 +178,7 @@ public:
      */
     bool ExportLatenciesCsv(const std::string& csv_filepath) const {
         auto latencies = ComputeOverallLatencies();
-        return SunstormLatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
+        return LatencyCalculator::ExportLatenciesCsv(csv_filepath, workload.name, latencies);
     }
 
 
@@ -191,7 +188,7 @@ public:
         converged_t_end_ = 0.0;
         saturated_t_start_ = 0.0;
         saturated_t_end_ = 0.0;
-        status_ = SunstormSimulationStatus::NOT_CONVERGED;
+        status_ = SimulationStatus::NOT_CONVERGED;
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
@@ -200,12 +197,12 @@ public:
             events_.pop();
         }
 
-        events_.push(SunstormEvent{0.0, SunstormEventType::TxnArrival, nullptr});
-        events_.push(SunstormEvent{kAbortRateSaturationCheckIntervalMs, SunstormEventType::AbortRateSaturationCheck, nullptr});
-        events_.push(SunstormEvent{1000.0 + kStabilityWindowMs, SunstormEventType::StabilityCheck, nullptr});
+        events_.push(Event{0.0, EventType::TxnArrival, nullptr});
+        events_.push(Event{kAbortRateSaturationCheckIntervalMs, EventType::AbortRateSaturationCheck, nullptr});
+        events_.push(Event{1000.0 + kStabilityWindowMs, EventType::StabilityCheck, nullptr});
 
-        while (!events_.empty() && status_ == SunstormSimulationStatus::NOT_CONVERGED) {
-            SunstormEvent event = events_.top();
+        while (!events_.empty() && status_ == SimulationStatus::NOT_CONVERGED) {
+            Event event = events_.top();
             events_.pop();
 
             if (event.timestamp > max_simulation_time_ms) {
@@ -214,16 +211,16 @@ public:
 
             current_time_ = event.timestamp;
 
-            if (event.type != SunstormEventType::TxnArrival &&
-                event.type != SunstormEventType::AbortRateSaturationCheck &&
-                event.type != SunstormEventType::StabilityCheck) {
+            if (event.type != EventType::TxnArrival &&
+                event.type != EventType::AbortRateSaturationCheck &&
+                event.type != EventType::StabilityCheck) {
                 if (!event.txn || event.txn->status == TxnStatus::ABORTED) {
                     continue;
                 }
             }
 
             switch (event.type) {
-                case SunstormEventType::TxnArrival: {
+                case EventType::TxnArrival: {
                     std::shared_ptr<Transaction> txn = event.txn;
                     if (!txn) {
                         txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
@@ -232,37 +229,37 @@ public:
                         if (workload.kTxnPerSecond > 0.0) {
                             double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                             double next_arrival = current_time_ + inter_arrival_ms;
-                            events_.push(SunstormEvent{next_arrival, SunstormEventType::TxnArrival, nullptr});
+                            events_.push(Event{next_arrival, EventType::TxnArrival, nullptr});
                         }
                     }
 
                     double half_read_time = workload.read_time_ms / 2.0;
-                    events_.push(SunstormEvent{current_time_ + half_read_time, SunstormEventType::RequestRead_Local, txn});
+                    events_.push(Event{current_time_ + half_read_time, EventType::RequestRead_Local, txn});
                     break;
                 }
 
-                case SunstormEventType::RequestRead_Local: {
+                case EventType::RequestRead_Local: {
                     auto txn = event.txn;
                     cc.RequestRead_Local(txn, current_time_);
 
                     if (txn->status != TxnStatus::ABORTED) {
                         double delay = (workload.read_time_ms / 2.0) + workload.compute_time_ms;
-                        events_.push(SunstormEvent{current_time_ + delay, SunstormEventType::RequestWrite_Local, txn});
+                        events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
                     }
                     break;
                 }
 
-                case SunstormEventType::RequestWrite_Local: {
+                case EventType::RequestWrite_Local: {
                     auto txn = event.txn;
                     cc.RequestWrite_Local(txn, current_time_);
 
                     if (txn->status != TxnStatus::ABORTED) {
-                        events_.push(SunstormEvent{current_time_ + 1.0, SunstormEventType::RequestCommit_Local, txn});
+                        events_.push(Event{current_time_ + 1.0, EventType::RequestCommit_Local, txn});
                     }
                     break;
                 }
 
-                case SunstormEventType::RequestCommit_Local: {
+                case EventType::RequestCommit_Local: {
                     auto txn = event.txn;
                     auto aborted_txns_map = cc.RequestCommit_Local(txn);
 
@@ -284,13 +281,13 @@ public:
                             });
                         } else {
                             double t_remote_event = current_time_ + 0.5 * workload.kWRTTMs;
-                            events_.push(SunstormEvent{t_remote_event, SunstormEventType::RequestCommit_Remote, txn});
+                            events_.push(Event{t_remote_event, EventType::RequestCommit_Remote, txn});
                         }
                     }
                     break;
                 }
 
-                case SunstormEventType::RequestCommit_Remote: {
+                case EventType::RequestCommit_Remote: {
                     auto txn = event.txn;
                     auto aborted_txns_map = cc.RequestCommit_Remote(txn, current_time_);
 
@@ -298,17 +295,17 @@ public:
 
                     if (txn->status == TxnStatus::PREPARED) {
                         double t_commit_event = current_time_ + 0.5 * workload.kWRTTMs;
-                        events_.push(SunstormEvent{t_commit_event, SunstormEventType::Commit, txn});
+                        events_.push(Event{t_commit_event, EventType::Commit, txn});
                     }
                     break;
                 }
 
-                case SunstormEventType::Abort: {
+                case EventType::Abort: {
                     cc.Abort(event.txn);
                     break;
                 }
 
-                case SunstormEventType::Commit: {
+                case EventType::Commit: {
                     auto txn = event.txn;
                     if (txn->status == TxnStatus::PREPARED) {
                         cc.Commit(txn, current_time_);
@@ -327,27 +324,27 @@ public:
                     break;
                 }
 
-                case SunstormEventType::AbortRateSaturationCheck: {
+                case EventType::AbortRateSaturationCheck: {
                     if (CheckAbortRateSaturation()) {
-                        status_ = SunstormSimulationStatus::ABORT_SATURATED;
+                        status_ = SimulationStatus::ABORT_SATURATED;
                         break;
                     }
                     double next_check = current_time_ + kAbortRateSaturationCheckIntervalMs;
-                    events_.push(SunstormEvent{next_check, SunstormEventType::AbortRateSaturationCheck, nullptr});
+                    events_.push(Event{next_check, EventType::AbortRateSaturationCheck, nullptr});
                     break;
                 }
 
-                case SunstormEventType::StabilityCheck: {
+                case EventType::StabilityCheck: {
                     double conv_t_start = 0.0;
                     double conv_t_end = 0.0;
                     if (CheckConvergence(conv_t_start, conv_t_end)) {
-                        status_ = SunstormSimulationStatus::CONVERGED;
+                        status_ = SimulationStatus::CONVERGED;
                         converged_t_start_ = conv_t_start;
                         converged_t_end_ = conv_t_end;
                         break;
                     }
                     double next_check = current_time_ + kStabilityCheckIntervalMs;
-                    events_.push(SunstormEvent{next_check, SunstormEventType::StabilityCheck, nullptr});
+                    events_.push(Event{next_check, EventType::StabilityCheck, nullptr});
                     break;
                 }
             }
@@ -357,9 +354,9 @@ public:
 private:
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
-    std::priority_queue<SunstormEvent, std::vector<SunstormEvent>, std::greater<SunstormEvent>> events_;
+    std::priority_queue<Event, std::vector<Event>, std::greater<Event>> events_;
 
-    void ProcessAbortedTransactions(const SunstormAbortMap& aborted_txns_map) {
+    void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
         for (const auto& [ab_id, entry] : aborted_txns_map) {
             const auto& ab = entry.txn;
             const auto& abort_regions = entry.regions;
@@ -382,14 +379,14 @@ private:
             if (!ab->is_multi_region) {
                 cc.Abort(ab);
             } else {
-                events_.push(SunstormEvent{current_time_ + 0.5 * workload.kWRTTMs, SunstormEventType::Abort, ab});
+                events_.push(Event{current_time_ + 0.5 * workload.kWRTTMs, EventType::Abort, ab});
             }
 
             if (workload.restart_aborted_txns) {
                 double retry_delay = aborted_at_home ? 1.0 : (0.5 * workload.kWRTTMs + 1.0);
                 double retry_time = current_time_ + retry_delay;
                 auto new_txn = Transaction::CreateRetryTxn(ab, retry_time);
-                events_.push(SunstormEvent{retry_time, SunstormEventType::TxnArrival, new_txn});
+                events_.push(Event{retry_time, EventType::TxnArrival, new_txn});
             }
         }
     }

@@ -15,7 +15,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "SSILatencyCalculator.h"
+#include "LatencyCalculator.h"
 #include "SSIManager.h"
 #include "Workload.h"
 
@@ -32,7 +32,7 @@ using sim_core::DataPoint;
 using sim_core::aggregate_into_time_buckets;
 using sim_core::is_significantly_increasing_time_aware;
 
-enum class SSIEventType {
+enum class EventType {
     TxnArrival,
     ReadLocksPhase,
     WriteLocksPhase,
@@ -43,41 +43,38 @@ enum class SSIEventType {
     StabilityCheck
 };
 
-struct SSIEvent {
+struct Event {
     double timestamp{0.0};
-    SSIEventType type{SSIEventType::TxnArrival};
+    EventType type{EventType::TxnArrival};
     std::shared_ptr<Transaction> txn{nullptr};
 };
 
-struct SSIEventPriorityCompare {
-    bool operator()(const SSIEvent& a, const SSIEvent& b) const {
+struct EventPriorityCompare {
+    bool operator()(const Event& a, const Event& b) const {
         return a.timestamp > b.timestamp;
     }
 };
 
 
 
-// SSISimulationStatus was one of three identical enums; the canonical
+// SimulationStatus was one of three identical enums; the canonical
 // definition now lives in sim_core/utils/SimulationStatus.h. The alias and
 // forwarding function keep every existing call site in this file unchanged.
 using sim_core::AttemptRecord;
 using sim_core::AttemptStat;
 
-using SSISimulationStatus = sim_core::SimulationStatus;
+using SimulationStatus = sim_core::SimulationStatus;
 
-inline std::string SSISimulationStatusToString(SSISimulationStatus status) {
-    return sim_core::SimulationStatusToString(status);
-}
 
 static constexpr double kMaxSimulationTimeMs = 80000.0;
 
-class SSISimulator : public sim_core::FamilyBSimulatorBase<SSISimulator, Workload> {
+class Simulator : public sim_core::FamilyBSimulatorBase<Simulator, Workload> {
 public:
     SSIManager ssi_manager;
     const double max_simulation_time_ms;
 
-    SSISimulator(const Workload& wl)
-        : sim_core::FamilyBSimulatorBase<SSISimulator, Workload>(wl), ssi_manager(wl.db),
+    Simulator(const Workload& wl)
+        : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), ssi_manager(wl.db),
           max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, kMaxSimulationTimeMs) : kMaxSimulationTimeMs) {}
 
 
@@ -125,7 +122,7 @@ public:
         return true;
     }
 
-    std::vector<SSIOverallLatencyResult> ComputeOverallLatencies() const {
+    std::vector<OverallLatencyResult> ComputeOverallLatencies() const {
         auto stats = ComputeAttemptAbortRates();
         std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
 
@@ -135,14 +132,14 @@ public:
             }
         }
 
-        bool is_saturated = (status_ == SSISimulationStatus::ABORT_SATURATED);
-        return SSILatencyCalculator::CalculateWorkloadLatencies(
+        bool is_saturated = (status_ == SimulationStatus::ABORT_SATURATED);
+        return LatencyCalculator::CalculateWorkloadLatencies(
             workload, first_attempt_abort_rates, is_saturated);
     }
 
     bool ExportLatenciesCsv(const std::string& filepath) const {
         auto latencies = ComputeOverallLatencies();
-        return SSILatencyCalculator::ExportLatenciesCsv(filepath, workload.name, latencies);
+        return LatencyCalculator::ExportLatenciesCsv(filepath, workload.name, latencies);
     }
 
     bool ExportStatusCsv(const std::string& csv_filepath) const {
@@ -157,7 +154,7 @@ public:
             file << "workload,status\n";
         }
 
-        file << workload.name << "," << SSISimulationStatusToString(status_) << "\n";
+        file << workload.name << "," << sim_core::SimulationStatusToString(status_) << "\n";
 
         file.close();
         return true;
@@ -170,7 +167,7 @@ public:
         converged_t_end_ = 0.0;
         saturated_t_start_ = 0.0;
         saturated_t_end_ = 0.0;
-        status_ = SSISimulationStatus::NOT_CONVERGED;
+        status_ = SimulationStatus::NOT_CONVERGED;
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
@@ -179,12 +176,12 @@ public:
             events_.pop();
         }
 
-        events_.push(SSIEvent{0.0, SSIEventType::TxnArrival, nullptr});
-        events_.push(SSIEvent{kAbortRateSaturationCheckIntervalMs, SSIEventType::AbortRateSaturationCheck, nullptr});
-        events_.push(SSIEvent{1000.0 + kStabilityWindowMs, SSIEventType::StabilityCheck, nullptr});
+        events_.push(Event{0.0, EventType::TxnArrival, nullptr});
+        events_.push(Event{kAbortRateSaturationCheckIntervalMs, EventType::AbortRateSaturationCheck, nullptr});
+        events_.push(Event{1000.0 + kStabilityWindowMs, EventType::StabilityCheck, nullptr});
 
-        while (!events_.empty() && status_ == SSISimulationStatus::NOT_CONVERGED) {
-            SSIEvent event = events_.top();
+        while (!events_.empty() && status_ == SimulationStatus::NOT_CONVERGED) {
+            Event event = events_.top();
             events_.pop();
 
             if (event.timestamp > max_simulation_time_ms) {
@@ -193,53 +190,53 @@ public:
 
             current_time_ = event.timestamp;
 
-            if (event.type != SSIEventType::TxnArrival &&
-                event.type != SSIEventType::TxnRetryArrival &&
-                event.type != SSIEventType::AbortRateSaturationCheck &&
-                event.type != SSIEventType::StabilityCheck) {
+            if (event.type != EventType::TxnArrival &&
+                event.type != EventType::TxnRetryArrival &&
+                event.type != EventType::AbortRateSaturationCheck &&
+                event.type != EventType::StabilityCheck) {
                 if (!event.txn || event.txn->status == TxnStatus::ABORTED) {
                     continue;
                 }
             }
 
             switch (event.type) {
-                case SSIEventType::TxnArrival: {
+                case EventType::TxnArrival: {
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
                     initial_txns_.push_back({txn->txn_id, txn->original_start_time_ms});
 
                     if (workload.kTxnPerSecond > 0.0) {
                         double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                         double next_arrival = current_time_ + inter_arrival_ms;
-                        events_.push(SSIEvent{next_arrival, SSIEventType::TxnArrival, nullptr});
+                        events_.push(Event{next_arrival, EventType::TxnArrival, nullptr});
                     }
 
                     double half_read_time = workload.read_time_ms / 2.0;
-                    events_.push(SSIEvent{current_time_ + half_read_time, SSIEventType::ReadLocksPhase, txn});
+                    events_.push(Event{current_time_ + half_read_time, EventType::ReadLocksPhase, txn});
                     break;
                 }
 
-                case SSIEventType::ReadLocksPhase: {
+                case EventType::ReadLocksPhase: {
                     auto txn = event.txn;
                     ssi_manager.readRequest(txn);
 
                     if (txn->status != TxnStatus::ABORTED) {
                         double delay = (workload.read_time_ms / 2.0) + workload.compute_time_ms;
-                        events_.push(SSIEvent{current_time_ + delay, SSIEventType::WriteLocksPhase, txn});
+                        events_.push(Event{current_time_ + delay, EventType::WriteLocksPhase, txn});
                     }
                     break;
                 }
 
-                case SSIEventType::WriteLocksPhase: {
+                case EventType::WriteLocksPhase: {
                     auto txn = event.txn;
                     ssi_manager.writeRequest(txn);
 
                     if (txn->status != TxnStatus::ABORTED) {
-                        events_.push(SSIEvent{current_time_ + 1.0, SSIEventType::CommitPhase, txn});
+                        events_.push(Event{current_time_ + 1.0, EventType::CommitPhase, txn});
                     }
                     break;
                 }
 
-                case SSIEventType::CommitPhase: {
+                case EventType::CommitPhase: {
                     auto txn = event.txn;
                     auto aborted_txns = ssi_manager.commitRequest(txn);
 
@@ -250,12 +247,12 @@ public:
                     }
 
                     if (txn->status == TxnStatus::PREPARED) {
-                        events_.push(SSIEvent{current_time_ + workload.write_time_ms, SSIEventType::DurableCommitDone, txn});
+                        events_.push(Event{current_time_ + workload.write_time_ms, EventType::DurableCommitDone, txn});
                     }
                     break;
                 }
 
-                case SSIEventType::DurableCommitDone: {
+                case EventType::DurableCommitDone: {
                     auto txn = event.txn;
                     if (txn->status == TxnStatus::PREPARED) {
                         txn->status = TxnStatus::COMMITTED;
@@ -278,7 +275,7 @@ public:
                     break;
                 }
 
-                case SSIEventType::TxnRetryArrival: {
+                case EventType::TxnRetryArrival: {
                     auto ab = event.txn;
 
                     auto new_txn = std::make_shared<Transaction>(
@@ -294,31 +291,31 @@ public:
 
 
                     double half_read_time = workload.read_time_ms / 2.0;
-                    events_.push(SSIEvent{current_time_ + half_read_time, SSIEventType::ReadLocksPhase, new_txn});
+                    events_.push(Event{current_time_ + half_read_time, EventType::ReadLocksPhase, new_txn});
                     break;
                 }
 
-                case SSIEventType::AbortRateSaturationCheck: {
+                case EventType::AbortRateSaturationCheck: {
                     if (CheckAbortRateSaturation()) {
-                        status_ = SSISimulationStatus::ABORT_SATURATED;
+                        status_ = SimulationStatus::ABORT_SATURATED;
                         break;
                     }
                     double next_check = current_time_ + kAbortRateSaturationCheckIntervalMs;
-                    events_.push(SSIEvent{next_check, SSIEventType::AbortRateSaturationCheck, nullptr});
+                    events_.push(Event{next_check, EventType::AbortRateSaturationCheck, nullptr});
                     break;
                 }
 
-                case SSIEventType::StabilityCheck: {
+                case EventType::StabilityCheck: {
                     double conv_t_start = 0.0;
                     double conv_t_end = 0.0;
                     if (CheckConvergence(conv_t_start, conv_t_end)) {
-                        status_ = SSISimulationStatus::CONVERGED;
+                        status_ = SimulationStatus::CONVERGED;
                         converged_t_start_ = conv_t_start;
                         converged_t_end_ = conv_t_end;
                         break;
                     }
                     double next_check = current_time_ + kStabilityCheckIntervalMs;
-                    events_.push(SSIEvent{next_check, SSIEventType::StabilityCheck, nullptr});
+                    events_.push(Event{next_check, EventType::StabilityCheck, nullptr});
                     break;
                 }
             }
@@ -328,7 +325,7 @@ public:
 private:
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
-    std::priority_queue<SSIEvent, std::vector<SSIEvent>, SSIEventPriorityCompare> events_;
+    std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
         txn->in_RW_conflicts.clear();
@@ -351,6 +348,6 @@ private:
         txn->is_aborted = true;
 
         double retry_time = current_time_ + 1.0;
-        events_.push(SSIEvent{retry_time, SSIEventType::TxnRetryArrival, txn});
+        events_.push(Event{retry_time, EventType::TxnRetryArrival, txn});
     }
 };

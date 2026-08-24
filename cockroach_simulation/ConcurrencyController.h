@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <map>
-#include "Key.h"
+#include "sim_core/workload/Key.h"
 #include "Transaction.h"
 #include "DeadlockDetector.h"
 

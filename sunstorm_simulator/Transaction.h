@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include "Key.h"
+#include "sim_core/workload/Key.h"
 #include "TxnCategory.h"
 
 using TxnId = uint64_t;
@@ -134,4 +134,4 @@ struct AbortedTxnRegions {
 // differs per process, and this map is iterated to enqueue abort/retry events.
 // Only one attempt per id can appear here -- earlier attempts are ABORTED and
 // skipped. That does not hold for the long-lived conflict/lock sets.
-using SunstormAbortMap = std::unordered_map<TxnId, AbortedTxnRegions>;
+using AbortMap = std::unordered_map<TxnId, AbortedTxnRegions>;

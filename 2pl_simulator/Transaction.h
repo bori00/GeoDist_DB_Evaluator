@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-#include "Key.h"
+#include "sim_core/workload/Key.h"
 #include "TxnCategory.h"
 
 using TxnId = uint64_t;

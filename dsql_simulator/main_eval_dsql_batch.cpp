@@ -1,5 +1,5 @@
-#include "DSQLSimulator.h"
-#include "DSQLWorkload.h"
+#include "Simulator.h"
+#include "Workload.h"
 #include "sim_core/batch/FamilyBBatchRunner.h"
 
 int main(int argc, char* argv[]) {
@@ -11,5 +11,5 @@ int main(int argc, char* argv[]) {
         /*latency_results_csv=*/"latency_results.csv",
         /*plot_data_suffix=*/"_plot_data.csv",
     };
-    return sim_core::RunFamilyBBatch<DSQLWorkload, DSQLSimulator>(argc, argv, naming);
+    return sim_core::RunFamilyBBatch<Workload, Simulator>(argc, argv, naming);
 }

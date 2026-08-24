@@ -10,16 +10,17 @@
 #include <utility>
 #include <vector>
 #include "Database.h"
-#include "Key.h"
+#include "sim_core/workload/Key.h"
 #include "Transaction.h"
 #include "TxnCategory.h"
 #include "sim_core/workload/TxnTableDataAccessPattern.h"
+#include "sim_core/workload/KeyGenerator.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
 constexpr uint32_t kDefaultWorkloadSeed = 42;
 
-class SSIWorkload {
+class Workload {
 public:
     std::string name{""};
     double kTxnPerSecond{1.0};
@@ -29,12 +30,12 @@ public:
     double read_time_ms{0.0};
     double write_time_ms{0.0};
     double compute_time_ms{0.0};
-    std::vector<std::pair<SSITxnCategory, double>> categories;
-    SSIDatabase db;
+    std::vector<std::pair<TxnCategory, double>> categories;
+    Database db;
 
-    SSIWorkload(double txn_per_second,
-                std::vector<std::pair<SSITxnCategory, double>> categories,
-                SSIDatabase database,
+    Workload(double txn_per_second,
+                std::vector<std::pair<TxnCategory, double>> categories,
+                Database database,
                 double wrtt_ms = 0.0,
                 double read_time = 0.0,
                 double write_time = 0.0,
@@ -58,10 +59,10 @@ public:
         init_distribution();
     }
 
-    SSIWorkload(std::string wl_name,
+    Workload(std::string wl_name,
                 double txn_per_second,
-                std::vector<std::pair<SSITxnCategory, double>> categories,
-                SSIDatabase database,
+                std::vector<std::pair<TxnCategory, double>> categories,
+                Database database,
                 double wrtt_ms = 0.0,
                 double read_time = 0.0,
                 double write_time = 0.0,
@@ -84,7 +85,7 @@ public:
         init_distribution();
     }
 
-    static SSIWorkload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
+    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -216,10 +217,10 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return SSIWorkload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
     }
 
-    static SSIWorkload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
+    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);
@@ -233,7 +234,7 @@ public:
         return FromJson(root, seed);
     }
 
-    SSITransaction GetNextTxn(double start_time = 0.0) const {
+    Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
@@ -241,68 +242,10 @@ public:
         size_t cat_idx = dist_(rng_);
         const auto& category = categories[cat_idx].first;
 
-        SSITransaction txn(next_txn_id_++, category, {}, {}, start_time, cat_idx);
+        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
-        for (const auto& pattern : category.table_data_access_patterns) {
-            auto it = db.kTables.find(pattern->kTableName);
-            if (it == db.kTables.end()) {
-                continue;
-            }
-            uint32_t num_keys_per_region = it->second.kNumKeysPerRegion;
-            uint32_t num_regions = db.kNumRegions;
-
-            if (num_keys_per_region == 0 || num_regions == 0) {
-                continue;
-            }
-
-            if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pattern)) {
-                std::uniform_int_distribution<uint32_t> region_dist(0, num_regions - 1);
-                std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
-
-                std::set<SSIKey> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
-                size_t target_read_size = txn.read_keys.size() + global->kNumKeysToRead;
-                while (read_keys_set.size() < target_read_size) {
-                    SSIKey k{global->kTableName, region_dist(rng_), key_dist(rng_)};
-                    if (read_keys_set.insert(k).second) {
-                        txn.read_keys.push_back(k);
-                    }
-                }
-
-                std::set<SSIKey> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
-                size_t target_write_size = txn.write_keys.size() + global->kNumKeysToWrite;
-                while (write_keys_set.size() < target_write_size) {
-                    SSIKey k{global->kTableName, region_dist(rng_), key_dist(rng_)};
-                    if (write_keys_set.insert(k).second) {
-                        txn.write_keys.push_back(k);
-                    }
-                }
-            } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pattern)) {
-                std::uniform_int_distribution<uint32_t> key_dist(0, num_keys_per_region - 1);
-
-                for (const auto& [region_id, access] : regional->kRegionAccessPatterns) {
-                    std::set<SSIKey> read_keys_set(txn.read_keys.begin(), txn.read_keys.end());
-                    size_t target_read_size = txn.read_keys.size() + access.kNumKeysToRead;
-                    while (read_keys_set.size() < target_read_size) {
-                        SSIKey k{regional->kTableName, region_id, key_dist(rng_)};
-                        if (read_keys_set.insert(k).second) {
-                            txn.read_keys.push_back(k);
-                        }
-                    }
-
-                    std::set<SSIKey> write_keys_set(txn.write_keys.begin(), txn.write_keys.end());
-                    size_t target_write_size = txn.write_keys.size() + access.kNumKeysToWrite;
-                    while (write_keys_set.size() < target_write_size) {
-                        SSIKey k{regional->kTableName, region_id, key_dist(rng_)};
-                        if (write_keys_set.insert(k).second) {
-                            txn.write_keys.push_back(k);
-                        }
-                    }
-                }
-            }
-        }
-
-        txn.read_keys_to_acquire_count_ = static_cast<int>(txn.read_keys.size());
-        txn.write_keys_to_acquire_count_ = static_cast<int>(txn.write_keys.size());
+        Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
+                           std::move(keys.write_keys), start_time, cat_idx);
         return txn;
     }
 
@@ -333,6 +276,3 @@ private:
         dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
     }
 };
-
-using Workload = SSIWorkload;
-

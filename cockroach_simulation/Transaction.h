@@ -6,7 +6,7 @@
 #include <unordered_set>
 #include <string>
 #include <optional>
-#include "Key.h"
+#include "sim_core/workload/Key.h"
 #include "TxnCategory.h"
 
 using TxnId = uint64_t;
