@@ -102,17 +102,24 @@ public:
      * @return T_end timestamp (1ms before latest unfinished initial attempt start, or current_time_ if all completed).
      */
     double GetUnfinishedAttempt1TimespanEnd() const {
-        double latest_unfinished_start_time = -1.0;
+        // Bound by the EARLIEST unfinished first attempt, matching SSI and
+        // Sunstorm: everything strictly before it has a resolved first attempt.
+        // This previously took the maximum, which put window_end near the current
+        // time and swept unresolved first attempts into the abort-rate window,
+        // where they counted as non-aborts and diluted the measured rate.
+        bool found = false;
+        double earliest_unfinished_start_time = 0.0;
         for (const auto& txn : initial_txns_) {
             if (attempt1_finished_txn_ids_.find(txn->txn_id) == attempt1_finished_txn_ids_.end()) {
-                if (txn->original_start_time_ms > latest_unfinished_start_time) {
-                    latest_unfinished_start_time = txn->original_start_time_ms;
+                if (!found || txn->original_start_time_ms < earliest_unfinished_start_time) {
+                    earliest_unfinished_start_time = txn->original_start_time_ms;
+                    found = true;
                 }
             }
         }
 
-        if (latest_unfinished_start_time >= 0.0) {
-            return latest_unfinished_start_time - 1.0;
+        if (found) {
+            return earliest_unfinished_start_time - 1.0;
         }
         return current_time_;
     }

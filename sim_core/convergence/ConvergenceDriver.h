@@ -50,30 +50,37 @@ public:
      * @brief Computes T_completed_up_to: simulation timestamp up to which all dispatched transactions have completed.
      */
     double GetTCompletedUpTo() const {
+        bool found = false;
         double earliest_in_flight = d().ConvCurrentTime();
         for (const auto& txn : d().ConvTransactions()) {
             if (!txn->end_timestamp.has_value()) {
-                if (d().ConvRefStart(txn) < earliest_in_flight) {
+                if (!found || d().ConvRefStart(txn) < earliest_in_flight) {
                     earliest_in_flight = d().ConvRefStart(txn);
+                    found = true;
                 }
             }
         }
-        return earliest_in_flight;
+        // Bound excludes the first violator: everything strictly before it
+        // satisfies the property, so report one unit earlier.
+        return found ? earliest_in_flight - 1.0 : earliest_in_flight;
     }
 
     /**
      * @brief Computes T_resolved_up_to: simulation timestamp up to which all transactions have completed OR their 1st attempt has aborted.
      */
     double GetTResolvedUpTo() const {
+        bool found = false;
         double earliest_unresolved = d().ConvCurrentTime();
         for (const auto& txn : d().ConvTransactions()) {
             if (txn->attempt_count == 1 && !d().ConvIsAborted(txn) && !txn->end_timestamp.has_value()) {
-                if (d().ConvRefStart(txn) < earliest_unresolved) {
+                if (!found || d().ConvRefStart(txn) < earliest_unresolved) {
                     earliest_unresolved = d().ConvRefStart(txn);
+                    found = true;
                 }
             }
         }
-        return earliest_unresolved;
+        // Bound excludes the first violator; see GetTCompletedUpTo.
+        return found ? earliest_unresolved - 1.0 : earliest_unresolved;
     }
 
     /**
@@ -88,11 +95,7 @@ public:
             std::vector<bool> all_cat_attempt1_aborted;
 
             for (const auto& txn : d().ConvTransactions()) {
-                // Strictly before window_end: window_end is GetTResolvedUpTo(), i.e.
-                // the start of the earliest *unresolved* first attempt. Including it
-                // counted that one transaction as a first-attempt success, diluting
-                // the rate by ~1/N every window and masking real saturation.
-                if (txn->category_index == c && d().ConvRefStart(txn) < window_end) {
+                if (txn->category_index == c && d().ConvRefStart(txn) <= window_end) {
                     all_cat_attempt1_starts.push_back(d().ConvRefStart(txn));
                     all_cat_attempt1_aborted.push_back(d().ConvIsAborted(txn) || txn->attempt_count > 1);
                 }
