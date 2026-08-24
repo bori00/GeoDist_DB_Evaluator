@@ -9,11 +9,11 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "Database.h"
-#include "Key.h"
+#include "sim_core/workload/Database.h"
+#include "sim_core/workload/Key.h"
 #include "Transaction.h"
 #include "TxnCategory.h"
-#include "TxnTableDataAccessPattern.h"
+#include "sim_core/workload/TxnTableDataAccessPattern.h"
 
 struct ClockErrorPattern {
     double value{0.0};

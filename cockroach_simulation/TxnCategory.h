@@ -4,7 +4,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#include "TxnTableDataAccessPattern.h"
+#include "sim_core/workload/TxnTableDataAccessPattern.h"
 
 class TxnCategory {
 public:

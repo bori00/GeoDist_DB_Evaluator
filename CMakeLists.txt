@@ -20,12 +20,8 @@ include_directories(
     src/performance/io
 )
 
-# Shared simulator core (sim_core).
-#
-# Header-only on purpose: the trend-analysis and statistics helpers are `inline`
-# so the compiler still inlines them at every call site. Moving them into a
-# compiled translation unit would change floating-point contraction and could
-# perturb simulation results in the last bits. See sim_core/utils/TrendAnalysis.h.
+# Shared simulator core (sim_core). Header-only: no compiled sources, so an
+# INTERFACE library is enough.
 add_library(sim_core INTERFACE)
 target_include_directories(sim_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(sim_core INTERFACE
@@ -39,7 +35,13 @@ target_sources(sim_core INTERFACE
         sim_core/batch/BatchCommon.h
         sim_core/batch/FamilyBBatchRunner.h
         sim_core/batch/FamilyABatchRunner.h
-        sim_core/convergence/ConvergenceDriver.h)
+        sim_core/convergence/ConvergenceDriver.h
+        sim_core/latency/LatencyCalculator.h
+        sim_core/lock/LockUtilisationCalculator.h
+        sim_core/workload/TxnTableDataAccessPattern.h
+        sim_core/workload/Key.h
+        sim_core/workload/Table.h
+        sim_core/workload/Database.h)
 
 # Create a library for the reliability logic
 add_library(reliability
@@ -154,12 +156,8 @@ target_link_libraries(latency_phases_main PRIVATE reliability performance PkgCon
 add_executable(2pl_main
         2pl_simulator/main.cpp
         2pl_simulator/TxnCategory.h
-        2pl_simulator/Table.h
-        2pl_simulator/Database.h
         2pl_simulator/LockingSystem.h
         2pl_simulator/LocksOfKey.h
-        2pl_simulator/TxnTableDataAccessPattern.h
-        2pl_simulator/Key.h
         2pl_simulator/Transaction.h
         2pl_simulator/Workload.h
         2pl_simulator/Simulator.h
@@ -171,12 +169,8 @@ target_link_libraries(2pl_main PRIVATE sim_core PkgConfig::JSONCPP)
 add_executable(2pl_eval_batch
         2pl_simulator/main_eval_batch.cpp
         2pl_simulator/TxnCategory.h
-        2pl_simulator/Table.h
-        2pl_simulator/Database.h
         2pl_simulator/LockingSystem.h
         2pl_simulator/LocksOfKey.h
-        2pl_simulator/TxnTableDataAccessPattern.h
-        2pl_simulator/Key.h
         2pl_simulator/Transaction.h
         2pl_simulator/Workload.h
         2pl_simulator/Simulator.h
@@ -208,7 +202,6 @@ add_executable(ssi_eval_batch
         singleregion_ssi_simulator/Database.h
         singleregion_ssi_simulator/SSIManager.h
         singleregion_ssi_simulator/SSILockData.h
-        singleregion_ssi_simulator/TxnTableDataAccessPattern.h
         singleregion_ssi_simulator/Key.h
         singleregion_ssi_simulator/Transaction.h
         singleregion_ssi_simulator/Workload.h
@@ -220,11 +213,7 @@ target_link_libraries(ssi_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 add_executable(sunstorm_eval_batch
         sunstorm_simulator/main_eval_sunstorm_batch.cpp
         sunstorm_simulator/TxnCategory.h
-        sunstorm_simulator/Table.h
-        sunstorm_simulator/Database.h
         sunstorm_simulator/ConcurrencyController.h
-        sunstorm_simulator/TxnTableDataAccessPattern.h
-        sunstorm_simulator/Key.h
         sunstorm_simulator/Transaction.h
         sunstorm_simulator/Workload.h
         sunstorm_simulator/SunstormLatencyCalculator.h
@@ -238,7 +227,6 @@ add_executable(cockroach_eval_batch
         cockroach_simulation/DeadlockDetector.cpp
         cockroach_simulation/Simulator.cpp
         cockroach_simulation/TxnCategory.h
-        cockroach_simulation/Key.h
         cockroach_simulation/Transaction.h
         cockroach_simulation/Workload.h
         cockroach_simulation/ConcurrencyController.h

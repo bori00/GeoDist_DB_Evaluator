@@ -13,7 +13,7 @@
 #include "Key.h"
 #include "Transaction.h"
 #include "TxnCategory.h"
-#include "TxnTableDataAccessPattern.h"
+#include "sim_core/workload/TxnTableDataAccessPattern.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.

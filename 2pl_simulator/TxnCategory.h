@@ -3,7 +3,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#include "TxnTableDataAccessPattern.h"
+#include "sim_core/workload/TxnTableDataAccessPattern.h"
 
 class TxnCategory {
 public:
@@ -33,4 +33,9 @@ public:
           read_write_locks_latency_ms(read_write_latency),
           is_sent_remotely_pct(sent_remotely_pct),
           table_data_access_patterns(std::move(access_patterns)) {}
+
+    // Under 2PL the write locks are held for the whole read-write phase.
+    double GetLockHoldingPhaseLength() const {
+        return read_write_locks_latency_ms;
+    }
 };

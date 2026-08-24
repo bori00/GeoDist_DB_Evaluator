@@ -1,5 +1,5 @@
 ============================================================
-Evaluation Summary - 2026-08-24 21:29:48
+Evaluation Summary - 2026-08-24 22:15:28
 ============================================================
 
 Completed: Spanner SRR
@@ -32,9 +32,5 @@ NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: SingleRegion_SSI 3Attempts
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts
-NOT_CONVERGED workloads count: 0
-------------------------------------------------------------
-Completed: Spanner SingleRegion MRR
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/2pl_simulator/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
 NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
