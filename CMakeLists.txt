@@ -20,6 +20,30 @@ include_directories(
     src/performance/io
 )
 
+# Shared simulator core (sim_core). Header-only: no compiled sources, so an
+# INTERFACE library is enough.
+add_library(sim_core INTERFACE)
+target_include_directories(sim_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_sources(sim_core INTERFACE
+        simulations/core/utils/DataPoint.h
+        simulations/core/utils/TrendAnalysis.h
+        simulations/core/utils/Statistics.h
+        simulations/core/utils/SimulationStatus.h
+        simulations/core/utils/PlotScript.h
+        simulations/core/result/SimulationResult.h
+        simulations/core/core/FamilyBSimulatorBase.h
+        simulations/core/batch/BatchCommon.h
+        simulations/core/batch/FamilyBBatchRunner.h
+        simulations/core/batch/FamilyABatchRunner.h
+        simulations/core/convergence/ConvergenceDriver.h
+        simulations/core/latency/LatencyCalculator.h
+        simulations/core/lock/LockUtilisationCalculator.h
+        simulations/core/workload/TxnTableDataAccessPattern.h
+        simulations/core/workload/Key.h
+        simulations/core/workload/Table.h
+        simulations/core/workload/Database.h
+        simulations/core/workload/KeyGenerator.h)
+
 # Create a library for the reliability logic
 add_library(reliability
         src/reliability/config/PlacementStrategy.h
@@ -131,102 +155,82 @@ add_executable(latency_phases_main src/performance/latency_phases_main.cpp)
 target_link_libraries(latency_phases_main PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 add_executable(2pl_main
-        2pl_simulator/main.cpp
-        2pl_simulator/TxnCategory.h
-        2pl_simulator/Table.h
-        2pl_simulator/Database.h
-        2pl_simulator/LockingSystem.h
-        2pl_simulator/LocksOfKey.h
-        2pl_simulator/TxnTableDataAccessPattern.h
-        2pl_simulator/Key.h
-        2pl_simulator/Transaction.h
-        2pl_simulator/Workload.h
-        2pl_simulator/Simulator.h
-        2pl_simulator/SimulationResult.h
-        2pl_simulator/LockUtilisationCalculator.h)
+        simulations/2pl/main.cpp
+        simulations/2pl/TxnCategory.h
+        simulations/2pl/LockingSystem.h
+        simulations/2pl/LocksOfKey.h
+        simulations/2pl/Transaction.h
+        simulations/2pl/Workload.h
+        simulations/2pl/Simulator.h
+        simulations/2pl/SimulationResult.h
+        simulations/2pl/LockUtilisationCalculator.h)
 
-target_link_libraries(2pl_main PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(2pl_main PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(2pl_eval_batch
-        2pl_simulator/main_eval_batch.cpp
-        2pl_simulator/TxnCategory.h
-        2pl_simulator/Table.h
-        2pl_simulator/Database.h
-        2pl_simulator/LockingSystem.h
-        2pl_simulator/LocksOfKey.h
-        2pl_simulator/TxnTableDataAccessPattern.h
-        2pl_simulator/Key.h
-        2pl_simulator/Transaction.h
-        2pl_simulator/Workload.h
-        2pl_simulator/Simulator.h
-        2pl_simulator/SimulationResult.h
-        2pl_simulator/LockUtilisationCalculator.h)
+        simulations/2pl/main_eval_batch.cpp
+        simulations/2pl/TxnCategory.h
+        simulations/2pl/LockingSystem.h
+        simulations/2pl/LocksOfKey.h
+        simulations/2pl/Transaction.h
+        simulations/2pl/Workload.h
+        simulations/2pl/Simulator.h
+        simulations/2pl/SimulationResult.h
+        simulations/2pl/LockUtilisationCalculator.h)
 
-target_link_libraries(2pl_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(2pl_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(dsql_eval_batch
-        dsql_simulator/main_eval_dsql_batch.cpp
-        dsql_simulator/DSQLTxnCategory.h
-        dsql_simulator/DSQLTable.h
-        dsql_simulator/DSQLDatabase.h
-        dsql_simulator/DSQLTxnTableDataAccessPattern.h
-        dsql_simulator/DSQLKey.h
-        dsql_simulator/DSQLTransaction.h
-        dsql_simulator/DSQLWorkload.h
-        dsql_simulator/AccessDataOfKey.h
-        dsql_simulator/AdjudicatorSystem.h
-        dsql_simulator/DSQLLatencyCalculator.h
-        dsql_simulator/DSQLSimulator.h)
+        simulations/dsql/main_eval_dsql_batch.cpp
+        simulations/dsql/TxnCategory.h
+        simulations/dsql/Transaction.h
+        simulations/dsql/Workload.h
+        simulations/dsql/AccessDataOfKey.h
+        simulations/dsql/AdjudicatorSystem.h
+        simulations/dsql/LatencyCalculator.h
+        simulations/dsql/Simulator.h)
 
-target_link_libraries(dsql_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(dsql_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(ssi_eval_batch
-        singleregion_ssi_simulator/main_eval_ssi_batch.cpp
-        singleregion_ssi_simulator/TxnCategory.h
-        singleregion_ssi_simulator/Table.h
-        singleregion_ssi_simulator/Database.h
-        singleregion_ssi_simulator/SSIManager.h
-        singleregion_ssi_simulator/SSILockData.h
-        singleregion_ssi_simulator/TxnTableDataAccessPattern.h
-        singleregion_ssi_simulator/Key.h
-        singleregion_ssi_simulator/Transaction.h
-        singleregion_ssi_simulator/Workload.h
-        singleregion_ssi_simulator/SSILatencyCalculator.h
-        singleregion_ssi_simulator/SSISimulator.h)
+        simulations/ssi/main_eval_ssi_batch.cpp
+        simulations/ssi/TxnCategory.h
+        simulations/ssi/Database.h
+        simulations/ssi/SSIManager.h
+        simulations/ssi/LockData.h
+        simulations/ssi/Transaction.h
+        simulations/ssi/Workload.h
+        simulations/ssi/LatencyCalculator.h
+        simulations/ssi/Simulator.h)
 
-target_link_libraries(ssi_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(ssi_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(sunstorm_eval_batch
-        sunstorm_simulator/main_eval_sunstorm_batch.cpp
-        sunstorm_simulator/TxnCategory.h
-        sunstorm_simulator/Table.h
-        sunstorm_simulator/Database.h
-        sunstorm_simulator/ConcurrencyController.h
-        sunstorm_simulator/TxnTableDataAccessPattern.h
-        sunstorm_simulator/Key.h
-        sunstorm_simulator/Transaction.h
-        sunstorm_simulator/Workload.h
-        sunstorm_simulator/SunstormLatencyCalculator.h
-        sunstorm_simulator/Simulator.h)
+        simulations/sunstorm/main_eval_sunstorm_batch.cpp
+        simulations/sunstorm/TxnCategory.h
+        simulations/sunstorm/ConcurrencyController.h
+        simulations/sunstorm/Transaction.h
+        simulations/sunstorm/Workload.h
+        simulations/sunstorm/LatencyCalculator.h
+        simulations/sunstorm/Simulator.h)
 
-target_link_libraries(sunstorm_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(sunstorm_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(cockroach_eval_batch
-        cockroach_simulation/main_eval_cockroach_batch.cpp
-        cockroach_simulation/ConcurrencyController.cpp
-        cockroach_simulation/DeadlockDetector.cpp
-        cockroach_simulation/Simulator.cpp
-        cockroach_simulation/TxnCategory.h
-        cockroach_simulation/Key.h
-        cockroach_simulation/Transaction.h
-        cockroach_simulation/Workload.h
-        cockroach_simulation/ConcurrencyController.h
-        cockroach_simulation/DeadlockDetector.h
-        cockroach_simulation/Simulator.h
-        cockroach_simulation/SimulationResult.h
-        cockroach_simulation/LockUtilisationCalculator.h)
+        simulations/cockroach/main_eval_cockroach_batch.cpp
+        simulations/cockroach/ConcurrencyController.cpp
+        simulations/cockroach/DeadlockDetector.cpp
+        simulations/cockroach/Simulator.cpp
+        simulations/cockroach/TxnCategory.h
+        simulations/cockroach/Transaction.h
+        simulations/cockroach/Workload.h
+        simulations/cockroach/ConcurrencyController.h
+        simulations/cockroach/DeadlockDetector.h
+        simulations/cockroach/Simulator.h
+        simulations/cockroach/SimulationResult.h
+        simulations/cockroach/LockUtilisationCalculator.h)
 
-target_link_libraries(cockroach_eval_batch PRIVATE PkgConfig::JSONCPP)
+target_link_libraries(cockroach_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
 
 # Google Test Integration
 include(FetchContent)
@@ -268,14 +272,24 @@ add_executable(reliability_tests
         tests/performance/DSQLLatencyCalculatorTest.cpp
         tests/performance/SunstormLatencyCalculatorTest.cpp
         tests/performance/SSILatencyCalculatorTest.cpp
-        cockroach_simulation/DeadlockDetector.cpp
-        cockroach_simulation/ConcurrencyController.cpp
-        cockroach_simulation/Simulator.cpp)
+        simulations/cockroach/DeadlockDetector.cpp
+        simulations/cockroach/ConcurrencyController.cpp
+        simulations/cockroach/Simulator.cpp)
 
 target_link_libraries(reliability_tests
         reliability
         performance
+        sim_core
+        GTest::gtest_main)
+
+add_executable(sim_core_tests
+        tests/sim_core/TrendAnalysisTest.cpp
+        tests/sim_core/StatisticsTest.cpp)
+
+target_link_libraries(sim_core_tests
+        sim_core
         GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(reliability_tests)
+gtest_discover_tests(sim_core_tests)

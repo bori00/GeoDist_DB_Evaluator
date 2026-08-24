@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "../../singleregion_ssi_simulator/SSILatencyCalculator.h"
-#include "../../singleregion_ssi_simulator/Workload.h"
-#include "../../singleregion_ssi_simulator/SSISimulator.h"
+#include "../../simulations/ssi/LatencyCalculator.h"
+#include "../../simulations/ssi/Workload.h"
+#include "../../simulations/ssi/Simulator.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -64,7 +64,7 @@ TEST_F(SSILatencyCalculatorTest, ZeroAbortRateTest) {
     uint32_t max_attempts_in_db = 1;
     double abort_rate = 0.0;
 
-    auto result = SSILatencyCalculator::CalculateCategoryLatency(
+    auto result = LatencyCalculator::CalculateCategoryLatency(
         0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_attempts_in_db, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
@@ -122,7 +122,7 @@ TEST_F(SSILatencyCalculatorTest, NonZeroAbortRateInDbRetriesTest) {
     uint32_t max_attempts_in_db = 2;
     double abort_rate = 0.1;
 
-    auto result = SSILatencyCalculator::CalculateCategoryLatency(
+    auto result = LatencyCalculator::CalculateCategoryLatency(
         0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_attempts_in_db, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
@@ -172,7 +172,7 @@ TEST_F(SSILatencyCalculatorTest, SaturatedAbortRateTest) {
     uint32_t max_attempts_in_db = 1;
     double abort_rate = 1.0;
 
-    auto result = SSILatencyCalculator::CalculateCategoryLatency(
+    auto result = LatencyCalculator::CalculateCategoryLatency(
         0, in_db_succ, in_db_abort, wrtt_ms, num_regions, max_attempts_in_db, abort_rate, false);
 
     EXPECT_TRUE(result.is_saturated);
@@ -187,7 +187,7 @@ TEST_F(SSILatencyCalculatorTest, SaturatedAbortRateTest) {
 
 TEST_F(SSILatencyCalculatorTest, WorkloadLatenciesCalculationTest) {
     std::vector<double> abort_rates = {0.0, 0.2};
-    auto results = SSILatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
+    auto results = LatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
 
     ASSERT_EQ(results.size(), 2);
     EXPECT_EQ(results[0].category_index, 0);
@@ -198,19 +198,19 @@ TEST_F(SSILatencyCalculatorTest, WorkloadLatenciesCalculationTest) {
 
 TEST_F(SSILatencyCalculatorTest, ExportLatenciesCsvTest) {
     std::vector<double> abort_rates = {0.0, 0.1};
-    auto results = SSILatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
+    auto results = LatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
 
     fs::path temp_csv = fs::temp_directory_path() / "test_ssi_export_latencies.csv";
     if (fs::exists(temp_csv)) {
         fs::remove(temp_csv);
     }
 
-    bool ok = SSILatencyCalculator::ExportLatenciesCsv(temp_csv.string(), "test_ssi_wl", results);
+    bool ok = LatencyCalculator::ExportLatenciesCsv(temp_csv.string(), "test_ssi_wl", results);
     EXPECT_TRUE(ok);
     EXPECT_TRUE(fs::exists(temp_csv));
 
     // Test appending a second workload to verify rows are preserved across runs
-    bool ok2 = SSILatencyCalculator::ExportLatenciesCsv(temp_csv.string(), "test_ssi_wl_2", results);
+    bool ok2 = LatencyCalculator::ExportLatenciesCsv(temp_csv.string(), "test_ssi_wl_2", results);
     EXPECT_TRUE(ok2);
 
     std::ifstream file(temp_csv.string());
@@ -238,7 +238,7 @@ TEST_F(SSILatencyCalculatorTest, ExportLatenciesCsvTest) {
 }
 
 TEST_F(SSILatencyCalculatorTest, SimulatorIntegrationTest) {
-    SSISimulator simulator(*workload_);
+    Simulator simulator(*workload_);
     simulator.Run();
 
     auto latencies = simulator.ComputeOverallLatencies();

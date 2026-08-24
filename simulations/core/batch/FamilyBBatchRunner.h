@@ -1,0 +1,304 @@
+#pragma once
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "simulations/core/utils/PlotScript.h"
+#include "simulations/core/utils/SimulationStatus.h"
+#include "simulations/core/batch/BatchCommon.h"
+
+// Shared batch runner for the attempt-record simulators (DSQL, SSI, Sunstorm).
+// Their three main_eval_*.cpp files were near-identical: parameter parsing from
+// the filename, monotonic pruning, resume-skip, CSV appending and plot
+// invocation. Only the types, the output filenames and a few log strings
+// differed -- those are the BatchNaming fields below.
+
+namespace sim_core {
+
+namespace fs = std::filesystem;
+
+/// Per-protocol names. Sunstorm writes different filenames from DSQL/SSI.
+struct BatchNaming {
+    std::string label;              ///< "SSI"      -- log lines
+    std::string protocol;           ///< "SunStorm" -- plot_simulation.py --protocol
+    std::string abort_results_csv;  ///< "abort_results.csv"
+    std::string status_results_csv; ///< "status_results.csv"
+    std::string latency_results_csv;///< "latency_results.csv"
+    std::string plot_data_suffix;   ///< "_plot_data.csv"
+};
+
+
+
+
+inline void TryGeneratePlot(const fs::path& json_path, const fs::path& plot_csv_path, const BatchNaming& naming) {
+    std::string stem = json_path.stem().string();
+    fs::path plot_png_path = json_path.parent_path() / (stem + "_plot.png");
+    fs::path script_path = sim_core::ResolvePlotScript(json_path.parent_path());
+    if (fs::exists(script_path)) {
+        std::string cmd = "\"" + sim_core::ResolvePythonExecutable(json_path.parent_path()).string()
+                          + "\" \"" + script_path.string() + "\" \"" + plot_csv_path.string() + "\" \"" + plot_png_path.string() + "\" \"" + json_path.filename().string() + "\" --layout family_b --protocol " + naming.protocol + " > /dev/null 2>&1";
+        int ret = std::system(cmd.c_str());
+        (void)ret;
+    }
+}
+
+template <typename WorkloadT>
+void ExportPrunedResults(const WorkloadT& wl, const fs::path& json_path, const fs::path& out_abort_csv, const fs::path& out_status_csv, const fs::path& out_latency_csv, const BatchNaming& naming) {
+    bool abort_needs_header = !fs::exists(out_abort_csv) || fs::file_size(out_abort_csv) == 0;
+    std::ofstream abort_file(out_abort_csv, std::ios::app);
+    if (abort_file.is_open()) {
+        if (abort_needs_header) {
+            abort_file << "workload,txn_index,attempt,abort_probability\n";
+        }
+        for (size_t c = 0; c < wl.categories.size(); ++c) {
+            abort_file << wl.name << "," << c << ",1,1.0\n";
+        }
+        abort_file.close();
+    }
+
+    bool status_needs_header = !fs::exists(out_status_csv) || fs::file_size(out_status_csv) == 0;
+    std::ofstream status_file(out_status_csv, std::ios::app);
+    if (status_file.is_open()) {
+        if (status_needs_header) {
+            status_file << "workload,status\n";
+        }
+        status_file << wl.name << ",ABORT_SATURATED\n";
+        status_file.close();
+    }
+
+    bool latency_needs_header = !fs::exists(out_latency_csv) || fs::file_size(out_latency_csv) == 0;
+    std::ofstream latency_file(out_latency_csv, std::ios::app);
+    if (latency_file.is_open()) {
+        if (latency_needs_header) {
+            latency_file << "workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100\n";
+        }
+        for (size_t c = 0; c < wl.categories.size(); ++c) {
+            latency_file << wl.name << "," << c << ",inf,inf,inf,inf,inf,inf,inf\n";
+        }
+        latency_file.close();
+    }
+
+    fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + naming.plot_data_suffix);
+    std::ofstream plot_file(plot_csv_path);
+    if (plot_file.is_open()) {
+        plot_file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
+        for (size_t c = 0; c < wl.categories.size(); ++c) {
+            plot_file << c << ",500.0,0.0,1.0,1000.0,1000.0\n";
+        }
+        plot_file.close();
+        TryGeneratePlot(json_path, plot_csv_path, naming);
+    }
+}
+
+template <typename WorkloadT, typename SimulatorT>
+SimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path, const BatchNaming& naming) {
+    try {
+        WorkloadT wl = WorkloadT::LoadFromJsonFile(json_path.string());
+        std::cout << std::string("Running ") + naming.label + " workload: " << wl.name
+                  << " (" << wl.categories.size() << " categories)..." << std::endl;
+        SimulatorT simulator(wl);
+        simulator.Run();
+
+        std::cout << "Simulation done. Status: " << SimulationStatusToString(simulator.GetStatus())
+                  << ", Time: " << simulator.GetCurrentTime()
+                  << " ms, Window: [" << simulator.GetTimespanStart()
+                  << " ms, " << simulator.GetTimespanEnd() << " ms]." << std::endl;
+
+        if (simulator.ExportAbortRatesCsv(out_csv_path.string())) {
+            std::cout << "Exported abort rates to: " << out_csv_path << std::endl;
+        }
+        fs::path status_csv_path = out_csv_path.parent_path() / naming.status_results_csv;
+        if (simulator.ExportStatusCsv(status_csv_path.string())) {
+            std::cout << "Exported status to: " << status_csv_path << std::endl;
+        }
+        fs::path latency_csv_path = out_csv_path.parent_path() / naming.latency_results_csv;
+        if (simulator.ExportLatenciesCsv(latency_csv_path.string())) {
+            std::cout << "Exported latencies to: " << latency_csv_path << std::endl;
+        }
+        fs::path plot_csv_path = json_path.parent_path() / (json_path.stem().string() + naming.plot_data_suffix);
+        if (simulator.ExportCsvForPlotting(plot_csv_path.string())) {
+            std::cout << "Exported plot data to: " << plot_csv_path << std::endl;
+            TryGeneratePlot(json_path, plot_csv_path, naming);
+        }
+        return simulator.GetStatus();
+    } catch (const std::exception& ex) {
+        std::cerr << "Error processing workload " << json_path << ": " << ex.what() << std::endl;
+        return SimulationStatus::NOT_CONVERGED;
+    }
+}
+
+struct ExistingStatusInfo {
+    std::set<std::string> evaluated_workloads;
+    std::vector<WorkloadParams> saturated_workloads;
+};
+
+template <typename WorkloadT>
+ExistingStatusInfo LoadExistingStatusAndSaturated(const fs::path& input_dir, const fs::path& status_csv_path) {
+    ExistingStatusInfo info;
+    if (!fs::exists(status_csv_path)) return info;
+
+    std::ifstream file(status_csv_path);
+    if (!file.is_open()) return info;
+
+    std::string line;
+    bool is_header = true;
+    while (std::getline(file, line)) {
+        if (line.empty()) continue;
+        if (is_header) {
+            is_header = false;
+            continue;
+        }
+        std::stringstream ss(line);
+        std::string workload_name, status_str;
+        if (std::getline(ss, workload_name, ',') && std::getline(ss, status_str, ',')) {
+            if (!workload_name.empty()) {
+                info.evaluated_workloads.insert(workload_name);
+                if (workload_name.size() >= 5 && workload_name.substr(workload_name.size() - 5) == ".json") {
+                    info.evaluated_workloads.insert(workload_name.substr(0, workload_name.size() - 5));
+                } else {
+                    info.evaluated_workloads.insert(workload_name + ".json");
+                }
+                if (status_str == "ABORT_SATURATED") {
+                    fs::path json_path = input_dir / workload_name;
+                    if (!fs::exists(json_path)) {
+                        json_path = input_dir / (workload_name + ".json");
+                    }
+                    WorkloadParams p = ParseWorkloadParams<WorkloadT>(json_path);
+                    if (p.parsed_valid) {
+                        info.saturated_workloads.push_back(p);
+                    }
+                }
+            }
+        }
+    }
+    return info;
+}
+
+inline bool IsWorkloadEvaluated(const WorkloadParams& params, const std::set<std::string>& evaluated_workloads) {
+    return evaluated_workloads.count(params.name) > 0 ||
+           evaluated_workloads.count(params.file_path.filename().string()) > 0 ||
+           evaluated_workloads.count(params.file_path.stem().string()) > 0;
+}
+
+template <typename WorkloadT, typename SimulatorT>
+int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
+    std::cout << naming.label << " Batch Evaluator Initialized." << std::endl;
+    if (argc <= 1) {
+        std::cout << "Usage: " << argv[0] << " <workload_json_path_or_dir> [output_csv_path]" << std::endl;
+        return 1;
+    }
+
+    fs::path input_path = argv[1];
+    if (!fs::exists(input_path)) {
+        std::cerr << "Error: Input path does not exist: " << input_path << std::endl;
+        return 1;
+    }
+
+    if (fs::is_directory(input_path)) {
+        fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path / naming.abort_results_csv);
+        fs::path out_status_csv = out_csv.parent_path() / naming.status_results_csv;
+        fs::path out_latency_csv = out_csv.parent_path() / naming.latency_results_csv;
+
+        ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated<WorkloadT>(input_path, out_status_csv);
+        std::set<std::string> evaluated_workloads = existing_info.evaluated_workloads;
+        std::vector<WorkloadParams> saturated_workloads = existing_info.saturated_workloads;
+
+        if (!evaluated_workloads.empty()) {
+            std::cout << "Loaded previously evaluated workload(s) ("
+                      << saturated_workloads.size() << " saturated)." << std::endl;
+        }
+
+        std::vector<WorkloadParams> workload_list;
+        for (const auto& entry : fs::directory_iterator(input_path)) {
+            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+                workload_list.push_back(ParseWorkloadParams<WorkloadT>(entry.path()));
+            }
+        }
+
+        SortByDifficulty(workload_list);
+
+        std::cout << "Found " << workload_list.size() << " workload file(s) in " << input_path << std::endl;
+
+        for (const auto& params : workload_list) {
+            if (IsWorkloadEvaluated(params, evaluated_workloads)) {
+                std::cout << "[SKIP] Workload already evaluated: " << params.name << std::endl;
+                fs::path plot_csv_path = params.file_path.parent_path() / (params.file_path.stem().string() + naming.plot_data_suffix);
+                fs::path plot_png_path = params.file_path.parent_path() / (params.file_path.stem().string() + "_plot.png");
+                if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                    TryGeneratePlot(params.file_path, plot_csv_path, naming);
+                }
+                continue;
+            }
+
+            bool should_prune = false;
+            WorkloadParams cause;
+            for (const auto& sat : saturated_workloads) {
+                if (IsEqualOrWorse(params, sat)) {
+                    should_prune = true;
+                    cause = sat;
+                    break;
+                }
+            }
+
+            if (should_prune) {
+                std::cout << "\n[SKIP PRUNED] Workload '" << params.name
+                          << "' pruned because easier workload '" << cause.name
+                          << "' saturated (TPS: " << cause.tps
+                          << ", MR: " << cause.mr_pct
+                          << "%, HOT: " << cause.hot_keys << ")." << std::endl;
+                try {
+                    WorkloadT wl = WorkloadT::LoadFromJsonFile(params.file_path.string());
+                    ExportPrunedResults<WorkloadT>(wl, params.file_path, out_csv, out_status_csv, out_latency_csv, naming);
+                } catch (...) {}
+                saturated_workloads.push_back(params);
+                evaluated_workloads.insert(params.name);
+                evaluated_workloads.insert(params.file_path.stem().string());
+            } else {
+                SimulationStatus status = ProcessSingleWorkload<WorkloadT, SimulatorT>(params.file_path, out_csv, naming);
+                evaluated_workloads.insert(params.name);
+                evaluated_workloads.insert(params.file_path.stem().string());
+                if (status == SimulationStatus::ABORT_SATURATED) {
+                    saturated_workloads.push_back(params);
+                }
+            }
+        }
+    } else {
+        fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path.parent_path() / naming.abort_results_csv);
+        fs::path out_status_csv = out_csv.parent_path() / naming.status_results_csv;
+
+        ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated<WorkloadT>(input_path.parent_path(), out_status_csv);
+        WorkloadParams params = ParseWorkloadParams<WorkloadT>(input_path);
+
+        bool is_evaluated = IsWorkloadEvaluated(params, existing_info.evaluated_workloads);
+        if (!is_evaluated) {
+            try {
+                WorkloadT wl = WorkloadT::LoadFromJsonFile(input_path.string());
+                if (!wl.name.empty() && (existing_info.evaluated_workloads.count(wl.name) > 0 ||
+                                         existing_info.evaluated_workloads.count(wl.name + ".json") > 0)) {
+                    is_evaluated = true;
+                }
+            } catch (...) {}
+        }
+
+        if (is_evaluated) {
+            std::cout << "[SKIP] Workload status data already available: " << params.name << std::endl;
+            fs::path plot_csv_path = input_path.parent_path() / (input_path.stem().string() + naming.plot_data_suffix);
+            fs::path plot_png_path = input_path.parent_path() / (input_path.stem().string() + "_plot.png");
+            if (fs::exists(plot_csv_path) && !fs::exists(plot_png_path)) {
+                TryGeneratePlot(input_path, plot_csv_path, naming);
+            }
+        } else {
+            ProcessSingleWorkload<WorkloadT, SimulatorT>(input_path, out_csv, naming);
+        }
+    }
+
+    return 0;
+}
+
+}  // namespace sim_core

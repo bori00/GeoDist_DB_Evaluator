@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "../../dsql_simulator/DSQLLatencyCalculator.h"
-#include "../../dsql_simulator/DSQLWorkload.h"
-#include "../../dsql_simulator/DSQLSimulator.h"
+#include "../../simulations/dsql/LatencyCalculator.h"
+#include "../../simulations/dsql/Workload.h"
+#include "../../simulations/dsql/Simulator.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -14,22 +14,22 @@ class DSQLLatencyCalculatorTest : public ::testing::Test {
 protected:
     void SetUp() override {
         // Create a test database
-        std::map<std::string, DSQLTable> tables;
-        tables.emplace("Hot", DSQLTable(100));
-        tables.emplace("Cold", DSQLTable(1000));
-        test_db_ = DSQLDatabase(3, std::move(tables));
+        std::map<std::string, Table> tables;
+        tables.emplace("Hot", Table(100));
+        tables.emplace("Cold", Table(1000));
+        test_db_ = Database(3, std::move(tables));
 
         // Category 0: SR (succ = 12 + 106 = 118 ms, abort = 12 + 0 = 12 ms)
-        DSQLTxnCategory cat0(12.0, 106.0, 0.0, {});
+        TxnCategory cat0(12.0, 106.0, 0.0, {});
         // Category 1: MR (succ = 112 + 106 = 218 ms, abort = 112 + 0 = 112 ms)
-        DSQLTxnCategory cat1(112.0, 106.0, 0.0, {});
+        TxnCategory cat1(112.0, 106.0, 0.0, {});
 
         categories_ = {
             {cat0, 0.7},
             {cat1, 0.3}
         };
 
-        workload_ = std::make_unique<DSQLWorkload>(
+        workload_ = std::make_unique<Workload>(
             "test_workload",
             100.0,
             categories_,
@@ -41,9 +41,9 @@ protected:
         );
     }
 
-    DSQLDatabase test_db_{0, {}};
-    std::vector<std::pair<DSQLTxnCategory, double>> categories_;
-    std::unique_ptr<DSQLWorkload> workload_;
+    Database test_db_{0, {}};
+    std::vector<std::pair<TxnCategory, double>> categories_;
+    std::unique_ptr<Workload> workload_;
 };
 
 TEST_F(DSQLLatencyCalculatorTest, ZeroAbortRateTest) {
@@ -51,7 +51,7 @@ TEST_F(DSQLLatencyCalculatorTest, ZeroAbortRateTest) {
     double ab_lat = 12.0;
     double abort_rate = 0.0;
 
-    auto result = DSQLLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
+    auto result = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
     EXPECT_FALSE(result.is_saturated);
@@ -72,7 +72,7 @@ TEST_F(DSQLLatencyCalculatorTest, NonZeroAbortRateDistributionTest) {
     double ab_lat = 50.0;
     double abort_rate = 0.3;
 
-    auto result = DSQLLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
+    auto result = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, abort_rate, false);
 
     EXPECT_EQ(result.category_index, 0);
     EXPECT_FALSE(result.is_saturated);
@@ -115,7 +115,7 @@ TEST_F(DSQLLatencyCalculatorTest, SaturatedAbortRateTest) {
     double ab_lat = 12.0;
 
     // Test with is_saturated = true
-    auto result_sat = DSQLLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 0.5, true);
+    auto result_sat = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 0.5, true);
     EXPECT_TRUE(result_sat.is_saturated);
     EXPECT_TRUE(std::isinf(result_sat.avg_latency));
     EXPECT_TRUE(std::isinf(result_sat.p25));
@@ -126,7 +126,7 @@ TEST_F(DSQLLatencyCalculatorTest, SaturatedAbortRateTest) {
     EXPECT_TRUE(std::isinf(result_sat.p100));
 
     // Test with abort_rate = 1.0
-    auto result_rate1 = DSQLLatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 1.0, false);
+    auto result_rate1 = LatencyCalculator::CalculateCategoryLatency(0, succ_lat, ab_lat, 1.0, false);
     EXPECT_TRUE(result_rate1.is_saturated);
     EXPECT_TRUE(std::isinf(result_rate1.avg_latency));
 }
@@ -134,7 +134,7 @@ TEST_F(DSQLLatencyCalculatorTest, SaturatedAbortRateTest) {
 TEST_F(DSQLLatencyCalculatorTest, WorkloadLatenciesCalculationTest) {
     std::vector<double> abort_rates = {0.1, 0.4};
 
-    auto results = DSQLLatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
+    auto results = LatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
 
     ASSERT_EQ(results.size(), 2);
 
@@ -160,9 +160,9 @@ TEST_F(DSQLLatencyCalculatorTest, ExportLatenciesCsvTest) {
     }
 
     std::vector<double> abort_rates = {0.0, 0.3};
-    auto results = DSQLLatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
+    auto results = LatencyCalculator::CalculateWorkloadLatencies(*workload_, abort_rates, false);
 
-    bool export_ok = DSQLLatencyCalculator::ExportLatenciesCsv(temp_csv.string(), workload_->name, results);
+    bool export_ok = LatencyCalculator::ExportLatenciesCsv(temp_csv.string(), workload_->name, results);
     EXPECT_TRUE(export_ok);
     EXPECT_TRUE(fs::exists(temp_csv));
 
@@ -185,7 +185,7 @@ TEST_F(DSQLLatencyCalculatorTest, ExportLatenciesCsvTest) {
 }
 
 TEST_F(DSQLLatencyCalculatorTest, SimulatorIntegrationTest) {
-    DSQLSimulator simulator(*workload_);
+    Simulator simulator(*workload_);
     simulator.Run();
 
     auto latencies = simulator.ComputeOverallLatencies();
@@ -247,7 +247,7 @@ TEST_F(DSQLLatencyCalculatorTest, TotalAbortLatencyCalculationTest) {
 
     // total_abort_latency is calculated as pre_commit_decide (12.0) + post_abort (5.0) = 17.0
     EXPECT_NO_THROW({
-        DSQLWorkload wl = DSQLWorkload::FromJson(root);
+        Workload wl = Workload::FromJson(root);
         EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency, 17.0);
     });
 }
