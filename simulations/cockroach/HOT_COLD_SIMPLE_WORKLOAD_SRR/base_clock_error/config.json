@@ -1,0 +1,10 @@
+{
+  "environment": {
+    "clock_uncertainty_ms_epsilon": [
+      {
+        "value": 0.0,
+        "prob": 1.0
+      }
+    ]
+  }
+}

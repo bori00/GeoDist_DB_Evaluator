@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "../../sunstorm_simulator/LatencyCalculator.h"
-#include "../../sunstorm_simulator/Workload.h"
-#include "../../sunstorm_simulator/Simulator.h"
+#include "../../simulations/sunstorm/LatencyCalculator.h"
+#include "../../simulations/sunstorm/Workload.h"
+#include "../../simulations/sunstorm/Simulator.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>

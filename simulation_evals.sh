@@ -130,15 +130,15 @@ clean_eval_dir() {
 
 # Define evaluations to run sequentially: (Name, Binary, WorkloadDir)
 EVALUATIONS=(
-    "Spanner SRR|$SPANNER_BIN|$SCRIPT_DIR/2pl_simulator/HOT_COLD_Simple_Workload_SRR"
-    "Spanner MRR|$SPANNER_BIN|$SCRIPT_DIR/2pl_simulator/HOT_COLD_Simple_Workload_MRR"
-    "Cockroach SRR|$COCKROACH_BIN|$SCRIPT_DIR/cockroach_simulation/HOT_COLD_SIMPLE_WORKLOAD_SRR/no_clock_error"
-    "Cockroach MRR|$COCKROACH_BIN|$SCRIPT_DIR/cockroach_simulation/HOT_COLD_SIMPLE_WORKLOAD_MRR/no_clock_error"
-    "DSQL MRR|$DSQL_BIN|$SCRIPT_DIR/dsql_simulator/HOT_COLD_SIMPLE_WORKLOAD_MRR"
-    "Sunstorm SRR|$SUNSTORM_BIN|$SCRIPT_DIR/sunstorm_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR"
-    "SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt"
-    "SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/singleregion_ssi_simulator/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts"
-    "Spanner SingleRegion MRR|$SPANNER_BIN|$SCRIPT_DIR/2pl_simulator/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
+    "Spanner SRR|$SPANNER_BIN|$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_SRR"
+    "Spanner MRR|$SPANNER_BIN|$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR"
+    "Cockroach SRR|$COCKROACH_BIN|$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/no_clock_error"
+    "Cockroach MRR|$COCKROACH_BIN|$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/no_clock_error"
+    "DSQL MRR|$DSQL_BIN|$SCRIPT_DIR/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR"
+    "Sunstorm SRR|$SUNSTORM_BIN|$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR"
+    "SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt"
+    "SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts"
+    "Spanner SingleRegion MRR|$SPANNER_BIN|$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
 )
 
 if [ "$LIST_ONLY" -eq 1 ]; then

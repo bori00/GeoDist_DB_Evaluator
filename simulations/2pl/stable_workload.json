@@ -1,0 +1,30 @@
+{
+  "name": "Stable Workload",
+  "min_simulation_duration_ms": 10000.0,
+  "txn_per_second": 10.0,
+  "num_regions": 2,
+  "wrtt_ms": 100.0,
+  "restart_aborted_txns": false,
+  "tables": [
+    {
+      "name": "users",
+      "num_keys_per_region": 10000
+    }
+  ],
+  "categories": [
+    {
+      "weight": 1.0,
+      "no_locks_1_latency_ms": 0.0,
+      "read_only_locks_latency_ms": 5.0,
+      "read_write_locks_latency_ms": 5.0,
+      "access_patterns": [
+        {
+          "type": "global",
+          "table_name": "users",
+          "num_keys_to_read": 1,
+          "num_keys_to_write": 1
+        }
+      ]
+    }
+  ]
+}
