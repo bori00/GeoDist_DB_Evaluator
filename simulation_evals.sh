@@ -19,6 +19,8 @@ DO_CLEAN=0
 CLEAN_ONLY=0
 LIST_ONLY=0
 ONLY_FILTERS=()
+# Evaluations to run at once. 1 = sequential, the historical behaviour.
+JOBS=1
 
 usage() {
     cat <<'EOF'
@@ -36,12 +38,18 @@ Options:
                     matches PAT (case-insensitive substring). Repeatable, and
                     accepts a comma-separated list. Without it, all run.
   -l, --list        List the evaluation names and exit.
+  -j, --jobs N      Run N evaluations concurrently (default 1 = sequential).
+                    Evaluations are independent, so this is safe; workloads
+                    *inside* one evaluation stay sequential, because pruning
+                    depends on the order they are evaluated in.
+                    "-j 0" uses one job per CPU core.
   -h, --help        Show this message.
 
 Examples:
   ./simulation_evals.sh --clean-only --only ssi        # clean just the two SSI evals
   ./simulation_evals.sh --clean --only "Spanner MRR"   # clean + re-run one eval
   ./simulation_evals.sh --only ssi,dsql                # run two, clean nothing
+  ./simulation_evals.sh --clean --jobs 0               # full re-run, all cores
 
 Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42,
 so two clean runs must produce byte-identical CSVs. To verify:
@@ -70,11 +78,20 @@ while [ "$#" -gt 0 ]; do
             for _p in "${_pats[@]}"; do
                 [ -n "$_p" ] && ONLY_FILTERS+=("$_p")
             done ;;
+        -j|--jobs)
+            if [ -z "$2" ]; then echo "Error: --jobs needs a number"; exit 1; fi
+            JOBS="$2"; shift ;;
+        --jobs=*)      JOBS="${1#--jobs=}" ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
     shift
 done
+
+case "$JOBS" in
+    ''|*[!0-9]*) echo "Error: --jobs needs a non-negative integer, got '$JOBS'"; exit 1 ;;
+esac
+[ "$JOBS" -eq 0 ] && JOBS="$(nproc)"
 
 # Aggregate result files that gate the batch runners' skip logic: a workload is
 # skipped when its name already appears in status_results.csv (and, for 2PL, in
@@ -232,27 +249,51 @@ echo "Evaluation Summary - $(date '+%Y-%m-%d %H:%M:%S')" >> "$EVALS_OUTPUT"
 echo "============================================================" >> "$EVALS_OUTPUT"
 echo "" >> "$EVALS_OUTPUT"
 
-echo "Starting sequential evaluation runs..."
+if [ "$JOBS" -gt 1 ]; then
+    echo "Starting evaluation runs, $JOBS at a time..."
+else
+    echo "Starting sequential evaluation runs..."
+fi
 echo "Results will be summarized in $EVALS_OUTPUT"
 echo ""
 
-for eval_entry in "${SELECTED[@]}"; do
-    IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+# Per-evaluation logs and summary fragments. Concurrent runs must not append to
+# one file, and interleaved stdout from several simulators is unreadable.
+RUN_DIR="$SCRIPT_DIR/.eval_logs"
+rm -rf "$RUN_DIR"
+mkdir -p "$RUN_DIR"
 
-    echo "============================================================"
-    echo "Running: $eval_name"
-    echo "Directory: $eval_dir"
-    echo "============================================================"
+# Runs one evaluation and writes its own log and summary fragment. Exported so
+# the worker shells started by xargs can call it.
+run_one_eval() {
+    IFS="|" read -r eval_name eval_bin eval_dir <<< "$1"
+    slug=$(printf '%s' "$eval_name" | tr ' /' '__')
 
-    if [ ! -d "$eval_dir" ]; then
-        echo "Error: Workload directory '$eval_dir' does not exist."
-        exit 1
+    # `set -e` does not reach the worker shells xargs starts, so the simulator's
+    # exit status is checked explicitly. Otherwise a crashed run would be
+    # reported as a completed one.
+    rc=0
+    if [ "$PARALLEL_MODE" -eq 1 ]; then
+        echo "  started: $eval_name"
+        "$eval_bin" "$eval_dir" > "$RUN_DIR/$slug.log" 2>&1 || rc=$?
+    else
+        echo "============================================================"
+        echo "Running: $eval_name"
+        echo "Directory: $eval_dir"
+        echo "============================================================"
+        set +e
+        set -o pipefail
+        "$eval_bin" "$eval_dir" 2>&1 | tee "$RUN_DIR/$slug.log"
+        rc=$?
+        set +o pipefail
+        set -e
     fi
 
-    # Execute simulation
-    "$eval_bin" "$eval_dir"
+    if [ "$rc" -ne 0 ]; then
+        echo "  FAILED: $eval_name (exit $rc); see $RUN_DIR/$slug.log"
+        return "$rc"
+    fi
 
-    # Count NOT_CONVERGED workloads from status_results.csv
     status_file="$eval_dir/status_results.csv"
     not_converged_count=0
     if [ -f "$status_file" ]; then
@@ -261,16 +302,42 @@ for eval_entry in "${SELECTED[@]}"; do
         echo "Warning: status_results.csv not found in $eval_dir"
     fi
 
-    # Append to evals.txt
-    echo "Completed: $eval_name" >> "$EVALS_OUTPUT"
-    echo "Workload Directory: $eval_dir" >> "$EVALS_OUTPUT"
-    echo "NOT_CONVERGED workloads count: $not_converged_count" >> "$EVALS_OUTPUT"
-    echo "------------------------------------------------------------" >> "$EVALS_OUTPUT"
+    {
+        echo "Completed: $eval_name"
+        echo "Workload Directory: $eval_dir"
+        echo "NOT_CONVERGED workloads count: $not_converged_count"
+        echo "------------------------------------------------------------"
+    } > "$RUN_DIR/$slug.summary"
 
-    echo ""
-    echo "Finished $eval_name (NOT_CONVERGED count: $not_converged_count)"
-    echo ""
+    echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count)"
+}
+export -f run_one_eval
+export RUN_DIR
+
+if [ "$JOBS" -gt 1 ]; then
+    PARALLEL_MODE=1; export PARALLEL_MODE
+    # A failing evaluation must fail the script, so check xargs' exit status.
+    if ! printf '%s\n' "${SELECTED[@]}" \
+        | xargs -P "$JOBS" -I{} bash -c 'run_one_eval "$@"' _ {}; then
+        echo ""
+        echo "Error: at least one evaluation failed. Logs are in $RUN_DIR/"
+        exit 1
+    fi
+else
+    PARALLEL_MODE=0; export PARALLEL_MODE
+    for eval_entry in "${SELECTED[@]}"; do
+        run_one_eval "$eval_entry"
+    done
+fi
+
+# Stitch the fragments together in the declared order, so the summary reads the
+# same whether the run was parallel or sequential.
+for eval_entry in "${SELECTED[@]}"; do
+    IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+    slug=$(printf '%s' "$eval_name" | tr ' /' '__')
+    [ -f "$RUN_DIR/$slug.summary" ] && cat "$RUN_DIR/$slug.summary" >> "$EVALS_OUTPUT"
 done
+echo ""
 
 echo "============================================================"
 echo "All evaluations completed successfully!"
