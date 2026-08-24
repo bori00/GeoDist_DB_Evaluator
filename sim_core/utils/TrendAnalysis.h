@@ -16,11 +16,7 @@
 // former implementations -- do not "clean up" the arithmetic, since every
 // published simulation result depends on reproducing it exactly.
 //
-// They are intentionally kept `inline` in a header rather than moved to a .cpp:
-// putting them in a separate translation unit would stop the compiler inlining
-// them at the call sites, which can change floating-point contraction (GCC
-// defaults to -ffp-contract=fast) and therefore perturb results in the last
-// bits. Header-only keeps codegen identical to the pre-refactor build.
+// Header-only so sim_core stays an INTERFACE library with no compiled sources.
 
 namespace sim_core {
 
