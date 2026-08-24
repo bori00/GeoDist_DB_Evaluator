@@ -1,7 +1,0 @@
-workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100
-workload_1.json,0,60.0765,60,60,60,60,60,75
-workload_1.json,1,45.1015,45,45,45,45,45,65
-workload_2.json,0,77.0118,75,75,75,75,105,130
-workload_3.json,0,30,30,30,30,30,30,30
-workload_3.json,1,30,30,30,30,30,30,30
-workload_4.json,0,90.1647,90,90,90,90,90,116.667
