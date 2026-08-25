@@ -318,11 +318,16 @@ TEST_F(SingleRegionSpannerLatencyAndAbortEstimatorTest, GetPhaseLatenciesTest) {
     auto phases = estimator.GetPhaseLatencies(rw_txn);
     auto phase_vec = estimator.GetPhaseLatenciesForTxn(rw_txn);
 
-    ASSERT_EQ(phase_vec.size(), 4);
+    // Four networking phases plus min_time_since_t_latest in the same trailing slot
+    // SpannerNetworkingOnly uses, so both models are read the same way.
+    ASSERT_EQ(phase_vec.size(), 5);
     EXPECT_DOUBLE_EQ(phase_vec[0], phases.no_locks_phase_1);
     EXPECT_DOUBLE_EQ(phase_vec[1], phases.only_read_locks);
     EXPECT_DOUBLE_EQ(phase_vec[2], phases.read_write_locks);
     EXPECT_DOUBLE_EQ(phase_vec[3], phases.no_locks_phase_2);
+    // Constant 0: a single-region deployment commits locally, so nothing has necessarily
+    // elapsed since t_latest was taken.
+    EXPECT_DOUBLE_EQ(phase_vec[4], 0.0);
 
     // Single-region SR Home MRR RW:
     // no_locks_1 = 0 * WRTT + read_time = 6.0
