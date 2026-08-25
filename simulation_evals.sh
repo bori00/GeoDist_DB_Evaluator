@@ -128,23 +128,37 @@ clean_eval_dir() {
     echo "  Cleaned $removed result file(s) in $dir"
 }
 
-# Define evaluations to run sequentially: (Name, Binary, WorkloadDir)
+# Define evaluations to run sequentially:
+#   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir
+#
+# Spanner and Cockroach keep their workloads in the set's root folder and put one subfolder per
+# clock pattern beneath it. That subfolder holds the environment file and receives the results,
+# so the same workloads can be evaluated under several clock settings side by side. Adding a new
+# pattern means adding its subfolder and a row here. The other simulators are not clock-sensitive:
+# they take no environment file and write into their workload directory.
+SPANNER_MRR_DIR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR"
+SPANNER_SRR_DIR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_SRR"
+SPANNER_SR_MRR_DIR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
+COCKROACH_MRR_DIR="$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR"
+COCKROACH_SRR_DIR="$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR"
+
 EVALUATIONS=(
-    "Spanner SRR|$SPANNER_BIN|$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_SRR"
-    "Spanner MRR|$SPANNER_BIN|$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR"
-    "Cockroach SRR|$COCKROACH_BIN|$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/no_clock_error"
-    "Cockroach MRR|$COCKROACH_BIN|$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/no_clock_error"
-    "DSQL MRR|$DSQL_BIN|$SCRIPT_DIR/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR"
-    "Sunstorm SRR|$SUNSTORM_BIN|$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR"
-    "SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt"
-    "SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts"
-    "Spanner SingleRegion MRR|$SPANNER_BIN|$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
+    "Spanner SRR|$SPANNER_BIN|$SPANNER_SRR_DIR|$SPANNER_SRR_DIR/no_clock_error/environment.json|$SPANNER_SRR_DIR/no_clock_error"
+    "Spanner MRR|$SPANNER_BIN|$SPANNER_MRR_DIR|$SPANNER_MRR_DIR/no_clock_error/environment.json|$SPANNER_MRR_DIR/no_clock_error"
+    "Cockroach SRR|$COCKROACH_BIN|$COCKROACH_SRR_DIR|$COCKROACH_SRR_DIR/no_clock_error/environment.json|$COCKROACH_SRR_DIR/no_clock_error"
+    "Cockroach MRR|$COCKROACH_BIN|$COCKROACH_MRR_DIR|$COCKROACH_MRR_DIR/no_clock_error/environment.json|$COCKROACH_MRR_DIR/no_clock_error"
+    "DSQL MRR|$DSQL_BIN|$SCRIPT_DIR/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR||"
+    "Sunstorm SRR|$SUNSTORM_BIN|$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR||"
+    "SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt||"
+    "SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts||"
+    "Spanner SingleRegion MRR|$SPANNER_BIN|$SPANNER_SR_MRR_DIR|$SPANNER_SR_MRR_DIR/no_clock_error/environment.json|$SPANNER_SR_MRR_DIR/no_clock_error"
 )
 
 if [ "$LIST_ONLY" -eq 1 ]; then
     echo "Available evaluations:"
     for eval_entry in "${EVALUATIONS[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
         printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
     done
     exit 0
@@ -157,7 +171,8 @@ if [ "${#ONLY_FILTERS[@]}" -eq 0 ]; then
     SELECTED=("${EVALUATIONS[@]}")
 else
     for eval_entry in "${EVALUATIONS[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
         lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
         for pat in "${ONLY_FILTERS[@]}"; do
             lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
@@ -171,7 +186,8 @@ else
         lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
         matched=0
         for eval_entry in "${EVALUATIONS[@]}"; do
-            IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+            IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+            : "${eval_results_dir:=$eval_dir}"
             lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
             case "$lname" in *"$lpat"*) matched=1; break ;; esac
         done
@@ -182,7 +198,8 @@ else
     done
     echo "Selected ${#SELECTED[@]} of ${#EVALUATIONS[@]} evaluation(s):"
     for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
         echo "  - $eval_name"
     done
     echo ""
@@ -191,9 +208,14 @@ fi
 # Validate that every selected evaluation directory exists before doing any work,
 # so a typo fails fast instead of halfway through a multi-hour run.
 for eval_entry in "${SELECTED[@]}"; do
-    IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+    : "${eval_results_dir:=$eval_dir}"
     if [ ! -d "$eval_dir" ]; then
         echo "Error: Workload directory for '$eval_name' does not exist: $eval_dir"
+        exit 1
+    fi
+    if [ -n "$eval_env" ] && [ ! -f "$eval_env" ]; then
+        echo "Error: Environment file for '$eval_name' does not exist: $eval_env"
         exit 1
     fi
 done
@@ -207,12 +229,13 @@ if [ "$DO_CLEAN" -eq 1 ]; then
     # Deduplicate directories: some binaries are used for several eval entries.
     CLEANED_DIRS=""
     for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
         case " $CLEANED_DIRS " in
-            *" $eval_dir "*) continue ;;
+            *" $eval_results_dir "*) continue ;;
         esac
-        CLEANED_DIRS="$CLEANED_DIRS $eval_dir"
-        clean_eval_dir "$eval_dir"
+        CLEANED_DIRS="$CLEANED_DIRS $eval_results_dir"
+        clean_eval_dir "$eval_results_dir"
     done
     echo ""
 
@@ -266,17 +289,20 @@ mkdir -p "$RUN_DIR"
 # Runs one evaluation and writes its own log and summary fragment. Exported so
 # the worker shells started by xargs can call it.
 run_one_eval() {
-    IFS="|" read -r eval_name eval_bin eval_dir <<< "$1"
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$1"
+    : "${eval_results_dir:=$eval_dir}"
     slug=$(printf '%s' "$eval_name" | tr ' /' '__')
 
-    # Spanner and Cockroach require an environment file describing the clock settings for the
-    # run; each workload directory ships one. The other simulators take no such flag.
-    eval_args=("$eval_dir")
-    case "$(basename "$eval_bin")" in
-        2pl_eval_batch|cockroach_eval_batch)
-            eval_args+=(--environment "$eval_dir/environment.json")
-            ;;
-    esac
+    # Workload directory, environment file and results directory are independent parameters, so
+    # one workload set can be evaluated under several clock patterns writing to separate folders.
+    eval_args=("$eval_dir" --results-dir "$eval_results_dir")
+    if [ -n "$eval_env" ]; then
+        if [ ! -f "$eval_env" ]; then
+            echo "  FAILED: $eval_name; environment file not found: $eval_env"
+            return 1
+        fi
+        eval_args+=(--environment "$eval_env")
+    fi
 
     # `set -e` does not reach the worker shells xargs starts, so the simulator's
     # exit status is checked explicitly. Otherwise a crashed run would be
@@ -288,7 +314,8 @@ run_one_eval() {
     else
         echo "============================================================"
         echo "Running: $eval_name"
-        echo "Directory: $eval_dir"
+        echo "Workload directory: $eval_dir"
+        echo "Results directory: $eval_results_dir"
         echo "============================================================"
         set +e
         set -o pipefail
@@ -303,17 +330,18 @@ run_one_eval() {
         return "$rc"
     fi
 
-    status_file="$eval_dir/status_results.csv"
+    status_file="$eval_results_dir/status_results.csv"
     not_converged_count=0
     if [ -f "$status_file" ]; then
         not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
     else
-        echo "Warning: status_results.csv not found in $eval_dir"
+        echo "Warning: status_results.csv not found in $eval_results_dir"
     fi
 
     {
         echo "Completed: $eval_name"
         echo "Workload Directory: $eval_dir"
+        echo "Results Directory: $eval_results_dir"
         echo "NOT_CONVERGED workloads count: $not_converged_count"
         echo "------------------------------------------------------------"
     } > "$RUN_DIR/$slug.summary"
@@ -342,7 +370,8 @@ fi
 # Stitch the fragments together in the declared order, so the summary reads the
 # same whether the run was parallel or sequential.
 for eval_entry in "${SELECTED[@]}"; do
-    IFS="|" read -r eval_name eval_bin eval_dir <<< "$eval_entry"
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+    : "${eval_results_dir:=$eval_dir}"
     slug=$(printf '%s' "$eval_name" | tr ' /' '__')
     [ -f "$RUN_DIR/$slug.summary" ] && cat "$RUN_DIR/$slug.summary" >> "$EVALS_OUTPUT"
 done
