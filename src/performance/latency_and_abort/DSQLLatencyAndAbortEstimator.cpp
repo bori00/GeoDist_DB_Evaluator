@@ -59,7 +59,7 @@ DSQLLatencyCategory::DSQLLatencyCategory(const TxnType& txn_type, const Environm
 
 double DSQLLatencyCategory::GetCommitTimestampFutureDelta() const {
     assert (replication == TransactionDataReplication::MRR);
-    return 0.5 * env.kWRTTMs;
+    return 1.0 * env.kWRTTMs;
 }
 
 DistributionOfLatency DSQLLatencyCategory::GetCommitWaitPenalty(double t_ack_wrtt_count, double t_durable_wrtt_count) const {
