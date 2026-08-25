@@ -21,6 +21,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 100.0,
       "access_patterns": [
         {
           "type": "regional",
@@ -51,6 +52,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 100.0,
       "access_patterns": [
         {
           "type": "regional",
@@ -81,6 +83,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 100.0,
       "access_patterns": [
         {
           "type": "regional",
@@ -111,6 +114,7 @@
       "no_locks_1_latency_ms": 56.0,
       "read_only_locks_latency_ms": 106.0,
       "read_write_locks_latency_ms": 256.0,
+      "min_time_since_t_latest_ms": 100.0,
       "access_patterns": [
         {
           "type": "global",
