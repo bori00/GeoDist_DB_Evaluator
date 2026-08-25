@@ -7,7 +7,7 @@ def main():
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
     # Output directory for Single-Region SSI simulation workloads (SRR)
-    output_dir = os.path.join(project_root, "singleregion_ssi_simulator", "HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt")
+    output_dir = os.path.join(project_root, "simulations", "ssi", "HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir

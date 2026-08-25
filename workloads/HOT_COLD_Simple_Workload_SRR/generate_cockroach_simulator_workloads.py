@@ -33,7 +33,7 @@ def main():
         exit(1)
 
     # Output directory for CockroachDB simulation workloads
-    output_dir = os.path.join(project_root, "cockroach_simulation", "HOT_COLD_SIMPLE_WORKLOAD_SRR", "no_clock_error")
+    output_dir = os.path.join(project_root, "simulations", "cockroach", "HOT_COLD_SIMPLE_WORKLOAD_SRR")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir

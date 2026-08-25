@@ -32,7 +32,7 @@ def main():
         exit(1)
 
     # Output directory for DSQL simulation workloads
-    output_dir = os.path.join(project_root, "dsql_simulator", "HOT_COLD_SIMPLE_WORKLOAD_MRR")
+    output_dir = os.path.join(project_root, "simulations", "dsql", "HOT_COLD_SIMPLE_WORKLOAD_MRR")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
