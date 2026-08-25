@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "../../simulations/dsql/LatencyCalculator.h"
-#include "../../simulations/dsql/Workload.h"
-#include "../../simulations/dsql/Simulator.h"
+#include "simulations/dsql/LatencyCalculator.h"
+#include "simulations/dsql/Workload.h"
+#include "simulations/dsql/Simulator.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>

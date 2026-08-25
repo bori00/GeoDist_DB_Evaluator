@@ -3,8 +3,8 @@
 #include <cmath>
 #include <vector>
 
-#include "sim_core/utils/DataPoint.h"
-#include "sim_core/utils/TrendAnalysis.h"
+#include "simulations/core/utils/DataPoint.h"
+#include "simulations/core/utils/TrendAnalysis.h"
 
 using sim_core::DataPoint;
 using sim_core::aggregate_into_time_buckets;

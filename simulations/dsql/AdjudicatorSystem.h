@@ -14,20 +14,16 @@
 
 class AdjudicatorSystem {
 public:
-    double kTCommitFutureDelta{50.0};
+    static constexpr double kTCommitFutureDeltaWRTTMultiplier = 1.0;
+    const double kTCommitFutureDelta{50.0};
 
     // access_data[table_name][region_id][key_id] -> AccessDataOfKey
     std::map<std::string, std::vector<std::vector<AccessDataOfKey>>> access_data;
 
     AdjudicatorSystem() = default;
 
-    explicit AdjudicatorSystem(const Database& db, double commit_future_delta = 50.0)
-        : kTCommitFutureDelta(commit_future_delta) {
-        init_access_data(db);
-    }
-
     explicit AdjudicatorSystem(const Workload& wl)
-        : kTCommitFutureDelta(0.5 * wl.kWRTTMs) {
+        : kTCommitFutureDelta(kTCommitFutureDeltaWRTTMultiplier * wl.kWRTTMs) {
         init_access_data(wl.db);
     }
 

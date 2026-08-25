@@ -52,12 +52,19 @@ TEST(DSQLLatencyAndAbortEstimatorTest, InvalidCategoryThrows) {
 // Math Explanations:
 // Base constants from performance::environment:
 // - kInRegionTxnReadTimeMs = 6.0 ms (base_read_time_ms)
+// - kInRegionTxnWriteTimeMs = 6.0 ms (base_write_time_ms)
 // - kComputeTimeMs = 6.0 ms (compute_time_ms)
 // - kWRTTMs = 200.0 ms (WRTT)
+// - kClockUncertaintyMsEpsilon = { {1.0, 0.2}, {4.0, 0.6}, {7.0, 0.2} }
+// - GetCommitTimestampFutureDelta() = 1.0 * kWRTTMs = 200.0 ms (MRR)
 //
 // Success Latency Formula:
-// success_latency = base_read_time_ms + compute_time_ms + 
+// base_success = base_read_time_ms + compute_time_ms + base_write_time_ms +
 //   (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count + t_durable_wrtt_count + t_ack_wrtt_count) * kWRTTMs
+// success_latency = base_success + commit_wait_penalty, where the penalty is the distribution
+//   max(2 * epsilon + GetCommitTimestampFutureDelta() - (t_ack_wrtt_count + t_durable_wrtt_count) * kWRTTMs, 0)
+//   over the epsilon values above. With the future delta at 1.0 * WRTT the penalty is no longer
+//   always zero: it bites whenever t_ack_wrtt_count + t_durable_wrtt_count <= 1.0.
 //
 // Abort Latency Formula:
 // abort_latency = base_read_time_ms + compute_time_ms + 
@@ -66,7 +73,6 @@ TEST(DSQLLatencyAndAbortEstimatorTest, InvalidCategoryThrows) {
 // Overlap Time Formula:
 // commite_time_minus_start_time = base_read_time_ms + compute_time_ms + 
 //   (t_adjudicator_decide_wrtt_count + t_adjudicator_aggregate_wrtt_count) * kWRTTMs + GetCommitTimestampFutureDelta()
-// 3. Verify the math for calculated latency metrics in DSQLLatencyCategory
 TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -74,104 +80,129 @@ TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies) {
 
     // Case 1: SR - Home with MRR replication
     // Timing multipliers: decide=0.0, aggregate=0.0, durable=1.0, ack=0.0, reject=0.0
-    // success = 6 + 6 + 6.0 + 1.0 * 200 = 218.0 ms
+    // base_success = 6 + 6 + 6 + 1.0 * 200 = 218.0 ms
+    // commit wait: time_passed = (0.0 + 1.0) * 200 = 200.0 ms, min_wait = 2 * epsilon + 200
+    //   -> penalties 2 / 8 / 14 ms at probs 0.2 / 0.6 / 0.2, mean 8.0 ms
+    // success = 218.0 + 8.0 = 226.0 ms
     // abort   = 6 + 6 = 12.0 ms
-    // commit_minus_start = 6 + 6 + 100.0 = 112.0 ms
+    // commit_minus_start = 6 + 6 + 0.0 * 200 + 200.0 = 212.0 ms
     TxnGeoCategory geo_sr_home_mrr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_sr_home_mrr(geo_sr_home_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_home_mrr(txn_sr_home_mrr);
     cat_sr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_sr_home_mrr.success_latency_ptr)->GetAverage(), 218.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_sr_home_mrr.success_latency_ptr)->GetAverage(), 226.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.abort_latency_ptr)->kLatencyMs, 12.0);
-    EXPECT_DOUBLE_EQ(cat_sr_home_mrr.commite_time_minus_start_time_ms, 112.0);
+    EXPECT_DOUBLE_EQ(cat_sr_home_mrr.commite_time_minus_start_time_ms, 212.0);
 
     // Case 2: MR - Home with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.0, reject=0.0
-    // success = 6 + 6 + 6.0 + (0.5 + 0.5 + 1.0) * 200 = 18 + 400 = 418.0 ms
+    // base_success = 6 + 6 + 6 + (0.5 + 0.5 + 1.0) * 200 = 18 + 400 = 418.0 ms
+    // commit wait: time_passed = (0.0 + 1.0) * 200 = 200.0 ms -> mean penalty 8.0 ms (as in case 1)
+    // success = 418.0 + 8.0 = 426.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5) * 200 = 212.0 ms
-    // commit_minus_start = 6 + 6 + (0.5 + 0.5) * 200 + 100.0 = 312.0 ms
+    // commit_minus_start = 6 + 6 + (0.5 + 0.5) * 200 + 200.0 = 412.0 ms
     TxnGeoCategory geo_mr_home_mrr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_mr_home_mrr(geo_mr_home_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_home_mrr(txn_mr_home_mrr);
     cat_mr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_mr_home_mrr.success_latency_ptr)->GetAverage(), 418.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_mr_home_mrr.success_latency_ptr)->GetAverage(), 426.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.abort_latency_ptr)->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(cat_mr_home_mrr.commite_time_minus_start_time_ms, 312.0);
+    EXPECT_DOUBLE_EQ(cat_mr_home_mrr.commite_time_minus_start_time_ms, 412.0);
 
     // Case 3: SR - Remote with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.0, durable=1.0, ack=0.5, reject=0.5
-    // success = 6 + 6 + 6.0 + (0.5 + 1.0 + 0.5) * 200 = 18 + 400 = 418.0 ms
+    // base_success = 6 + 6 + 6 + (0.5 + 1.0 + 0.5) * 200 = 18 + 400 = 418.0 ms
+    // commit wait: time_passed = (0.5 + 1.0) * 200 = 300.0 ms >= max min_wait (2 * 7 + 200 = 214) -> 0.0 ms
+    // success = 418.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5) * 200 = 212.0 ms
-    // commit_minus_start = 6 + 6 + 0.5 * 200 + 100.0 = 212.0 ms
+    // commit_minus_start = 6 + 6 + 0.5 * 200 + 200.0 = 312.0 ms
     TxnGeoCategory geo_sr_remote_mrr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_sr_remote_mrr(geo_sr_remote_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_remote_mrr(txn_sr_remote_mrr);
     cat_sr_remote_mrr.CalculateLatencies();
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_sr_remote_mrr.success_latency_ptr)->GetAverage(), 418.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.abort_latency_ptr)->kLatencyMs, 212.0);
-    EXPECT_DOUBLE_EQ(cat_sr_remote_mrr.commite_time_minus_start_time_ms, 212.0);
+    EXPECT_DOUBLE_EQ(cat_sr_remote_mrr.commite_time_minus_start_time_ms, 312.0);
 
     // Case 4: MR - Remote with MRR replication
     // Timing multipliers: decide=0.5, aggregate=0.5, durable=1.0, ack=0.5, reject=0.5
-    // success = 6 + 6 + 6.0 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 18 + 500 = 518.0 ms
+    // base_success = 6 + 6 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 18 + 500 = 518.0 ms
+    // commit wait: time_passed = (0.5 + 1.0) * 200 = 300.0 ms -> 0.0 ms (as in case 3)
+    // success = 518.0 ms
     // abort   = 6 + 6 + (0.5 + 0.5 + 0.5) * 200 = 312.0 ms
-    // commit_minus_start = 6 + 6 + (0.5 + 0.5) * 200 + 100.0 = 312.0 ms
+    // commit_minus_start = 6 + 6 + (0.5 + 0.5) * 200 + 200.0 = 412.0 ms
     TxnGeoCategory geo_mr_remote_mrr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr_remote_mrr(geo_mr_remote_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_remote_mrr(txn_mr_remote_mrr);
     cat_mr_remote_mrr.CalculateLatencies();
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_mr_remote_mrr.success_latency_ptr)->GetAverage(), 518.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.abort_latency_ptr)->kLatencyMs, 312.0);
-    EXPECT_DOUBLE_EQ(cat_mr_remote_mrr.commite_time_minus_start_time_ms, 312.0);
+    EXPECT_DOUBLE_EQ(cat_mr_remote_mrr.commite_time_minus_start_time_ms, 412.0);
 }
 
 // 4. Verify calculated latency metrics for Write-Only transactions in DSQLLatencyCategory
+//
+// Same formulas as test 3, but read_time_ms is 0 for WO transactions (base_write_time_ms of 6 ms
+// still applies to the success path, and the commit wait penalty is unchanged since it depends
+// only on t_ack_wrtt_count + t_durable_wrtt_count).
 TEST(DSQLLatencyAndAbortEstimatorTest, PrecomputedCategoryLatencies_WO) {
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(0, 1);
     auto access_pattern_sr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
     auto access_pattern_mr = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 1, reg_pattern, reg_pattern);
 
-    // Case 1: SR - Home with MRR replication
+    // Case 1: SR - Home with MRR replication (decide=0.0, aggregate=0.0, durable=1.0, ack=0.0, reject=0.0)
+    // base_success = 0 + 6 + 6 + 1.0 * 200 = 212.0 ms; mean commit wait penalty 8.0 ms -> 220.0 ms
+    // abort   = 0 + 6 = 6.0 ms
+    // commit_minus_start = 0 + 6 + 0.0 * 200 + 200.0 = 206.0 ms
     TxnGeoCategory geo_sr_home_mrr(TxnDataDistribution::SR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_sr_home_mrr(geo_sr_home_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_home_mrr(txn_sr_home_mrr);
     cat_sr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_sr_home_mrr.success_latency_ptr)->GetAverage(), 212.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_sr_home_mrr.success_latency_ptr)->GetAverage(), 220.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_home_mrr.abort_latency_ptr)->kLatencyMs, 6.0);
-    EXPECT_DOUBLE_EQ(cat_sr_home_mrr.commite_time_minus_start_time_ms, 106.0);
+    EXPECT_DOUBLE_EQ(cat_sr_home_mrr.commite_time_minus_start_time_ms, 206.0);
 
-    // Case 2: MR - Home with MRR replication
+    // Case 2: MR - Home with MRR replication (decide=0.5, aggregate=0.5, durable=1.0, ack=0.0, reject=0.0)
+    // base_success = 0 + 6 + 6 + (0.5 + 0.5 + 1.0) * 200 = 412.0 ms; mean commit wait penalty 8.0 ms -> 420.0 ms
+    // abort   = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
+    // commit_minus_start = 0 + 6 + (0.5 + 0.5) * 200 + 200.0 = 406.0 ms
     TxnGeoCategory geo_mr_home_mrr(TxnDataDistribution::MR, TransactionLocality::Home, TransactionDataReplication::MRR);
     TxnType txn_mr_home_mrr(geo_mr_home_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_home_mrr(txn_mr_home_mrr);
     cat_mr_home_mrr.CalculateLatencies();
-    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_mr_home_mrr.success_latency_ptr)->GetAverage(), 412.0);
+    EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_mr_home_mrr.success_latency_ptr)->GetAverage(), 420.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_home_mrr.abort_latency_ptr)->kLatencyMs, 206.0);
-    EXPECT_DOUBLE_EQ(cat_mr_home_mrr.commite_time_minus_start_time_ms, 306.0);
+    EXPECT_DOUBLE_EQ(cat_mr_home_mrr.commite_time_minus_start_time_ms, 406.0);
 
-    // Case 3: SR - Remote with MRR replication
+    // Case 3: SR - Remote with MRR replication (decide=0.5, aggregate=0.0, durable=1.0, ack=0.5, reject=0.5)
+    // base_success = 0 + 6 + 6 + (0.5 + 1.0 + 0.5) * 200 = 412.0 ms; commit wait penalty 0.0 ms
+    // abort   = 0 + 6 + (0.5 + 0.5) * 200 = 206.0 ms
+    // commit_minus_start = 0 + 6 + 0.5 * 200 + 200.0 = 306.0 ms
     TxnGeoCategory geo_sr_remote_mrr(TxnDataDistribution::SR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_sr_remote_mrr(geo_sr_remote_mrr, access_pattern_sr);
     DSQLLatencyCategory cat_sr_remote_mrr(txn_sr_remote_mrr);
     cat_sr_remote_mrr.CalculateLatencies();
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_sr_remote_mrr.success_latency_ptr)->GetAverage(), 412.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_sr_remote_mrr.abort_latency_ptr)->kLatencyMs, 206.0);
-    EXPECT_DOUBLE_EQ(cat_sr_remote_mrr.commite_time_minus_start_time_ms, 206.0);
+    EXPECT_DOUBLE_EQ(cat_sr_remote_mrr.commite_time_minus_start_time_ms, 306.0);
 
-    // Case 4: MR - Remote with MRR replication
+    // Case 4: MR - Remote with MRR replication (decide=0.5, aggregate=0.5, durable=1.0, ack=0.5, reject=0.5)
+    // base_success = 0 + 6 + 6 + (0.5 + 0.5 + 1.0 + 0.5) * 200 = 512.0 ms; commit wait penalty 0.0 ms
+    // abort   = 0 + 6 + (0.5 + 0.5 + 0.5) * 200 = 306.0 ms
+    // commit_minus_start = 0 + 6 + (0.5 + 0.5) * 200 + 200.0 = 406.0 ms
     TxnGeoCategory geo_mr_remote_mrr(TxnDataDistribution::MR, TransactionLocality::Remote, TransactionDataReplication::MRR);
     TxnType txn_mr_remote_mrr(geo_mr_remote_mrr, access_pattern_mr);
     DSQLLatencyCategory cat_mr_remote_mrr(txn_mr_remote_mrr);
     cat_mr_remote_mrr.CalculateLatencies();
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<DistributionOfLatency>(cat_mr_remote_mrr.success_latency_ptr)->GetAverage(), 512.0);
     EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<ConstantLatency>(cat_mr_remote_mrr.abort_latency_ptr)->kLatencyMs, 306.0);
-    EXPECT_DOUBLE_EQ(cat_mr_remote_mrr.commite_time_minus_start_time_ms, 306.0);
+    EXPECT_DOUBLE_EQ(cat_mr_remote_mrr.commite_time_minus_start_time_ms, 406.0);
 }
 
 // 4b. Verify GetCommitWaitPenalty helper function
 TEST(DSQLLatencyAndAbortEstimatorTest, GetCommitWaitPenalty) {
     Environment custom_env;
-    custom_env.kWRTTMs = 2; // Small WRTT (2ms) so time_passed = (0 + 0.5) * 2 = 1ms < 2 * epsilon (2, 8, 14ms)
+    custom_env.kWRTTMs = 2; // Small WRTT (2ms) so time_passed = (0 + 1.0) * 2 = 2ms < min_wait = 2 * epsilon + 2ms
 
     auto reg_pattern = std::make_shared<FixedUniformTxnRegionalDataAccessPattern>(1, 1);
     auto access_pattern = std::make_shared<TxnHomeRemoteRegionDataAccessPattern>(1, 0, reg_pattern, reg_pattern);
@@ -183,13 +214,14 @@ TEST(DSQLLatencyAndAbortEstimatorTest, GetCommitWaitPenalty) {
     const auto& dist_values = penalty_dist.GetDistribution();
 
     ASSERT_EQ(dist_values.size(), 3);
-    // min_wait values are 2.0 * epsilon + 0.5 * WRTT = 2.0 * epsilon + 1.0 ms. time_passed = (0.0 + 1.0) * 2.0 = 2.0 ms.
-    // std::max(min_wait - 2.0, 0.0) -> 1.0, 7.0, 13.0 ms with probs 0.2, 0.6, 0.2.
-    EXPECT_DOUBLE_EQ(dist_values[0].value, 1.0);
+    // min_wait values are 2.0 * epsilon + GetCommitTimestampFutureDelta() = 2.0 * epsilon + 1.0 * 2.0 ms.
+    // time_passed = (t_ack + t_durable) * WRTT = (0.0 + 1.0) * 2.0 = 2.0 ms.
+    // std::max(min_wait - 2.0, 0.0) -> 2.0, 8.0, 14.0 ms with probs 0.2, 0.6, 0.2.
+    EXPECT_DOUBLE_EQ(dist_values[0].value, 2.0);
     EXPECT_DOUBLE_EQ(dist_values[0].prob, 0.2);
-    EXPECT_DOUBLE_EQ(dist_values[1].value, 7.0);
+    EXPECT_DOUBLE_EQ(dist_values[1].value, 8.0);
     EXPECT_DOUBLE_EQ(dist_values[1].prob, 0.6);
-    EXPECT_DOUBLE_EQ(dist_values[2].value, 13.0);
+    EXPECT_DOUBLE_EQ(dist_values[2].value, 14.0);
     EXPECT_DOUBLE_EQ(dist_values[2].prob, 0.2);
 
     // For RO transaction, GetCommitWaitPenalty should return 0 penalty
@@ -261,7 +293,8 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     ASSERT_NE(const_lat_abort_a, nullptr);
     ASSERT_NE(const_lat_abort_c, nullptr);
 
-    EXPECT_DOUBLE_EQ(dist_lat_succ_a->GetAverage(), 218.0);
+    // A (SR Home MRR): 218.0 base + 8.0 mean commit wait penalty; C (MR Remote MRR): 518.0, no penalty.
+    EXPECT_DOUBLE_EQ(dist_lat_succ_a->GetAverage(), 226.0);
     EXPECT_DOUBLE_EQ(dist_lat_succ_c->GetAverage(), 518.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_a->kLatencyMs, 12.0);
     EXPECT_DOUBLE_EQ(const_lat_abort_c->kLatencyMs, 312.0);
@@ -283,8 +316,8 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     // - Txn throughputs: A = 30, B = 30, C = 40
     //
     // Commit minus start times:
-    // - For A and B (SR Home): T_commit_minus_start = read_time (6ms) + compute_time (6ms) + decide_wrtt (0 * 200ms) + future_delta (0.5 * 200ms) = 112ms
-    // - For C (MR Remote): T_commit_minus_start = read_time (6ms) + compute_time (6ms) + decide_wrtt (0.5 * 200ms) + aggregate_wrtt (0.5 * 200ms) + future_delta (0.5 * 200ms) = 312ms
+    // - For A and B (SR Home): T_commit_minus_start = read_time (6ms) + compute_time (6ms) + decide_wrtt (0 * 200ms) + future_delta (1.0 * 200ms) = 212ms
+    // - For C (MR Remote): T_commit_minus_start = read_time (6ms) + compute_time (6ms) + decide_wrtt (0.5 * 200ms) + aggregate_wrtt (0.5 * 200ms) + future_delta (1.0 * 200ms) = 412ms
     //
     // Hypergeometric conflict probability (cp.prob_ww) calculations:
     // - between SR (A/B) and SR (A/B):
@@ -299,21 +332,21 @@ TEST(DSQLLatencyAndAbortEstimatorTest, EstimatorCachingAndRetrieval) {
     //   - overall cp.prob_ww = (1/3)*(1 - (0.99)^2) + (2/3)*(0.01) = 0.0066 + 0.006667 = 0.013267
     //
     // Plunging these into the formulas:
-    // - For A and B (SR Home, T = 112ms):
-    //   - committed A commits = 30 * 0.112 = 3.36, conflict = 1/300
-    //   - committed B commits = 30 * 0.112 = 3.36, conflict = 1/300
-    //   - committed C commits = 40 * 0.112 = 4.48, conflict = 2/300
-    //   - survival prob = (1 - 1/300)^3.36 * (1 - 1/300)^3.36 * (1 - 2/300)^4.48 = 0.948945
-    //   - abort rate = 1 - 0.948945 = 0.05105466...
-    // - For C (MR Remote, T = 312ms):
-    //   - committed A commits = 30 * 0.312 = 9.36, conflict = 2/300
-    //   - committed B commits = 30 * 0.312 = 9.36, conflict = 2/300
-    //   - committed C commits = 40 * 0.312 = 12.48, conflict = 0.013267
-    //   - survival prob = (1 - 2/300)^9.36 * (1 - 2/300)^9.36 * (1 - 0.013267)^12.48 = 0.746533
-    //   - abort rate = 1 - 0.746533 = 0.25346706...
-    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.051054663717776561);
-    EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.051054663717776561);
-    EXPECT_DOUBLE_EQ(abort_rates[2]->GetRate(0), 0.25346706027829924);
+    // - For A and B (SR Home, T = 212ms):
+    //   - committed A commits = 30 * 0.212 = 6.36, conflict = 1/300
+    //   - committed B commits = 30 * 0.212 = 6.36, conflict = 1/300
+    //   - committed C commits = 40 * 0.212 = 8.48, conflict = 2/300
+    //   - survival prob = (1 - 1/300)^6.36 * (1 - 1/300)^6.36 * (1 - 2/300)^8.48 = 0.905568
+    //   - abort rate = 1 - 0.905568 = 0.09443248...
+    // - For C (MR Remote, T = 412ms):
+    //   - committed A commits = 30 * 0.412 = 12.36, conflict = 2/300
+    //   - committed B commits = 30 * 0.412 = 12.36, conflict = 2/300
+    //   - committed C commits = 40 * 0.412 = 16.48, conflict = 0.013267
+    //   - survival prob = (1 - 2/300)^12.36 * (1 - 2/300)^12.36 * (1 - 0.013267)^16.48 = 0.679766
+    //   - abort rate = 1 - 0.679766 = 0.32023383...
+    EXPECT_DOUBLE_EQ(abort_rates[0]->GetRate(0), 0.094432485175600878);
+    EXPECT_DOUBLE_EQ(abort_rates[1]->GetRate(0), 0.094432485175600878);
+    EXPECT_DOUBLE_EQ(abort_rates[2]->GetRate(0), 0.32023383490383417);
 }
 
 // 6. Verify that read-only, write-only, and read-write flags are correctly parsed from data access patterns.
@@ -521,21 +554,21 @@ TEST(LatencyAndAbortEstimatorTest, InjectedConflictProbabilityMatrix) {
 // base_success = read_time (6ms) + compute_time (6ms) + write_time (6ms) + durable (1.0 * 200ms) = 218.0 ms
 //
 // Commit Wait Penalty Calculation:
-// For t_ack_wrtt_count = 0.0:
-// time_passed = (t_ack_wrtt_count + 0.5) * kWRTTMs = (0.0 + 0.5) * 200.0 = 100.0 ms
+// GetCommitTimestampFutureDelta() = 1.0 * kWRTTMs = 200.0 ms
+// time_passed = (t_ack_wrtt_count + t_durable_wrtt_count) * kWRTTMs = (0.0 + 1.0) * 200.0 = 200.0 ms
 //
 // For epsilon = 60.0 ms (prob 0.3):
-// min_wait = 2.0 * 60.0 = 120.0 ms
-// wait_penalty = max(120.0 - 100.0, 0.0) = 20.0 ms
+// min_wait = 2.0 * 60.0 + 200.0 = 320.0 ms
+// wait_penalty = max(320.0 - 200.0, 0.0) = 120.0 ms
 //
 // For epsilon = 120.0 ms (prob 0.7):
-// min_wait = 2.0 * 120.0 = 240.0 ms
-// wait_penalty = max(240.0 - 100.0, 0.0) = 140.0 ms
+// min_wait = 2.0 * 120.0 + 200.0 = 440.0 ms
+// wait_penalty = max(440.0 - 200.0, 0.0) = 240.0 ms
 //
 // Shifted Success Latency Distribution:
-// - Outcome 1 (prob 0.3): 218.0 + 20.0 = 238.0 ms
-// - Outcome 2 (prob 0.7): 218.0 + 140.0 = 358.0 ms
-// Expected Average Success Latency = 218.0 + (0.3 * 20.0 + 0.7 * 140.0) = 218.0 + 104.0 = 322.0 ms
+// - Outcome 1 (prob 0.3): 218.0 + 120.0 = 338.0 ms
+// - Outcome 2 (prob 0.7): 218.0 + 240.0 = 458.0 ms
+// Expected Average Success Latency = 218.0 + (0.3 * 120.0 + 0.7 * 240.0) = 218.0 + 204.0 = 422.0 ms
 TEST(DSQLLatencyAndAbortEstimatorTest, HighClockUncertaintyCommitWaitPenalty) {
     std::vector<ValueAndProb<double>> high_clock_uncertainty = {
         {60.0, 0.3},
@@ -560,11 +593,11 @@ TEST(DSQLLatencyAndAbortEstimatorTest, HighClockUncertaintyCommitWaitPenalty) {
     DistributionOfLatency commit_penalty_dist = cat.GetCommitWaitPenalty(0.0, 1.0);
     const auto& penalty_values = commit_penalty_dist.GetDistribution();
     ASSERT_EQ(penalty_values.size(), 2);
-    EXPECT_DOUBLE_EQ(penalty_values[0].value, 20.0);
+    EXPECT_DOUBLE_EQ(penalty_values[0].value, 120.0);
     EXPECT_DOUBLE_EQ(penalty_values[0].prob, 0.3);
-    EXPECT_DOUBLE_EQ(penalty_values[1].value, 140.0);
+    EXPECT_DOUBLE_EQ(penalty_values[1].value, 240.0);
     EXPECT_DOUBLE_EQ(penalty_values[1].prob, 0.7);
-    EXPECT_DOUBLE_EQ(commit_penalty_dist.GetAverage(), 104.0);
+    EXPECT_DOUBLE_EQ(commit_penalty_dist.GetAverage(), 204.0);
 
     // 2. Test CalculateLatencies applies this penalty distribution to success_latency_ptr
     cat.CalculateLatencies();
@@ -573,11 +606,11 @@ TEST(DSQLLatencyAndAbortEstimatorTest, HighClockUncertaintyCommitWaitPenalty) {
     
     const auto& succ_dist_values = dist_lat_succ->GetDistribution();
     ASSERT_EQ(succ_dist_values.size(), 2);
-    EXPECT_DOUBLE_EQ(succ_dist_values[0].value, 238.0); // 218.0 + 20.0
+    EXPECT_DOUBLE_EQ(succ_dist_values[0].value, 338.0); // 218.0 + 120.0
     EXPECT_DOUBLE_EQ(succ_dist_values[0].prob, 0.3);
-    EXPECT_DOUBLE_EQ(succ_dist_values[1].value, 358.0); // 218.0 + 140.0
+    EXPECT_DOUBLE_EQ(succ_dist_values[1].value, 458.0); // 218.0 + 240.0
     EXPECT_DOUBLE_EQ(succ_dist_values[1].prob, 0.7);
-    EXPECT_DOUBLE_EQ(dist_lat_succ->GetAverage(), 322.0); // 218.0 + 104.0
+    EXPECT_DOUBLE_EQ(dist_lat_succ->GetAverage(), 422.0); // 218.0 + 204.0
 
     // Abort latency remains a ConstantLatency of 12.0 ms
     auto const_lat_abort = std::dynamic_pointer_cast<ConstantLatency>(cat.abort_latency_ptr);
