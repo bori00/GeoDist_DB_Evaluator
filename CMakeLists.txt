@@ -42,7 +42,12 @@ target_sources(sim_core INTERFACE
         simulations/core/workload/Key.h
         simulations/core/workload/Table.h
         simulations/core/workload/Database.h
-        simulations/core/workload/KeyGenerator.h)
+        simulations/core/workload/KeyGenerator.h
+        simulations/core/workload/ValueAndProb.h
+        simulations/core/workload/Environment.h)
+
+# ValueAndProb.h parses workload JSON, so sim_core consumers need jsoncpp.
+target_link_libraries(sim_core INTERFACE PkgConfig::JSONCPP)
 
 # Create a library for the reliability logic
 add_library(reliability
@@ -153,19 +158,6 @@ target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfi
 
 add_executable(latency_phases_main src/performance/latency_phases_main.cpp)
 target_link_libraries(latency_phases_main PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
-
-add_executable(2pl_main
-        simulations/2pl/main.cpp
-        simulations/2pl/TxnCategory.h
-        simulations/2pl/LockingSystem.h
-        simulations/2pl/LocksOfKey.h
-        simulations/2pl/Transaction.h
-        simulations/2pl/Workload.h
-        simulations/2pl/Simulator.h
-        simulations/2pl/SimulationResult.h
-        simulations/2pl/LockUtilisationCalculator.h)
-
-target_link_libraries(2pl_main PRIVATE sim_core PkgConfig::JSONCPP)
 
 add_executable(2pl_eval_batch
         simulations/2pl/main_eval_batch.cpp
@@ -301,6 +293,36 @@ target_link_libraries(ssi_sim_tests
         PkgConfig::JSONCPP
         GTest::gtest_main)
 
+add_executable(2pl_sim_tests
+        tests/simulators/SpannerWorkloadTest.cpp
+        simulations/2pl/TxnCategory.h
+        simulations/2pl/LockingSystem.h
+        simulations/2pl/LocksOfKey.h
+        simulations/2pl/Transaction.h
+        simulations/2pl/Workload.h
+        simulations/2pl/Simulator.h
+        simulations/2pl/SimulationResult.h
+        simulations/2pl/LockUtilisationCalculator.h)
+
+target_link_libraries(2pl_sim_tests
+        sim_core
+        PkgConfig::JSONCPP
+        GTest::gtest_main)
+
+add_executable(cockroach_sim_tests
+        tests/simulators/CockroachWorkloadTest.cpp
+        simulations/cockroach/DeadlockDetector.cpp
+        simulations/cockroach/ConcurrencyController.cpp
+        simulations/cockroach/Simulator.cpp
+        simulations/cockroach/TxnCategory.h
+        simulations/cockroach/Transaction.h
+        simulations/cockroach/Workload.h)
+
+target_link_libraries(cockroach_sim_tests
+        sim_core
+        PkgConfig::JSONCPP
+        GTest::gtest_main)
+
 add_executable(dsql_sim_tests
         tests/simulators/DSQLLatencyCalculatorTest.cpp
         simulations/dsql/TxnCategory.h
@@ -332,7 +354,8 @@ target_link_libraries(sunstorm_sim_tests
 
 add_executable(sim_core_tests
         tests/sim_core/TrendAnalysisTest.cpp
-        tests/sim_core/StatisticsTest.cpp)
+        tests/sim_core/StatisticsTest.cpp
+        tests/sim_core/EnvironmentTest.cpp)
 
 target_link_libraries(sim_core_tests
         sim_core
@@ -344,3 +367,5 @@ gtest_discover_tests(sim_core_tests)
 gtest_discover_tests(ssi_sim_tests)
 gtest_discover_tests(dsql_sim_tests)
 gtest_discover_tests(sunstorm_sim_tests)
+gtest_discover_tests(2pl_sim_tests)
+gtest_discover_tests(cockroach_sim_tests)

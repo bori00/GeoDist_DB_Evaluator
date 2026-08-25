@@ -15,6 +15,7 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/workload/Environment.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -27,6 +28,10 @@ public:
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
     double kWRTTMs{0.0};
+    // Clock settings for the run, supplied per batch from the --environment file rather than
+    // from the workload JSON. Spanner's part is environment.clock_uncertainty_ms_epsilon;
+    // parsed and carried here, not consumed by the simulator yet.
+    sim_core::Environment environment;
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
 
@@ -37,12 +42,14 @@ public:
              uint32_t seed = kDefaultWorkloadSeed,
              std::string wl_name = "",
              bool restart_aborted = false,
-             double wrtt_ms = 0.0)
+             double wrtt_ms = 0.0,
+             sim_core::Environment env = {})
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
           kWRTTMs(wrtt_ms),
+          environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
@@ -56,19 +63,22 @@ public:
              double min_duration_ms = 1000.0,
              uint32_t seed = kDefaultWorkloadSeed,
              bool restart_aborted = false,
-             double wrtt_ms = 0.0)
+             double wrtt_ms = 0.0,
+             sim_core::Environment env = {})
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
           kWRTTMs(wrtt_ms),
+          environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed) {
         init_distribution();
     }
 
-    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
+    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed,
+                             sim_core::Environment env = {}) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -203,10 +213,13 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
     }
 
-    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
+    /// @param env Clock settings for the run. Required: a Workload loaded for simulation must
+    ///            always state them, so they cannot be silently defaulted here.
+    static Workload LoadFromJsonFile(const std::string& filepath, sim_core::Environment env,
+                                     uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);
@@ -217,7 +230,7 @@ public:
         if (!Json::parseFromStream(builder, file, &root, &errs)) {
             throw std::runtime_error("Failed to parse workload JSON file '" + filepath + "': " + errs);
         }
-        return FromJson(root, seed);
+        return FromJson(root, seed, std::move(env));
     }
 
     Transaction GetNextTxn(double start_time = 0.0) const {
@@ -253,5 +266,11 @@ private:
             weights.push_back(1.0);
         }
         dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
+
+        if (environment.clock_uncertainty_ms_epsilon.empty()) {
+            throw std::invalid_argument(
+                "Workload '" + name + "' has no clock_uncertainty_ms_epsilon: the environment is "
+                "mandatory for Spanner and must not be defaulted");
+        }
     }
 };

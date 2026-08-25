@@ -269,13 +269,22 @@ run_one_eval() {
     IFS="|" read -r eval_name eval_bin eval_dir <<< "$1"
     slug=$(printf '%s' "$eval_name" | tr ' /' '__')
 
+    # Spanner and Cockroach require an environment file describing the clock settings for the
+    # run; each workload directory ships one. The other simulators take no such flag.
+    eval_args=("$eval_dir")
+    case "$(basename "$eval_bin")" in
+        2pl_eval_batch|cockroach_eval_batch)
+            eval_args+=(--environment "$eval_dir/environment.json")
+            ;;
+    esac
+
     # `set -e` does not reach the worker shells xargs starts, so the simulator's
     # exit status is checked explicitly. Otherwise a crashed run would be
     # reported as a completed one.
     rc=0
     if [ "$PARALLEL_MODE" -eq 1 ]; then
         echo "  started: $eval_name"
-        "$eval_bin" "$eval_dir" > "$RUN_DIR/$slug.log" 2>&1 || rc=$?
+        "$eval_bin" "${eval_args[@]}" > "$RUN_DIR/$slug.log" 2>&1 || rc=$?
     else
         echo "============================================================"
         echo "Running: $eval_name"
@@ -283,7 +292,7 @@ run_one_eval() {
         echo "============================================================"
         set +e
         set -o pipefail
-        "$eval_bin" "$eval_dir" 2>&1 | tee "$RUN_DIR/$slug.log"
+        "$eval_bin" "${eval_args[@]}" 2>&1 | tee "$RUN_DIR/$slug.log"
         rc=$?
         set +o pipefail
         set -e

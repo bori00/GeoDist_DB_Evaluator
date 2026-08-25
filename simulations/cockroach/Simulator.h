@@ -102,7 +102,6 @@ private:
     SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
 
 public:
-    Simulator();
     explicit Simulator(Workload workload);
 
     // Accessors used by sim_core::ConvergenceDriver.

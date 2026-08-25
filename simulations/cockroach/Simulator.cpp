@@ -6,8 +6,6 @@
 #include <ctime>
 #include <stdexcept>
 
-Simulator::Simulator() : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()), workload_("", 0.0, {}, Database(0, {}), {{0.0, 1.0}}), cc_(workload_.seed) {}
-
 Simulator::Simulator(Workload workload)
     : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
       workload_(std::move(workload)), cc_(workload_.seed) {
@@ -142,7 +140,7 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     if (workload_.restart_aborted_txns) {
         double retry_clock_error = workload_.SampleClockError();
         auto retry_txn = std::make_shared<Transaction>(
-            txn->CreateRetryTxn(event_time_ms, workload_.max_clock_offset_ms, retry_clock_error)
+            txn->CreateRetryTxn(event_time_ms, workload_.environment.clock_max_offset_ms, retry_clock_error)
         );
         if (txn->txn_id >= transactions_.size() || transactions_[txn->txn_id] != txn) {
             throw std::runtime_error("Transaction ID index mismatch in AbortTransaction for txn_id " + std::to_string(txn->txn_id));

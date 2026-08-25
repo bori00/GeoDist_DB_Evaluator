@@ -1,8 +1,11 @@
+#include <filesystem>
+
 #include "LockUtilisationCalculator.h"
 #include "SimulationResult.h"
 #include "Simulator.h"
 #include "Workload.h"
 #include "simulations/core/batch/FamilyABatchRunner.h"
+#include "simulations/core/workload/Environment.h"
 
 int main(int argc, char* argv[]) {
     const sim_core::FamilyANaming naming{
@@ -11,8 +14,12 @@ int main(int argc, char* argv[]) {
         /*name_style=*/sim_core::WorkloadNameStyle::kFilename,
         /*search_prefixes=*/{"", "2pl_simulator", std::filesystem::path("..") / "2pl_simulator", ".."},
         /*default_workload_dir=*/"batch_workloads_no_retry",
+        // Spanner's commit-wait is driven by TrueTime, so the run's clock settings are mandatory.
+        /*requires_environment=*/true,
     };
     return sim_core::RunFamilyABatch<Workload, Simulator, LockUtilisationCalculator>(
         argc, argv, naming,
-        [](const std::filesystem::path& p) { return Workload::LoadFromJsonFile(p.string()); });
+        [](const std::filesystem::path& p, const sim_core::Environment& env) {
+            return Workload::LoadFromJsonFile(p.string(), env);
+        });
 }

@@ -8,15 +8,18 @@
 
 #include "simulations/core/batch/BatchCommon.h"
 #include "simulations/core/utils/PlotScript.h"
+#include "simulations/core/workload/Environment.h"
 
 // Shared batch runner for the transaction-list simulators (2PL, Cockroach).
 //
 // Both evaluate a directory of workloads easiest-first, prune harder ones once
 // an easier one saturates, and export the same six aggregate CSVs plus a
 // per-workload stats file and plot. The protocol differences are the naming
-// below and the workload loader -- Cockroach threads a clock-error distribution
-// (read from config.json) into every Workload construction, which is why the
-// loader is a callable rather than a fixed call.
+// below and the workload loader -- both thread a sim_core::Environment (read from the
+// --environment file) into every Workload construction, which is why the loader is a
+// callable rather than a fixed call. The runner owns the whole command line: it parses,
+// validates and loads the environment once, so a main() is just a naming literal and the
+// one-line loader.
 
 namespace sim_core {
 
@@ -26,20 +29,41 @@ struct FamilyANaming {
     WorkloadNameStyle name_style{WorkloadNameStyle::kFilename};
     std::vector<fs::path> search_prefixes;
     std::string default_workload_dir;
+    /// Whether --environment is mandatory. True for the clock-sensitive simulators (2PL, Cockroach).
+    bool requires_environment{false};
 };
 
 /**
- * @brief Runs a full batch evaluation.
+ * @brief Runs a full batch evaluation, command line included.
  *
- * @param load_workload Callable (const fs::path&) -> WorkloadT.
+ * Parses and validates argv, loads the environment when the simulator requires one, and only
+ * then starts evaluating. Keeping all of that here means a main() never re-parses the command
+ * line -- ParseBatchCli creates the results directories as a side effect, so it should run once.
+ *
+ * @param load_workload Callable (const fs::path&, const Environment&) -> WorkloadT.
  */
 template <typename WorkloadT, typename SimulatorT, typename LockUtilCalcT, typename LoadWorkloadFn>
 int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWorkloadFn load_workload) {
     BatchCliArgs cli = ParseBatchCli(argc, argv, naming.search_prefixes, naming.default_workload_dir);
     if (!cli.valid) {
-        std::cerr << "Usage: " << argv[0] << " <workload_directory> [results_directory] [--no-plot]\n";
+        std::cerr << BatchCliUsage(argv[0]);
         return 1;
     }
+    if (naming.requires_environment && cli.environment_file.empty()) {
+        std::cerr << "Error: --environment <file> is required.\n\n" << BatchCliUsage(argv[0]);
+        return 1;
+    }
+
+    Environment environment;
+    if (!cli.environment_file.empty()) {
+        try {
+            environment = Environment::LoadFromFile(cli.environment_file.string());
+        } catch (const std::exception& ex) {
+            std::cerr << "Error: " << ex.what() << "\n";
+            return 1;
+        }
+    }
+
     const fs::path workload_dir = cli.workload_dir;
     const fs::path results_dir = cli.results_dir;
     const fs::path plots_dir = cli.plots_dir;
@@ -48,6 +72,14 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     std::cout << naming.label << " batch evaluator\n";
     std::cout << "Target workload directory: " << fs::absolute(workload_dir) << "\n";
     std::cout << "Output results directory: " << fs::absolute(results_dir) << "\n";
+    if (!cli.environment_file.empty()) {
+        std::cout << "Environment file: " << fs::absolute(cli.environment_file) << "\n"
+                  << "  clock_uncertainty_ms_epsilon: "
+                  << environment.clock_uncertainty_ms_epsilon.size() << " point(s)\n"
+                  << "  clock_error_ms_epsilon: "
+                  << environment.clock_error_ms_epsilon.size() << " point(s)\n"
+                  << "  clock_max_offset_ms: " << environment.clock_max_offset_ms << "\n";
+    }
 
     const fs::path latency_csv_path = results_dir / "latency_results.csv";
     const fs::path abort_csv_path = results_dir / "abort_results.csv";
@@ -58,9 +90,8 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
     std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(workload_dir)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
-        // config.json carries settings, not a workload.
-        if (entry.path().filename().string().rfind("config", 0) == 0) continue;
+        if (!entry.is_regular_file()) continue;
+        if (!IsWorkloadFile(entry.path(), cli.environment_file)) continue;
         workload_list.push_back(ParseWorkloadParams<WorkloadT>(entry.path(), naming.name_style));
     }
     SortByDifficulty(workload_list);
@@ -131,7 +162,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
         }
 
         try {
-            WorkloadT workload = load_workload(params.file_path);
+            WorkloadT workload = load_workload(params.file_path, environment);
 
             if (should_prune) {
                 std::cout << "\n[SKIP PRUNED] Workload '" << workload_key
