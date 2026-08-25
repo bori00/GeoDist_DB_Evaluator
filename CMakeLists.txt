@@ -268,18 +268,66 @@ add_executable(reliability_tests
         tests/performance/SunstormLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachNetworkingOnlyLatencyAndAbortEstimatorTest.cpp
         tests/performance/CockroachWithCCLatencyAndAbortEstimatorTest.cpp
-        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp
-        tests/performance/DSQLLatencyCalculatorTest.cpp
-        tests/performance/SunstormLatencyCalculatorTest.cpp
-        tests/performance/SSILatencyCalculatorTest.cpp
-        simulations/cockroach/DeadlockDetector.cpp
-        simulations/cockroach/ConcurrencyController.cpp
-        simulations/cockroach/Simulator.cpp)
+        tests/performance/SingleRegionSpannerLatencyAndAbortEstimatorTest.cpp)
 
 target_link_libraries(reliability_tests
         reliability
         performance
         sim_core
+        GTest::gtest_main)
+
+# Simulator tests (tests/simulators/). These exercise simulations/, never src/ --
+# the analytical-model tests live in tests/performance/ and stay in reliability_tests.
+#
+# One executable per simulator family, and that split is load-bearing: each family
+# declares its own global-namespace TxnCategory, Workload, Transaction, Simulator and
+# LatencyCalculator with a different layout. Linking two families into one binary is
+# an ODR violation -- the linker keeps a single definition of the templates
+# instantiated over them, so the wrong copy constructor runs and the tests die on
+# bad_alloc / SIGSEGV. Do not merge these targets until the families are namespaced.
+add_executable(ssi_sim_tests
+        tests/simulators/SSILatencyCalculatorTest.cpp
+        simulations/ssi/TxnCategory.h
+        simulations/ssi/Database.h
+        simulations/ssi/SSIManager.h
+        simulations/ssi/LockData.h
+        simulations/ssi/Transaction.h
+        simulations/ssi/Workload.h
+        simulations/ssi/LatencyCalculator.h
+        simulations/ssi/Simulator.h)
+
+target_link_libraries(ssi_sim_tests
+        sim_core
+        PkgConfig::JSONCPP
+        GTest::gtest_main)
+
+add_executable(dsql_sim_tests
+        tests/simulators/DSQLLatencyCalculatorTest.cpp
+        simulations/dsql/TxnCategory.h
+        simulations/dsql/Transaction.h
+        simulations/dsql/Workload.h
+        simulations/dsql/AccessDataOfKey.h
+        simulations/dsql/AdjudicatorSystem.h
+        simulations/dsql/LatencyCalculator.h
+        simulations/dsql/Simulator.h)
+
+target_link_libraries(dsql_sim_tests
+        sim_core
+        PkgConfig::JSONCPP
+        GTest::gtest_main)
+
+add_executable(sunstorm_sim_tests
+        tests/simulators/SunstormLatencyCalculatorTest.cpp
+        simulations/sunstorm/TxnCategory.h
+        simulations/sunstorm/ConcurrencyController.h
+        simulations/sunstorm/Transaction.h
+        simulations/sunstorm/Workload.h
+        simulations/sunstorm/LatencyCalculator.h
+        simulations/sunstorm/Simulator.h)
+
+target_link_libraries(sunstorm_sim_tests
+        sim_core
+        PkgConfig::JSONCPP
         GTest::gtest_main)
 
 add_executable(sim_core_tests
@@ -293,3 +341,6 @@ target_link_libraries(sim_core_tests
 include(GoogleTest)
 gtest_discover_tests(reliability_tests)
 gtest_discover_tests(sim_core_tests)
+gtest_discover_tests(ssi_sim_tests)
+gtest_discover_tests(dsql_sim_tests)
+gtest_discover_tests(sunstorm_sim_tests)

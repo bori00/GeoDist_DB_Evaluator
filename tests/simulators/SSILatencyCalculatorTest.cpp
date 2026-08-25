@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "../../simulations/ssi/LatencyCalculator.h"
-#include "../../simulations/ssi/Workload.h"
-#include "../../simulations/ssi/Simulator.h"
+#include "simulations/ssi/LatencyCalculator.h"
+#include "simulations/ssi/Workload.h"
+#include "simulations/ssi/Simulator.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
