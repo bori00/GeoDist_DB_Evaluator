@@ -2,8 +2,8 @@
 
 #include <vector>
 
-#include "sim_core/utils/SimulationStatus.h"
-#include "sim_core/utils/Statistics.h"
+#include "simulations/core/utils/SimulationStatus.h"
+#include "simulations/core/utils/Statistics.h"
 
 using sim_core::CalculatePercentileSorted;
 using sim_core::ComputePercentileSet;
