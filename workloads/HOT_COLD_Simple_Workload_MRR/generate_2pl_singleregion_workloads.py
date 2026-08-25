@@ -27,17 +27,17 @@ def main():
                 p0 = float(row["success_latency_phase_0"])
                 p1 = float(row["success_latency_phase_1"])
                 p2 = float(row["success_latency_phase_2"])
-                phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2)
+                # SingleRegionSpanner reports min_time_since_t_latest in the same trailing slot as
+                # SpannerNetworkingOnly (a constant 0 there). Required: a stale CSV without it must
+                # fail loudly rather than default silently.
+                if "success_latency_phase_4" not in row:
+                    print(f"Error: {csv_filepath} has no 'success_latency_phase_4' column. "
+                          "Regenerate it with latency_phases_main before running this script.")
+                    exit(1)
+                min_t = float(row["success_latency_phase_4"])
+                phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2, min_t)
     else:
         exit(1)
-
-    # ASSUMPTION: the SingleRegionSpanner analytical model does not model clock uncertainty at
-    # all, so its phase export carries no min_time_since_t_latest phase to copy. A single-region
-    # deployment commits locally, with nothing necessarily elapsed since t_latest was taken, so
-    # zero is the faithful value: any commit wait the simulator applies is then the full
-    # 2*epsilon. With an all-zero epsilon environment this makes no difference; it only matters
-    # once this set is evaluated under a non-zero clock uncertainty.
-    MIN_TIME_SINCE_T_LATEST_MS = 0.0
 
     # Output directory for 2PL simulation workloads
     output_dir = os.path.join(project_root, "simulations", "2pl", "HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner")
@@ -73,7 +73,7 @@ def main():
             proportion = float(txn_data["proportion"])
 
             # Retrieve phase latencies (phase 0, phase 1, phase 2)
-            p0, p1, p2 = phase_latencies.get((wl_name, txn_idx), (0.0, 0.0, 0.0))
+            p0, p1, p2, min_t = phase_latencies.get((wl_name, txn_idx), (0.0, 0.0, 0.0, 0.0))
 
             if txn_name == "SR-Txn":
                 # Represent SR txns by 3 separate types, each accessing data in its own region only
@@ -84,7 +84,7 @@ def main():
                         "no_locks_1_latency_ms": p0,
                         "read_only_locks_latency_ms": p1,
                         "read_write_locks_latency_ms": p2,
-                        "min_time_since_t_latest_ms": MIN_TIME_SINCE_T_LATEST_MS,
+                        "min_time_since_t_latest_ms": min_t,
                         "sent_remotely_pct": (float(num_regions) - 1) / float(num_regions),
                         "access_patterns": [
                             {
@@ -119,7 +119,7 @@ def main():
                     "no_locks_1_latency_ms": p0,
                     "read_only_locks_latency_ms": p1,
                     "read_write_locks_latency_ms": p2,
-                    "min_time_since_t_latest_ms": MIN_TIME_SINCE_T_LATEST_MS,
+                    "min_time_since_t_latest_ms": min_t,
                     "sent_remotely_pct":  (float(num_regions) - 1) / float(num_regions),
                     "access_patterns": [
                         {
@@ -143,7 +143,7 @@ def main():
                     "no_locks_1_latency_ms": p0,
                     "read_only_locks_latency_ms": p1,
                     "read_write_locks_latency_ms": p2,
-                    "min_time_since_t_latest_ms": MIN_TIME_SINCE_T_LATEST_MS,
+                    "min_time_since_t_latest_ms": min_t,
                     "access_patterns": [
                         {
                             "type": "global",
