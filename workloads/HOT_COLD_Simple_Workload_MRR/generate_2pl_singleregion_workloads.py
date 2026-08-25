@@ -31,8 +31,16 @@ def main():
     else:
         exit(1)
 
+    # ASSUMPTION: the SingleRegionSpanner analytical model does not model clock uncertainty at
+    # all, so its phase export carries no min_time_since_t_latest phase to copy. A single-region
+    # deployment commits locally, with nothing necessarily elapsed since t_latest was taken, so
+    # zero is the faithful value: any commit wait the simulator applies is then the full
+    # 2*epsilon. With an all-zero epsilon environment this makes no difference; it only matters
+    # once this set is evaluated under a non-zero clock uncertainty.
+    MIN_TIME_SINCE_T_LATEST_MS = 0.0
+
     # Output directory for 2PL simulation workloads
-    output_dir = os.path.join(project_root, "2pl_simulator", "HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner")
+    output_dir = os.path.join(project_root, "simulations", "2pl", "HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
@@ -76,6 +84,7 @@ def main():
                         "no_locks_1_latency_ms": p0,
                         "read_only_locks_latency_ms": p1,
                         "read_write_locks_latency_ms": p2,
+                        "min_time_since_t_latest_ms": MIN_TIME_SINCE_T_LATEST_MS,
                         "sent_remotely_pct": (float(num_regions) - 1) / float(num_regions),
                         "access_patterns": [
                             {
@@ -110,6 +119,7 @@ def main():
                     "no_locks_1_latency_ms": p0,
                     "read_only_locks_latency_ms": p1,
                     "read_write_locks_latency_ms": p2,
+                    "min_time_since_t_latest_ms": MIN_TIME_SINCE_T_LATEST_MS,
                     "sent_remotely_pct":  (float(num_regions) - 1) / float(num_regions),
                     "access_patterns": [
                         {
@@ -133,6 +143,7 @@ def main():
                     "no_locks_1_latency_ms": p0,
                     "read_only_locks_latency_ms": p1,
                     "read_write_locks_latency_ms": p2,
+                    "min_time_since_t_latest_ms": MIN_TIME_SINCE_T_LATEST_MS,
                     "access_patterns": [
                         {
                             "type": "global",
