@@ -232,8 +232,12 @@ public:
 
                     // Request all write locks of the transaction
                     if (txn->write_keys.empty()) {
+                        // The commit wait is served before the locks are released, so it is added
+                        // here rather than at WritePhaseDone -- it extends the lock-holding window
+                        // and therefore stalls conflicting transactions too.
                         events_.push(Event{
-                            current_time_ + txn->category.read_write_locks_latency_ms,
+                            current_time_ + txn->category.read_write_locks_latency_ms
+                                          + txn->commit_wait_penalty_ms,
                             EventType::WritePhaseDone,
                             txn
                         });
@@ -327,8 +331,11 @@ private:
         }
         for (const auto& w_txn : result.write_ready_txns) {
             if (!w_txn->is_aborted) {
+                // Commit wait is held before releasing the locks; see the note at the other
+                // WritePhaseDone scheduling site.
                 events_.push(Event{
-                    current_time_ + w_txn->category.read_write_locks_latency_ms,
+                    current_time_ + w_txn->category.read_write_locks_latency_ms
+                                  + w_txn->commit_wait_penalty_ms,
                     EventType::WritePhaseDone,
                     w_txn
                 });

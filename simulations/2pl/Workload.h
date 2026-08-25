@@ -52,7 +52,11 @@ public:
           environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          rng_(seed),
+          // Seeded off the workload seed, but offset: seeding both generators identically would
+          // make them emit the same underlying variates, correlating epsilon with category and
+          // key selection. The constant is arbitrary (golden ratio, as used in hashing).
+          clock_uncertainty_rng_(seed ^ 0x9E3779B9u) {
         init_distribution();
     }
 
@@ -73,7 +77,11 @@ public:
           environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          rng_(seed),
+          // Seeded off the workload seed, but offset: seeding both generators identically would
+          // make them emit the same underlying variates, correlating epsilon with category and
+          // key selection. The constant is arbitrary (golden ratio, as used in hashing).
+          clock_uncertainty_rng_(seed ^ 0x9E3779B9u) {
         init_distribution();
     }
 
@@ -141,6 +149,7 @@ public:
             check_field(cat_val, "no_locks_1_latency_ms", "category object");
             check_field(cat_val, "read_only_locks_latency_ms", "category object");
             check_field(cat_val, "read_write_locks_latency_ms", "category object");
+            check_field(cat_val, "min_time_since_t_latest_ms", "category object");
             check_field(cat_val, "access_patterns", "category object");
 
             if (!cat_val["access_patterns"].isArray()) {
@@ -154,6 +163,7 @@ public:
             double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
             double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
             double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
+            double min_time_since_t_latest = cat_val["min_time_since_t_latest_ms"].asDouble();
             double is_sent_remotely_pct = 0.0;
             if (cat_val.isMember("is_sent_remotely_pct")) {
                 is_sent_remotely_pct = cat_val["is_sent_remotely_pct"].asDouble();
@@ -209,7 +219,8 @@ public:
                 }
             }
 
-            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns), is_sent_remotely_pct);
+            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns),
+                                 is_sent_remotely_pct, min_time_since_t_latest);
             cat_list.push_back({category, weight});
         }
 
@@ -247,15 +258,51 @@ public:
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
         Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
-                        std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely);
+                        std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely,
+                        SampleCommitWaitPenaltyMs(category));
 
         return txn;
     }
 
+    /**
+     * @brief Commit wait still owed at commit time, for one transaction.
+     *
+     * Spanner must wait until the chosen timestamp is verifiably in the past, i.e. for the whole
+     * 2*epsilon uncertainty window. Part of that window has already elapsed by the time the
+     * coordinator decides to commit -- min_time_since_t_latest_ms, exported per category by the
+     * analytical model -- so only the remainder is still owed.
+     */
+    double SampleCommitWaitPenaltyMs(const TxnCategory& category) const {
+        double epsilon = SampleClockUncertaintyMs();
+        return std::max(0.0, 2.0 * epsilon - category.min_time_since_t_latest_ms);
+    }
+
 private:
+    /**
+     * @brief Draws one epsilon from the environment's clock uncertainty distribution.
+     *
+     * Uses its own generator rather than rng_: drawing from the shared stream would shift every
+     * subsequent key and category draw, changing results that have nothing to do with clocks.
+     * A single-point distribution is returned directly, so a degenerate one costs no draw at all.
+     */
+    double SampleClockUncertaintyMs() const {
+        const auto& dist = environment.clock_uncertainty_ms_epsilon;
+        if (dist.empty()) {
+            throw std::runtime_error("Workload '" + name + "' has no clock uncertainty distribution");
+        }
+        if (dist.size() == 1) {
+            return dist[0].value;
+        }
+        return dist[clock_uncertainty_dist_(clock_uncertainty_rng_)].value;
+    }
+
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
+    /// Independent of rng_ so that sampling epsilon cannot perturb key generation. Seeded off the
+    /// workload seed, so a run stays reproducible.
+    mutable std::mt19937 clock_uncertainty_rng_;
+    mutable std::discrete_distribution<size_t> clock_uncertainty_dist_;
 
     void init_distribution() {
         std::vector<double> weights;
@@ -266,6 +313,15 @@ private:
             weights.push_back(1.0);
         }
         dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
+
+        std::vector<double> epsilon_weights;
+        for (const auto& ep : environment.clock_uncertainty_ms_epsilon) {
+            epsilon_weights.push_back(ep.prob);
+        }
+        if (!epsilon_weights.empty()) {
+            clock_uncertainty_dist_ =
+                std::discrete_distribution<size_t>(epsilon_weights.begin(), epsilon_weights.end());
+        }
 
         if (environment.clock_uncertainty_ms_epsilon.empty()) {
             throw std::invalid_argument(

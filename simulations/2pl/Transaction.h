@@ -24,6 +24,10 @@ struct Transaction {
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};
     bool is_sent_remotely{false};
+    /// Commit wait still owed once the write phase is done: max(0, 2*epsilon - min_time_since_t_latest),
+    /// with epsilon sampled per transaction from the environment. Held before the locks are
+    /// released, so it extends this transaction's lock-holding window.
+    double commit_wait_penalty_ms{0.0};
 
     Transaction() = default;
     Transaction(TxnId id,
@@ -32,7 +36,8 @@ struct Transaction {
                 std::vector<Key> w_keys = {},
                 double start_time = 0.0,
                 size_t cat_idx = 0,
-                bool sent_remotely = false)
+                bool sent_remotely = false,
+                double commit_wait_penalty = 0.0)
         : txn_id(id),
           category_index(cat_idx),
           start_timestamp(start_time),
@@ -42,5 +47,6 @@ struct Transaction {
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
           attempt_count(1),
-          is_sent_remotely(sent_remotely) {}
+          is_sent_remotely(sent_remotely),
+          commit_wait_penalty_ms(commit_wait_penalty) {}
 };
