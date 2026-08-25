@@ -154,12 +154,31 @@ EVALUATIONS=(
     "Spanner SingleRegion MRR|$SPANNER_BIN|$SPANNER_SR_MRR_DIR|$SPANNER_SR_MRR_DIR/no_clock_error/environment.json|$SPANNER_SR_MRR_DIR/no_clock_error"
 )
 
+# Additional evaluation sets live in eval_sets/*.sh, one file per sweep. Each is configuration
+# only: it appends rows to EVALUATIONS in the format above and may use SCRIPT_DIR and the *_BIN
+# variables defined here. Dropping a new file in that directory is enough to register its runs --
+# they then work with --only, --list and --clean like any other entry.
+if [ -d "$SCRIPT_DIR/eval_sets" ]; then
+    for eval_set_file in "$SCRIPT_DIR"/eval_sets/*.sh; do
+        [ -e "$eval_set_file" ] || continue
+        # shellcheck source=/dev/null
+        source "$eval_set_file"
+    done
+    unset eval_set_file
+fi
+
 if [ "$LIST_ONLY" -eq 1 ]; then
     echo "Available evaluations:"
     for eval_entry in "${EVALUATIONS[@]}"; do
         IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
         : "${eval_results_dir:=$eval_dir}"
-        printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
+        if [ "$eval_results_dir" = "$eval_dir" ]; then
+            printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
+        else
+            # Sweeps share a workload directory and differ only in where results land, so show
+            # the results directory too -- otherwise every row of a sweep reads identically.
+            printf "  %-28s %s -> %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}" "${eval_results_dir#$SCRIPT_DIR/}"
+        fi
     done
     exit 0
 fi
