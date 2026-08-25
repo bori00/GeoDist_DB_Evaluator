@@ -186,6 +186,21 @@ class SpannerNetworkingOnlyLatencyAndAbortEstimator : public CachingCategoricalL
 public:
     SpannerNetworkingOnlyLatencyAndAbortEstimator(std::shared_ptr<const DBSize> db_size, const Workload& workload, const Environment& environment = kDefaultEnvironment);
 
+    /**
+     * @brief Time already elapsed since t_latest was taken, by the moment the coordinator leader
+     *        decides to commit.
+     *
+     * Purely a property of the networking a transaction's geo category forces, which is why it
+     * lives here rather than in the concurrency-control model that consumes it:
+     *   - MRR: at least 1 WRTT, to replicate the commit log cross-region.
+     *   - else fully MR: at least 0.5 WRTT, for the other Paxos leaders' votes to arrive.
+     *   - else: nothing has necessarily elapsed.
+     *
+     * Spanner's commit wait must cover the 2*epsilon uncertainty window, so the part of it still
+     * left to wait out at commit time is max(0, 2*epsilon - this).
+     */
+    static double GetMinTimeSinceTLatestMs(const TxnGeoCategory& geo, const Environment& env);
+
     SpannerPhaseLatencies GetPhaseLatencies(const TxnType& txn_type) const;
     std::vector<double> GetPhaseLatenciesForTxn(const TxnType& txn_type) const override;
 

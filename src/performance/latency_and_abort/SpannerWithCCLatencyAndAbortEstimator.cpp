@@ -356,17 +356,11 @@ SpannerWithCCLatencyAndAbortEstimator::CalculateReadAndWriteStallDistributions(
 }
 
 DistributionOfLatency SpannerWithCCLatencyAndAbortEstimator::GetAdditionalLatencyCausedByCommitWaitPenalty(const TxnType& txn_type) const {
-    double min_time_since_t_latest = 0;
-    if (txn_type.kTxnGeoCategory.kDataReplication == TransactionDataReplication::MRR) {
-        // if the data is multi-region replicated, then the coordinator leader took at least 1 WRTT to replicate the commit
-        // log after taking the t_latest and before deciding to commit
-        min_time_since_t_latest = kEnvironment.kWRTTMs;
-    } else if (txn_type.kTxnGeoCategory.kDistribution == TxnDataDistribution::MR) {
-        // we assume SRR here. But even then:
-        // if the Paxos leaders are in multiple regions, then it took at least 0.5 WRTT for the vote of the other leaders
-        // to arrive to the coordinator leader, after the coordinator leader took t_latest and before the coordinator leader deciding to commit
-        min_time_since_t_latest = 0.5 * kEnvironment.kWRTTMs;
-    }
+    // How much of the uncertainty window has already elapsed by the time the coordinator leader
+    // decides to commit. Owned by SpannerNetworkingOnly, which also reports it as a phase latency
+    // so the simulators apply the same rule.
+    double min_time_since_t_latest = SpannerNetworkingOnlyLatencyAndAbortEstimator::
+        GetMinTimeSinceTLatestMs(txn_type.kTxnGeoCategory, kEnvironment);
 
     auto& clock_uncertainty_dist = kEnvironment.kClockUncertaintyMsEpsilon;
 
