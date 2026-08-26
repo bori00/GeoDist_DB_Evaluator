@@ -301,7 +301,10 @@ private:
                     ab->write_keys,
                     ab->start_timestamp,
                     ab->category_index,
-                    ab->is_sent_remotely
+                    ab->is_sent_remotely,
+                    // The retry commits later, under whatever epsilon holds then, so this is a
+                    // fresh draw rather than the aborted attempt's penalty.
+                    workload.SampleCommitWaitPenaltyMs(ab->category)
                 );
                 new_txn->attempt_count = ab->attempt_count + 1;
 

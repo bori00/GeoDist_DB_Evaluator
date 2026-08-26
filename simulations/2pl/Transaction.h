@@ -29,15 +29,16 @@ struct Transaction {
     /// released, so it extends this transaction's lock-holding window.
     double commit_wait_penalty_ms{0.0};
 
-    Transaction() = default;
+    /// Every field is explicit: a defaulted argument here silently dropped the commit wait from
+    /// restarted transactions once already.
     Transaction(TxnId id,
                 TxnCategory cat,
-                std::vector<Key> r_keys = {},
-                std::vector<Key> w_keys = {},
-                double start_time = 0.0,
-                size_t cat_idx = 0,
-                bool sent_remotely = false,
-                double commit_wait_penalty = 0.0)
+                std::vector<Key> r_keys,
+                std::vector<Key> w_keys,
+                double start_time,
+                size_t cat_idx,
+                bool sent_remotely,
+                double commit_wait_penalty)
         : txn_id(id),
           category_index(cat_idx),
           start_timestamp(start_time),
