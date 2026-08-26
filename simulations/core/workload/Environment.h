@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "simulations/core/workload/ClockUncertainty.h"
 #include "simulations/core/workload/ValueAndProb.h"
 
 // The clock settings a simulation batch runs under, shared by Spanner (2PL) and Cockroach.
@@ -18,9 +19,10 @@
 // only part of it, so one environment file describes a comparable run of either.
 //
 //   {
-//     "clock_uncertainty_ms_epsilon": [ { "value": 0.0, "prob": 1.0 } ],
+//     "clock_uncertainty_ms_epsilon": [ { "value": 0.0, "prob": 1.0 } ],   // or a sawtooth object
 //     "clock_error_ms_epsilon":       [ { "value": 0.0, "prob": 1.0 } ],
-//     "clock_max_offset_ms": 500.0
+//     "clock_max_offset_ms": 500.0,
+//     "clock_error_correlation_time_ms": 1000.0
 //   }
 
 namespace sim_core {
@@ -28,20 +30,28 @@ namespace sim_core {
 class Environment {
 public:
     /// TrueTime uncertainty bound epsilon, in milliseconds. Consumed by Spanner (2PL).
-    ValueAndProbDistribution clock_uncertainty_ms_epsilon;
+    /// Either a discrete distribution or a sawtooth -- see sim_core::ClockUncertainty.
+    ClockUncertainty clock_uncertainty_ms_epsilon;
     /// Per-transaction HLC clock error, in milliseconds. Consumed by Cockroach.
     ValueAndProbDistribution clock_error_ms_epsilon;
     /// Maximum clock offset bounding the uncertainty window, in milliseconds. Consumed by Cockroach.
     double clock_max_offset_ms{0.0};
+    /// Time constant of the per-region clock error process, in milliseconds. Consumed by Cockroach.
+    /// Two errors drawn in one region dt apart correlate by exp(-dt / this). 0 makes every draw
+    /// independent. See sim_core::ClockErrorProcess.
+    double clock_error_correlation_time_ms{0.0};
 
     Environment() = default;
 
-    Environment(ValueAndProbDistribution clock_uncertainty,
+    /// @param correlation_time_ms Defaulted for test ergonomics only; the JSON field is mandatory.
+    Environment(ClockUncertainty clock_uncertainty,
                 ValueAndProbDistribution clock_error,
-                double max_offset_ms)
+                double max_offset_ms,
+                double correlation_time_ms = 0.0)
         : clock_uncertainty_ms_epsilon(std::move(clock_uncertainty)),
           clock_error_ms_epsilon(std::move(clock_error)),
-          clock_max_offset_ms(max_offset_ms) {}
+          clock_max_offset_ms(max_offset_ms),
+          clock_error_correlation_time_ms(correlation_time_ms) {}
 
     /**
      * @brief Parses an environment out of an already-loaded JSON document.
@@ -60,9 +70,16 @@ public:
         }
 
         Environment env;
-        env.clock_uncertainty_ms_epsilon =
-            ParseRequiredValueAndProbArray(root, "clock_uncertainty_ms_epsilon",
-                                           "kClockUncertaintyMsEpsilon", context);
+        if (root.isMember("clock_uncertainty_ms_epsilon")) {
+            env.clock_uncertainty_ms_epsilon = ClockUncertainty::FromJson(
+                root["clock_uncertainty_ms_epsilon"], "clock_uncertainty_ms_epsilon", context);
+        } else if (root.isMember("kClockUncertaintyMsEpsilon")) {
+            env.clock_uncertainty_ms_epsilon = ClockUncertainty::FromJson(
+                root["kClockUncertaintyMsEpsilon"], "kClockUncertaintyMsEpsilon", context);
+        } else {
+            throw std::runtime_error(
+                "Missing required field 'clock_uncertainty_ms_epsilon' in " + context);
+        }
         env.clock_error_ms_epsilon =
             ParseRequiredValueAndProbArray(root, "clock_error_ms_epsilon",
                                            "kClockErrorMsEpsilon", context);
@@ -76,6 +93,20 @@ public:
         env.clock_max_offset_ms = root["clock_max_offset_ms"].asDouble();
         if (env.clock_max_offset_ms < 0.0) {
             throw std::runtime_error("Field 'clock_max_offset_ms' must not be negative in " + context);
+        }
+
+        if (!root.isMember("clock_error_correlation_time_ms")) {
+            throw std::runtime_error(
+                "Missing required field 'clock_error_correlation_time_ms' in " + context);
+        }
+        if (!root["clock_error_correlation_time_ms"].isNumeric()) {
+            throw std::runtime_error(
+                "Field 'clock_error_correlation_time_ms' must be numeric in " + context);
+        }
+        env.clock_error_correlation_time_ms = root["clock_error_correlation_time_ms"].asDouble();
+        if (env.clock_error_correlation_time_ms < 0.0) {
+            throw std::runtime_error(
+                "Field 'clock_error_correlation_time_ms' must not be negative in " + context);
         }
 
         return env;

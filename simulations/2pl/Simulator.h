@@ -302,9 +302,12 @@ private:
                     ab->start_timestamp,
                     ab->category_index,
                     ab->is_sent_remotely,
+                    // Same client, same gateway: a retry is stamped by the region that stamped the
+                    // aborted attempt, not a freshly drawn one.
+                    ab->home_region_id,
                     // The retry commits later, under whatever epsilon holds then, so this is a
                     // fresh draw rather than the aborted attempt's penalty.
-                    workload.SampleCommitWaitPenaltyMs(ab->category)
+                    workload.SampleCommitWaitPenaltyMs(ab->category, ab->home_region_id, current_time_)
                 );
                 new_txn->attempt_count = ab->attempt_count + 1;
 

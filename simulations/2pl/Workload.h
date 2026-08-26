@@ -56,7 +56,8 @@ public:
           // Seeded off the workload seed, but offset: seeding both generators identically would
           // make them emit the same underlying variates, correlating epsilon with category and
           // key selection. The constant is arbitrary (golden ratio, as used in hashing).
-          clock_uncertainty_rng_(seed ^ 0x9E3779B9u) {
+          clock_uncertainty_rng_(seed ^ 0x9E3779B9u),
+          home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
     }
 
@@ -81,7 +82,8 @@ public:
           // Seeded off the workload seed, but offset: seeding both generators identically would
           // make them emit the same underlying variates, correlating epsilon with category and
           // key selection. The constant is arbitrary (golden ratio, as used in hashing).
-          clock_uncertainty_rng_(seed ^ 0x9E3779B9u) {
+          clock_uncertainty_rng_(seed ^ 0x9E3779B9u),
+          home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
     }
 
@@ -257,9 +259,15 @@ public:
 
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
+        // Its own stream, like the clock uncertainty one: homing a transaction must not shift the
+        // key and category draws of every transaction after it.
+        uint32_t home_region = Transaction::DeriveHomeRegion(keys.read_keys, keys.write_keys,
+                                                             db.kNumRegions, home_region_rng_);
+
         Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
                         std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely,
-                        SampleCommitWaitPenaltyMs(category));
+                        home_region,
+                        SampleCommitWaitPenaltyMs(category, home_region, start_time));
 
         return txn;
     }
@@ -272,28 +280,26 @@ public:
      * coordinator decides to commit -- min_time_since_t_latest_ms, exported per category by the
      * analytical model -- so only the remainder is still owed.
      */
-    double SampleCommitWaitPenaltyMs(const TxnCategory& category) const {
-        double epsilon = SampleClockUncertaintyMs();
+    double SampleCommitWaitPenaltyMs(const TxnCategory& category, uint32_t region_id,
+                                     double now_ms) const {
+        double epsilon = SampleClockUncertaintyMs(region_id, now_ms);
         return std::max(0.0, 2.0 * epsilon - category.min_time_since_t_latest_ms);
     }
 
 private:
     /**
-     * @brief Draws one epsilon from the environment's clock uncertainty distribution.
+     * @brief The epsilon in force in @p region_id at @p now_ms.
      *
      * Uses its own generator rather than rng_: drawing from the shared stream would shift every
      * subsequent key and category draw, changing results that have nothing to do with clocks.
-     * A single-point distribution is returned directly, so a degenerate one costs no draw at all.
+     * The sawtooth form draws nothing at all.
      */
-    double SampleClockUncertaintyMs() const {
-        const auto& dist = environment.clock_uncertainty_ms_epsilon;
-        if (dist.empty()) {
+    double SampleClockUncertaintyMs(uint32_t region_id, double now_ms) const {
+        if (environment.clock_uncertainty_ms_epsilon.empty()) {
             throw std::runtime_error("Workload '" + name + "' has no clock uncertainty distribution");
         }
-        if (dist.size() == 1) {
-            return dist[0].value;
-        }
-        return dist[clock_uncertainty_dist_(clock_uncertainty_rng_)].value;
+        return environment.clock_uncertainty_ms_epsilon.EpsilonAt(region_id, now_ms,
+                                                                  clock_uncertainty_rng_);
     }
 
     mutable std::mt19937 rng_;
@@ -302,7 +308,7 @@ private:
     /// Independent of rng_ so that sampling epsilon cannot perturb key generation. Seeded off the
     /// workload seed, so a run stays reproducible.
     mutable std::mt19937 clock_uncertainty_rng_;
-    mutable std::discrete_distribution<size_t> clock_uncertainty_dist_;
+    mutable std::mt19937 home_region_rng_;
 
     void init_distribution() {
         std::vector<double> weights;
@@ -313,15 +319,6 @@ private:
             weights.push_back(1.0);
         }
         dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
-
-        std::vector<double> epsilon_weights;
-        for (const auto& ep : environment.clock_uncertainty_ms_epsilon) {
-            epsilon_weights.push_back(ep.prob);
-        }
-        if (!epsilon_weights.empty()) {
-            clock_uncertainty_dist_ =
-                std::discrete_distribution<size_t>(epsilon_weights.begin(), epsilon_weights.end());
-        }
 
         if (environment.clock_uncertainty_ms_epsilon.empty()) {
             throw std::invalid_argument(
