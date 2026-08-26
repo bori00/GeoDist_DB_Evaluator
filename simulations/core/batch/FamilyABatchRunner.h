@@ -77,7 +77,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                   << "  clock_uncertainty_ms_epsilon: "
                   << environment.clock_uncertainty_ms_epsilon.Describe() << "\n"
                   << "  clock_error_ms_epsilon: "
-                  << environment.clock_error_ms_epsilon.size() << " point(s)\n"
+                  << environment.clock_error_ms_epsilon.Describe() << "\n"
                   << "  clock_max_offset_ms: " << environment.clock_max_offset_ms << "\n";
     }
 

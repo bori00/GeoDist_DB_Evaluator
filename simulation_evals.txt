@@ -1,7 +1,52 @@
 ============================================================
-Evaluation Summary - 2026-08-26 00:24:59
+Evaluation Summary - 2026-08-26 12:31:51
 ============================================================
 
+Completed: Spanner SRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: DSQL MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: SingleRegion_SSI 1Attempt
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: SingleRegion_SSI 3Attempts
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
 Completed: Spanner MRR clock pattern 1
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_1
@@ -45,7 +90,7 @@ NOT_CONVERGED workloads count: 0
 Completed: Cockroach MRR clock pattern 2
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/clock_pattern_2
-NOT_CONVERGED workloads count: 1
+NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: Cockroach SRR clock pattern 2
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
@@ -70,10 +115,60 @@ NOT_CONVERGED workloads count: 0
 Completed: Cockroach MRR clock pattern 3
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/clock_pattern_3
-NOT_CONVERGED workloads count: 2
+NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
 Completed: Cockroach SRR clock pattern 3
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/clock_pattern_3
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR offset 0ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/max_offset_0ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR offset 0ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/max_offset_0ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR offset 10ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/max_offset_10ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR offset 10ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/max_offset_10ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR offset 100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/max_offset_100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR offset 100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/max_offset_100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR offset 500ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/max_offset_500ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR offset 500ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/max_offset_500ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach MRR offset 1000ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR/max_offset_1000ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Cockroach SRR offset 1000ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR/max_offset_1000ms
 NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------

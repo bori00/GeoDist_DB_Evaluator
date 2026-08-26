@@ -1,9 +1,15 @@
 {
-  "clock_uncertainty_ms_epsilon": [
-    { "value": 0.0, "prob": 1.0 }
-  ],
-  "clock_error_ms_epsilon": [
-    { "value": 0.0, "prob": 1.0 }
-  ],
+  "clock_uncertainty_ms_epsilon": {
+    "type": "distribution",
+    "values": [
+      { "value": 0.0, "prob": 1.0 }
+    ]
+  },
+  "clock_error_ms_epsilon": {
+    "type": "distribution",
+    "values": [
+      { "value": 0.0, "prob": 1.0 }
+    ]
+  },
   "clock_max_offset_ms": 100.0
 }

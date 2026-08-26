@@ -1,71 +1,77 @@
 {
-  "clock_uncertainty_ms_epsilon": [
-    {
-      "value": 1.0,
-      "prob": 0.2
-    },
-    {
-      "value": 4.0,
-      "prob": 0.6
-    },
-    {
-      "value": 7.0,
-      "prob": 0.2
-    }
-  ],
-  "clock_error_ms_epsilon": [
-    {
-      "value": -7.0,
-      "prob": 0.033333333335
-    },
-    {
-      "value": -4.0,
-      "prob": 0.1
-    },
-    {
-      "value": -3.5,
-      "prob": 0.033333333335
-    },
-    {
-      "value": -2.0,
-      "prob": 0.1
-    },
-    {
-      "value": -1.0,
-      "prob": 0.033333333335
-    },
-    {
-      "value": -0.5,
-      "prob": 0.033333333335
-    },
-    {
-      "value": 0.0,
-      "prob": 0.3333333333
-    },
-    {
-      "value": 0.5,
-      "prob": 0.033333333335
-    },
-    {
-      "value": 1.0,
-      "prob": 0.033333333335
-    },
-    {
-      "value": 2.0,
-      "prob": 0.1
-    },
-    {
-      "value": 3.5,
-      "prob": 0.033333333335
-    },
-    {
-      "value": 4.0,
-      "prob": 0.1
-    },
-    {
-      "value": 7.0,
-      "prob": 0.033333333335
-    }
-  ],
+  "clock_uncertainty_ms_epsilon": {
+    "type": "distribution",
+    "values": [
+      {
+        "value": 1.0,
+        "prob": 0.2
+      },
+      {
+        "value": 4.0,
+        "prob": 0.6
+      },
+      {
+        "value": 7.0,
+        "prob": 0.2
+      }
+    ]
+  },
+  "clock_error_ms_epsilon": {
+    "type": "distribution",
+    "values": [
+      {
+        "value": -7.0,
+        "prob": 0.033333333335
+      },
+      {
+        "value": -4.0,
+        "prob": 0.1
+      },
+      {
+        "value": -3.5,
+        "prob": 0.033333333335
+      },
+      {
+        "value": -2.0,
+        "prob": 0.1
+      },
+      {
+        "value": -1.0,
+        "prob": 0.033333333335
+      },
+      {
+        "value": -0.5,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 0.0,
+        "prob": 0.3333333333
+      },
+      {
+        "value": 0.5,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 1.0,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 2.0,
+        "prob": 0.1
+      },
+      {
+        "value": 3.5,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 4.0,
+        "prob": 0.1
+      },
+      {
+        "value": 7.0,
+        "prob": 0.033333333335
+      }
+    ]
+  },
   "clock_max_offset_ms": 500.0
 }
