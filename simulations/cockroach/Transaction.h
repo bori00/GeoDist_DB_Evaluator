@@ -46,7 +46,7 @@ public:
     double original_start_timestamp{0.0}; // Initial start timestamp (fixed across retries)
     double start_timestamp{0.0}; // Current attempt HLC read timestamp
     double commit_timestamp{0.0}; // HLC commit timestamp
-    double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: start_timestamp + max_clock_offset
+    double uncertainty_window_end_ms_{0.0}; // Uncertainty window boundary: commit_timestamp + max_clock_offset
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
     
@@ -70,7 +70,10 @@ public:
                completed_write_keys_count == total_write_keys_count;
     }
 
-    Transaction CreateRetryTxn(double retry_timestamp, double max_clock_offset_ms = 500.0, double retry_clock_error = 0.0) const {
+    /// Explicit arguments for the same reason as the constructor: a defaulted max offset here
+    /// would silently override the environment's on every retry.
+    Transaction CreateRetryTxn(double retry_timestamp, double max_clock_offset_ms,
+                               double retry_clock_error) const {
         return Transaction(
             txn_id,
             category,
@@ -87,6 +90,8 @@ public:
     }
     
     Transaction() = default;
+    /// Every argument is explicit: a defaulted one here would let the commit timestamp, and with
+    /// it the uncertainty window, fall back to true time without anyone noticing.
     Transaction(TxnId id,
                 TxnCategory cat,
                 double original_start_time,
@@ -96,14 +101,16 @@ public:
                 size_t cat_idx,
                 std::vector<Key> r_keys,
                 std::vector<Key> w_keys,
-                int attempt = 1,
-                std::optional<double> initial_commit_time = std::nullopt)
+                int attempt,
+                double commit_time)
         : txn_id(id),
           category_index(cat_idx),
           original_start_timestamp(original_start_time),
           start_timestamp(start_time),
-          commit_timestamp(initial_commit_time.value_or(start_time)),
-          uncertainty_window_end_ms_(start_time + max_clock_offset_ms),
+          commit_timestamp(commit_time),
+          // Anchored at the HLC-assigned timestamp, not at true time: the interval is
+          // [commit_ts, commit_ts + max_offset], so it carries this clock's error with it.
+          uncertainty_window_end_ms_(commit_time + max_clock_offset_ms),
           status_(TxnStatus::ACTIVE),
           category(std::move(cat)),
           home_region_id(home_region),
