@@ -355,7 +355,9 @@ target_link_libraries(sunstorm_sim_tests
 add_executable(sim_core_tests
         tests/sim_core/TrendAnalysisTest.cpp
         tests/sim_core/StatisticsTest.cpp
-        tests/sim_core/EnvironmentTest.cpp)
+        tests/sim_core/EnvironmentTest.cpp
+        tests/sim_core/ClockErrorTest.cpp
+        tests/sim_core/ClockUncertaintyTest.cpp)
 
 target_link_libraries(sim_core_tests
         sim_core

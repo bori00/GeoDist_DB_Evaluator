@@ -138,7 +138,9 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     }
 
     if (workload_.restart_aborted_txns) {
-        double retry_clock_error = workload_.SampleClockError();
+        // Same region as the original attempt, so the retry inherits that clock's error
+        // instead of drawing an independent one.
+        double retry_clock_error = workload_.SampleClockError(txn->home_region_id, event_time_ms);
         auto retry_txn = std::make_shared<Transaction>(
             txn->CreateRetryTxn(event_time_ms, workload_.environment.clock_max_offset_ms, retry_clock_error)
         );

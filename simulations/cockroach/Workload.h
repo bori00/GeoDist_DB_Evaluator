@@ -289,10 +289,12 @@ public:
         return FromJson(root, seed, std::move(env));
     }
 
-    double SampleClockError() const {
-        // Non-empty is an invariant established by init_distribution().
-        size_t idx = clock_error_dist_(rng_);
-        return environment.clock_error_ms_epsilon[idx].value;
+    /// @param region_id Region whose clock is read -- the transaction's home region, since the
+    ///                  gateway there assigns the timestamp.
+    /// @param now_ms Current simulation time. Must not precede this region's previous sample.
+    double SampleClockError(uint32_t region_id, double now_ms) const {
+        // A usable clock is an invariant established by init_distribution().
+        return environment.clock_error_ms_epsilon.Sample(region_id, now_ms, rng_);
     }
 
     Transaction GetNextTxn(double start_time) const {
@@ -310,7 +312,7 @@ public:
 
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
-        double clock_error = SampleClockError();
+        double clock_error = SampleClockError(category.home_region_id, start_time);
         double initial_commit_ts = start_time + clock_error;
 
         return Transaction(next_txn_id_++,
@@ -329,7 +331,6 @@ public:
 private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
-    mutable std::discrete_distribution<size_t> clock_error_dist_;
     mutable TxnId next_txn_id_{0};
 
     void init_distribution() {
@@ -347,15 +348,15 @@ private:
                 "Workload '" + name + "' has no clock_error_ms_epsilon: the environment is "
                 "mandatory for Cockroach and must not be defaulted");
         }
-        std::vector<double> error_weights;
-        double prob_sum = 0.0;
-        for (const auto& ep : environment.clock_error_ms_epsilon) {
-            error_weights.push_back(ep.prob);
-            prob_sum += ep.prob;
+        if (environment.clock_error_ms_epsilon.kind() == sim_core::ClockError::Kind::kDistribution) {
+            double prob_sum = 0.0;
+            for (const auto& ep : environment.clock_error_ms_epsilon.distribution()) {
+                prob_sum += ep.prob;
+            }
+            if (std::abs(prob_sum - 1.0) > 1e-6) {
+                throw std::invalid_argument(
+                    "Probabilities in clock_error_ms_epsilon must sum up to 1.0");
+            }
         }
-        if (std::abs(prob_sum - 1.0) > 1e-6) {
-            throw std::invalid_argument("Probabilities in clock_error_ms_epsilon must sum up to 1.0");
-        }
-        clock_error_dist_ = std::discrete_distribution<size_t>(error_weights.begin(), error_weights.end());
     }
 };
