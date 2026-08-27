@@ -15,6 +15,8 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/workload/ClockSampleTrace.h"
+#include "simulations/core/workload/Environment.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -27,6 +29,10 @@ public:
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
     double kWRTTMs{0.0};
+    // Clock settings for the run, supplied per batch from the --environment file rather than
+    // from the workload JSON. Spanner's part is environment.clock_uncertainty_ms_epsilon;
+    // parsed and carried here, not consumed by the simulator yet.
+    sim_core::Environment environment;
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
 
@@ -37,15 +43,22 @@ public:
              uint32_t seed = kDefaultWorkloadSeed,
              std::string wl_name = "",
              bool restart_aborted = false,
-             double wrtt_ms = 0.0)
+             double wrtt_ms = 0.0,
+             sim_core::Environment env = {})
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
           kWRTTMs(wrtt_ms),
+          environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          rng_(seed),
+          // Seeded off the workload seed, but offset: seeding both generators identically would
+          // make them emit the same underlying variates, correlating epsilon with category and
+          // key selection. The constant is arbitrary (golden ratio, as used in hashing).
+          clock_uncertainty_rng_(seed ^ 0x9E3779B9u),
+          home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
     }
 
@@ -56,19 +69,27 @@ public:
              double min_duration_ms = 1000.0,
              uint32_t seed = kDefaultWorkloadSeed,
              bool restart_aborted = false,
-             double wrtt_ms = 0.0)
+             double wrtt_ms = 0.0,
+             sim_core::Environment env = {})
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
           kWRTTMs(wrtt_ms),
+          environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          rng_(seed),
+          // Seeded off the workload seed, but offset: seeding both generators identically would
+          // make them emit the same underlying variates, correlating epsilon with category and
+          // key selection. The constant is arbitrary (golden ratio, as used in hashing).
+          clock_uncertainty_rng_(seed ^ 0x9E3779B9u),
+          home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
     }
 
-    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
+    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed,
+                             sim_core::Environment env = {}) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -131,6 +152,7 @@ public:
             check_field(cat_val, "no_locks_1_latency_ms", "category object");
             check_field(cat_val, "read_only_locks_latency_ms", "category object");
             check_field(cat_val, "read_write_locks_latency_ms", "category object");
+            check_field(cat_val, "min_time_since_t_latest_ms", "category object");
             check_field(cat_val, "access_patterns", "category object");
 
             if (!cat_val["access_patterns"].isArray()) {
@@ -144,6 +166,7 @@ public:
             double no_locks_1_lat = cat_val["no_locks_1_latency_ms"].asDouble();
             double read_lat = cat_val["read_only_locks_latency_ms"].asDouble();
             double write_lat = cat_val["read_write_locks_latency_ms"].asDouble();
+            double min_time_since_t_latest = cat_val["min_time_since_t_latest_ms"].asDouble();
             double is_sent_remotely_pct = 0.0;
             if (cat_val.isMember("is_sent_remotely_pct")) {
                 is_sent_remotely_pct = cat_val["is_sent_remotely_pct"].asDouble();
@@ -199,14 +222,18 @@ public:
                 }
             }
 
-            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns), is_sent_remotely_pct);
+            TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns),
+                                 is_sent_remotely_pct, min_time_since_t_latest);
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
     }
 
-    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
+    /// @param env Clock settings for the run. Required: a Workload loaded for simulation must
+    ///            always state them, so they cannot be silently defaulted here.
+    static Workload LoadFromJsonFile(const std::string& filepath, sim_core::Environment env,
+                                     uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);
@@ -217,7 +244,7 @@ public:
         if (!Json::parseFromStream(builder, file, &root, &errs)) {
             throw std::runtime_error("Failed to parse workload JSON file '" + filepath + "': " + errs);
         }
-        return FromJson(root, seed);
+        return FromJson(root, seed, std::move(env));
     }
 
     Transaction GetNextTxn(double start_time = 0.0) const {
@@ -233,16 +260,69 @@ public:
 
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
+        // Its own stream, like the clock uncertainty one: homing a transaction must not shift the
+        // key and category draws of every transaction after it.
+        uint32_t home_region = Transaction::DeriveHomeRegion(keys.read_keys, keys.write_keys,
+                                                             db.kNumRegions, home_region_rng_);
+
         Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
-                        std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely);
+                        std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely,
+                        home_region,
+                        SampleCommitWaitPenaltyMs(category, home_region, start_time));
 
         return txn;
     }
 
+    /**
+     * @brief Commit wait still owed at commit time, for one transaction.
+     *
+     * Spanner must wait until the chosen timestamp is verifiably in the past, i.e. for the whole
+     * 2*epsilon uncertainty window. Part of that window has already elapsed by the time the
+     * coordinator decides to commit -- min_time_since_t_latest_ms, exported per category by the
+     * analytical model -- so only the remainder is still owed.
+     */
+    double SampleCommitWaitPenaltyMs(const TxnCategory& category, uint32_t region_id,
+                                     double now_ms) const {
+        double epsilon = SampleClockUncertaintyMs(region_id, now_ms);
+        return std::max(0.0, 2.0 * epsilon - category.min_time_since_t_latest_ms);
+    }
+
+    /// Starts logging every epsilon this workload samples, for the clock-sample plot.
+    /// Call before the simulator is constructed: the simulator's copy shares the log.
+    void EnableClockSampleTrace() {
+        clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>();
+    }
+
+    /// Null unless EnableClockSampleTrace() was called.
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
+
 private:
+    /**
+     * @brief The epsilon in force in @p region_id at @p now_ms.
+     *
+     * Uses its own generator rather than rng_: drawing from the shared stream would shift every
+     * subsequent key and category draw, changing results that have nothing to do with clocks.
+     * The sawtooth form draws nothing at all.
+     */
+    double SampleClockUncertaintyMs(uint32_t region_id, double now_ms) const {
+        if (environment.clock_uncertainty_ms_epsilon.empty()) {
+            throw std::runtime_error("Workload '" + name + "' has no clock uncertainty distribution");
+        }
+        double epsilon = environment.clock_uncertainty_ms_epsilon.EpsilonAt(region_id, now_ms,
+                                                                            clock_uncertainty_rng_);
+        if (clock_trace_) clock_trace_->Record(region_id, now_ms, epsilon);
+        return epsilon;
+    }
+
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
+    /// Independent of rng_ so that sampling epsilon cannot perturb key generation. Seeded off the
+    /// workload seed, so a run stays reproducible.
+    mutable std::mt19937 clock_uncertainty_rng_;
+    mutable std::mt19937 home_region_rng_;
+    /// Shared with every copy of this workload, so the simulator's copy logs into it too.
+    sim_core::ClockSampleTracePtr clock_trace_;
 
     void init_distribution() {
         std::vector<double> weights;
@@ -253,5 +333,11 @@ private:
             weights.push_back(1.0);
         }
         dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
+
+        if (environment.clock_uncertainty_ms_epsilon.empty()) {
+            throw std::invalid_argument(
+                "Workload '" + name + "' has no clock_uncertainty_ms_epsilon: the environment is "
+                "mandatory for Spanner and must not be defaulted");
+        }
     }
 };

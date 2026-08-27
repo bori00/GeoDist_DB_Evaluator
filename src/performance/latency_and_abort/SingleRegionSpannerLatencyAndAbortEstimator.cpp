@@ -163,7 +163,11 @@ SpannerPhaseLatencies SingleRegionSpannerLatencyAndAbortEstimator::GetPhaseLaten
 
 std::vector<double> SingleRegionSpannerLatencyAndAbortEstimator::GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
     SpannerPhaseLatencies phases = GetPhaseLatencies(txn_type);
-    return {phases.no_locks_phase_1, phases.only_read_locks, phases.read_write_locks, phases.no_locks_phase_2};
+    // Same trailing phase as SpannerNetworkingOnly, so consumers read min_time_since_t_latest from
+    // the same slot for either model. A single-region deployment commits locally, so nothing has
+    // necessarily elapsed since t_latest was taken and the constant is 0.
+    return {phases.no_locks_phase_1, phases.only_read_locks, phases.read_write_locks, phases.no_locks_phase_2,
+            0.0};
 }
 
 } // namespace performance

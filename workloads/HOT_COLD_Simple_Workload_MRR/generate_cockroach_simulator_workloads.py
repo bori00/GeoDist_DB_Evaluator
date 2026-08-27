@@ -33,7 +33,7 @@ def main():
         print(f"Warning: Phase latencies CSV file '{csv_filepath}' not found. Using default phase latencies (0.0, 0.0, 0.0, 0.0).")
 
     # Output directory for CockroachDB simulation workloads
-    output_dir = os.path.join(project_root, "cockroach_simulation", "HOT_COLD_SIMPLE_WORKLOAD_MRR", "no_clock_error")
+    output_dir = os.path.join(project_root, "simulations", "cockroach", "HOT_COLD_SIMPLE_WORKLOAD_MRR")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
@@ -79,7 +79,6 @@ def main():
                         "write_intent_stored": p2,
                         "no_contention_phase_2": p3,
                         "home_region_id": r,
-                        "is_random_home_region": False,
                         "access_patterns": [
                             {
                                 "type": "regional",
@@ -112,8 +111,7 @@ def main():
                     "read_timestamp_marked": p1,
                     "write_intent_stored": p2,
                     "no_contention_phase_2": p3,
-                    "home_region_id": 0,
-                    "is_random_home_region": True,
+                    "home_region_id": "random",
                     "access_patterns": [
                         {
                             "type": "global",
@@ -137,8 +135,7 @@ def main():
                     "read_timestamp_marked": p1,
                     "write_intent_stored": p2,
                     "no_contention_phase_2": p3,
-                    "home_region_id": 0,
-                    "is_random_home_region": True,
+                    "home_region_id": "random",
                     "access_patterns": [
                         {
                             "type": "global",

@@ -21,6 +21,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 0.0,
       "sent_remotely_pct": 0.6666666666666666,
       "access_patterns": [
         {
@@ -52,6 +53,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 0.0,
       "sent_remotely_pct": 0.6666666666666666,
       "access_patterns": [
         {
@@ -83,6 +85,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 0.0,
       "sent_remotely_pct": 0.6666666666666666,
       "access_patterns": [
         {
@@ -114,6 +117,7 @@
       "no_locks_1_latency_ms": 6.0,
       "read_only_locks_latency_ms": 6.0,
       "read_write_locks_latency_ms": 206.0,
+      "min_time_since_t_latest_ms": 0.0,
       "sent_remotely_pct": 0.6666666666666666,
       "access_patterns": [
         {

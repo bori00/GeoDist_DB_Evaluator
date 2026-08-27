@@ -279,4 +279,38 @@ TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, SpannerCaresAboutBothRea
     EXPECT_FALSE(cat_a == cat_c);
 }
 
+// The 0.5 WRTT is the 2PC vote from the other Paxos leaders, and only written shards are 2PC
+// participants -- so the write distribution decides it on its own. Reading across regions while
+// writing within one leaves a single participant and therefore no vote to wait for.
+TEST(SpannerNetworkingOnlyLatencyAndAbortEstimatorTest, MinTimeSinceTLatestFollowsTheWriteDistribution) {
+    const Environment& env = kDefaultEnvironment;
+    const double wrtt = env.kWRTTMs;
+    auto min_time = [&env](TxnDataDistribution::Value read, TxnDataDistribution::Value write,
+                           TransactionDataReplication::Value replication) {
+        TxnGeoCategory geo(TxnDataDistribution(read, write), TransactionLocality::Remote, replication);
+        return SpannerNetworkingOnlyLatencyAndAbortEstimator::GetMinTimeSinceTLatestMs(geo, env);
+    };
+
+    // SRR: only the writes matter.
+    EXPECT_DOUBLE_EQ(min_time(TxnDataDistribution::SR, TxnDataDistribution::SR,
+                              TransactionDataReplication::SRR), 0.0);
+    EXPECT_DOUBLE_EQ(min_time(TxnDataDistribution::MR, TxnDataDistribution::MR,
+                              TransactionDataReplication::SRR), 0.5 * wrtt);
+    // Regression: MR reads with SR writes used to fall through to 0.0, because the whole
+    // distribution had to be MR for the check to fire. One participant, so still 0.0 -- but now
+    // for the right reason, and its mirror image below is the case that actually changed.
+    EXPECT_DOUBLE_EQ(min_time(TxnDataDistribution::MR, TxnDataDistribution::SR,
+                              TransactionDataReplication::SRR), 0.0);
+    // Regression: SR reads with MR writes are several participants and must owe the vote.
+    EXPECT_DOUBLE_EQ(min_time(TxnDataDistribution::SR, TxnDataDistribution::MR,
+                              TransactionDataReplication::SRR), 0.5 * wrtt);
+
+    // MRR dominates: the commit log replicates cross-region whatever the writes look like.
+    for (auto read : {TxnDataDistribution::SR, TxnDataDistribution::MR}) {
+        for (auto write : {TxnDataDistribution::SR, TxnDataDistribution::MR}) {
+            EXPECT_DOUBLE_EQ(min_time(read, write, TransactionDataReplication::MRR), wrtt);
+        }
+    }
+}
+
 }

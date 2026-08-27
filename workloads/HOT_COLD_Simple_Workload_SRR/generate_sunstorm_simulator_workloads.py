@@ -7,7 +7,7 @@ def main():
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
     # Output directory for SunStorm simulation workloads (SRR)
-    output_dir = os.path.join(project_root, "sunstorm_simulator", "HOT_COLD_SIMPLE_WORKLOAD_SRR")
+    output_dir = os.path.join(project_root, "simulations", "sunstorm", "HOT_COLD_SIMPLE_WORKLOAD_SRR")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir

@@ -1,0 +1,3 @@
+workload,total_aborts,deadlock_aborts,deadlock_abort_percentage
+simple_workload_10tps_100000hot_50MR,0,0,0
+simple_workload_1000tps_100000hot_50MR,2,0,0

@@ -10,6 +10,28 @@ namespace performance {
 
 
 
+double SpannerNetworkingOnlyLatencyAndAbortEstimator::GetMinTimeSinceTLatestMs(
+    const TxnGeoCategory& geo, const Environment& env) {
+    if (geo.kDataReplication == TransactionDataReplication::MRR) {
+        // if the data is multi-region replicated, then the coordinator leader took at least 1 WRTT to replicate the commit
+        // log after taking the t_latest and before deciding to commit
+        return env.kWRTTMs;
+    }
+    // Writes only: the 0.5 WRTT is the 2PC vote from the other Paxos leaders, and only the shards
+    // being written are 2PC participants. A transaction that reads across regions but writes
+    // within one has a single participant, so no vote has to travel before it can decide.
+    // Tested via .write_value rather than the whole distribution because
+    // TxnDataDistribution::operator==(Value) requires BOTH read and write to match, which would
+    // mean "fully multi-region" and miss the MR-write/SR-read case.
+    if (geo.kDistribution.write_value == TxnDataDistribution::MR) {
+        // we assume SRR here. But even then:
+        // if the Paxos leaders are in multiple regions, then it took at least 0.5 WRTT for the vote of the other leaders
+        // to arrive to the coordinator leader, after the coordinator leader took t_latest and before the coordinator leader deciding to commit
+        return 0.5 * env.kWRTTMs;
+    }
+    return 0.0;
+}
+
 SpannerNetworkingOnlyLatencyCategory::SpannerNetworkingOnlyLatencyCategory(const TxnType& txn_type, const Environment& env)
     : distribution(txn_type.kTxnGeoCategory.kDistribution),
       locality(txn_type.kTxnGeoCategory.kLocality),
@@ -114,7 +136,10 @@ SpannerPhaseLatencies SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLat
 
 std::vector<double> SpannerNetworkingOnlyLatencyAndAbortEstimator::GetPhaseLatenciesForTxn(const TxnType& txn_type) const {
     SpannerPhaseLatencies phases = GetPhaseLatencies(txn_type);
-    return {phases.no_locks_phase_1, phases.only_read_locks, phases.read_write_locks, phases.no_locks_phase_2};
+    // The commit wait consumers need min_time_since_t_latest too, so it rides along as the phase
+    // after the last networking one rather than as a channel of its own.
+    return {phases.no_locks_phase_1, phases.only_read_locks, phases.read_write_locks, phases.no_locks_phase_2,
+            GetMinTimeSinceTLatestMs(txn_type.kTxnGeoCategory, kEnvironment)};
 }
 
 

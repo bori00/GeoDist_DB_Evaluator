@@ -8,15 +8,18 @@
 
 #include "simulations/core/batch/BatchCommon.h"
 #include "simulations/core/utils/PlotScript.h"
+#include "simulations/core/workload/Environment.h"
 
 // Shared batch runner for the transaction-list simulators (2PL, Cockroach).
 //
 // Both evaluate a directory of workloads easiest-first, prune harder ones once
 // an easier one saturates, and export the same six aggregate CSVs plus a
 // per-workload stats file and plot. The protocol differences are the naming
-// below and the workload loader -- Cockroach threads a clock-error distribution
-// (read from config.json) into every Workload construction, which is why the
-// loader is a callable rather than a fixed call.
+// below and the workload loader -- both thread a sim_core::Environment (read from the
+// --environment file) into every Workload construction, which is why the loader is a
+// callable rather than a fixed call. The runner owns the whole command line: it parses,
+// validates and loads the environment once, so a main() is just a naming literal and the
+// one-line loader.
 
 namespace sim_core {
 
@@ -26,20 +29,44 @@ struct FamilyANaming {
     WorkloadNameStyle name_style{WorkloadNameStyle::kFilename};
     std::vector<fs::path> search_prefixes;
     std::string default_workload_dir;
+    /// Whether --environment is mandatory. True for the clock-sensitive simulators (2PL, Cockroach).
+    bool requires_environment{false};
+    /// Y-axis label for the --plot-clock-samples plot: the two simulators sample different
+    /// quantities (Spanner an uncertainty bound, Cockroach a signed error).
+    std::string clock_sample_label{"Clock sample (ms)"};
 };
 
 /**
- * @brief Runs a full batch evaluation.
+ * @brief Runs a full batch evaluation, command line included.
  *
- * @param load_workload Callable (const fs::path&) -> WorkloadT.
+ * Parses and validates argv, loads the environment when the simulator requires one, and only
+ * then starts evaluating. Keeping all of that here means a main() never re-parses the command
+ * line -- ParseBatchCli creates the results directories as a side effect, so it should run once.
+ *
+ * @param load_workload Callable (const fs::path&, const Environment&) -> WorkloadT.
  */
 template <typename WorkloadT, typename SimulatorT, typename LockUtilCalcT, typename LoadWorkloadFn>
 int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWorkloadFn load_workload) {
     BatchCliArgs cli = ParseBatchCli(argc, argv, naming.search_prefixes, naming.default_workload_dir);
     if (!cli.valid) {
-        std::cerr << "Usage: " << argv[0] << " <workload_directory> [results_directory] [--no-plot]\n";
+        std::cerr << BatchCliUsage(argv[0]);
         return 1;
     }
+    if (naming.requires_environment && cli.environment_file.empty()) {
+        std::cerr << "Error: --environment <file> is required.\n\n" << BatchCliUsage(argv[0]);
+        return 1;
+    }
+
+    Environment environment;
+    if (!cli.environment_file.empty()) {
+        try {
+            environment = Environment::LoadFromFile(cli.environment_file.string());
+        } catch (const std::exception& ex) {
+            std::cerr << "Error: " << ex.what() << "\n";
+            return 1;
+        }
+    }
+
     const fs::path workload_dir = cli.workload_dir;
     const fs::path results_dir = cli.results_dir;
     const fs::path plots_dir = cli.plots_dir;
@@ -48,6 +75,14 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     std::cout << naming.label << " batch evaluator\n";
     std::cout << "Target workload directory: " << fs::absolute(workload_dir) << "\n";
     std::cout << "Output results directory: " << fs::absolute(results_dir) << "\n";
+    if (!cli.environment_file.empty()) {
+        std::cout << "Environment file: " << fs::absolute(cli.environment_file) << "\n"
+                  << "  clock_uncertainty_ms_epsilon: "
+                  << environment.clock_uncertainty_ms_epsilon.Describe() << "\n"
+                  << "  clock_error_ms_epsilon: "
+                  << environment.clock_error_ms_epsilon.Describe() << "\n"
+                  << "  clock_max_offset_ms: " << environment.clock_max_offset_ms << "\n";
+    }
 
     const fs::path latency_csv_path = results_dir / "latency_results.csv";
     const fs::path abort_csv_path = results_dir / "abort_results.csv";
@@ -58,9 +93,8 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
     std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(workload_dir)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
-        // config.json carries settings, not a workload.
-        if (entry.path().filename().string().rfind("config", 0) == 0) continue;
+        if (!entry.is_regular_file()) continue;
+        if (!IsWorkloadFile(entry.path(), cli.environment_file)) continue;
         workload_list.push_back(ParseWorkloadParams<WorkloadT>(entry.path(), naming.name_style));
     }
     SortByDifficulty(workload_list);
@@ -90,6 +124,28 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     if (!saturated_workloads.empty()) {
         std::cout << "Loaded " << saturated_workloads.size() << " previously saturated workload parameter(s).\n";
     }
+
+    /// Writes the run's clock trace and plots it per region. Called only when the workload was
+    /// actually simulated: a pruned one draws nothing.
+    auto run_clock_sample_plot = [&](const WorkloadT& workload, const std::string& stem,
+                                     const std::string& workload_key) {
+        const auto& trace = workload.clock_sample_trace();
+        if (!trace || trace->empty()) {
+            std::cout << "[WARNING] No clock samples recorded for " << workload_key << "\n";
+            return;
+        }
+        const fs::path csv_path = plots_dir / (stem + kClockSamplesDataSuffix);
+        const fs::path png_path = plots_dir / (stem + kClockSamplesPngSuffix);
+        trace->ExportCsv(csv_path);
+        fs::path python_exe = ResolvePythonExecutable(workload_dir);
+        fs::path script_path = ResolveClockSamplePlotScript(workload_dir);
+        std::string cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \""
+                        + csv_path.string() + "\" \"" + png_path.string() + "\" \""
+                        + workload_key + "\" --value-label \"" + naming.clock_sample_label + "\"";
+        if (std::system(cmd.c_str()) != 0) {
+            std::cerr << "[WARNING] Clock sample plot generation failed for " << workload_key << "\n";
+        }
+    };
 
     auto run_plot = [&](const fs::path& plot_csv_path, const fs::path& plot_png_path,
                         const std::string& workload_key) {
@@ -131,7 +187,12 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
         }
 
         try {
-            WorkloadT workload = load_workload(params.file_path);
+            WorkloadT workload = load_workload(params.file_path, environment);
+            // Enabled before the simulator is constructed: it takes the workload by value and the
+            // copy shares the log. A pruned workload never runs, so tracing it would record nothing.
+            if (cli.plot_clock_samples && !should_prune) {
+                workload.EnableClockSampleTrace();
+            }
 
             if (should_prune) {
                 std::cout << "\n[SKIP PRUNED] Workload '" << workload_key
@@ -164,6 +225,9 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             if (create_plots) {
                 result.ExportCsvForPlotting(plot_csv_path.string());
                 run_plot(plot_csv_path, plot_png_path, workload_key);
+            }
+            if (cli.plot_clock_samples && !should_prune) {
+                run_clock_sample_plot(workload, stem, workload_key);
             }
 
             existing_workloads.insert(workload_key);

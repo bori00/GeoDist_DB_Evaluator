@@ -232,8 +232,12 @@ public:
 
                     // Request all write locks of the transaction
                     if (txn->write_keys.empty()) {
+                        // The commit wait is served before the locks are released, so it is added
+                        // here rather than at WritePhaseDone -- it extends the lock-holding window
+                        // and therefore stalls conflicting transactions too.
                         events_.push(Event{
-                            current_time_ + txn->category.read_write_locks_latency_ms,
+                            current_time_ + txn->category.read_write_locks_latency_ms
+                                          + txn->commit_wait_penalty_ms,
                             EventType::WritePhaseDone,
                             txn
                         });
@@ -297,7 +301,13 @@ private:
                     ab->write_keys,
                     ab->start_timestamp,
                     ab->category_index,
-                    ab->is_sent_remotely
+                    ab->is_sent_remotely,
+                    // Same client, same gateway: a retry is stamped by the region that stamped the
+                    // aborted attempt, not a freshly drawn one.
+                    ab->home_region_id,
+                    // The retry commits later, under whatever epsilon holds then, so this is a
+                    // fresh draw rather than the aborted attempt's penalty.
+                    workload.SampleCommitWaitPenaltyMs(ab->category, ab->home_region_id, current_time_)
                 );
                 new_txn->attempt_count = ab->attempt_count + 1;
 
@@ -327,8 +337,11 @@ private:
         }
         for (const auto& w_txn : result.write_ready_txns) {
             if (!w_txn->is_aborted) {
+                // Commit wait is held before releasing the locks; see the note at the other
+                // WritePhaseDone scheduling site.
                 events_.push(Event{
-                    current_time_ + w_txn->category.read_write_locks_latency_ms,
+                    current_time_ + w_txn->category.read_write_locks_latency_ms
+                                  + w_txn->commit_wait_penalty_ms,
                     EventType::WritePhaseDone,
                     w_txn
                 });

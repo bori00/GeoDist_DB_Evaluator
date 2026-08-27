@@ -1,0 +1,11 @@
+workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate
+simple_workload_10tps_100000hot_50MR,0,1.95138,1.66667,1.17083
+simple_workload_10tps_100000hot_50MR,1,2.11399,1.66667,1.2684
+simple_workload_10tps_100000hot_50MR,2,1.62615,1.66667,0.975689
+simple_workload_10tps_100000hot_50MR,3,4.30929,5,0.861859
+simple_workload_10tps_100000hot_50MR,total,10.0008,10,1.00008
+simple_workload_1000tps_100000hot_50MR,0,162.4,166.667,0.9744
+simple_workload_1000tps_100000hot_50MR,1,173.4,166.667,1.0404
+simple_workload_1000tps_100000hot_50MR,2,166,166.667,0.996
+simple_workload_1000tps_100000hot_50MR,3,498.4,500,0.9968
+simple_workload_1000tps_100000hot_50MR,total,1000.2,1000,1.0002

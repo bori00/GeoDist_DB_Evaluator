@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+
 // Batch-evaluation helpers shared by all five simulators: workload parameter
 // parsing from the filename, difficulty ordering, monotonic pruning and the
 // resume/skip bookkeeping. The protocol-specific parts (which CSVs exist, how
@@ -38,6 +39,10 @@ inline const std::vector<std::string> kFamilyARequiredCsvs = {
 inline constexpr const char* kPlotDataSuffix = "_plot_data.csv";
 inline constexpr const char* kPlotPngSuffix = "_plot.png";
 
+/// Artifact names for the optional per-region clock sample plot.
+inline constexpr const char* kClockSamplesDataSuffix = "_clock_samples.csv";
+inline constexpr const char* kClockSamplesPngSuffix = "_clock_samples.png";
+
 /// Resolved command line for a batch evaluator.
 ///
 /// All simulators take the same shape: a workload directory, an optional
@@ -47,23 +52,63 @@ struct BatchCliArgs {
     fs::path workload_dir;
     fs::path results_dir;
     fs::path plots_dir;
+    /// Environment (clock settings) file. Mandatory for Spanner and Cockroach, which check it
+    /// themselves; ParseBatchCli only records what was passed.
+    fs::path environment_file;
     bool create_plots{true};
+    /// Off unless --plot-clock-samples is given: the per-region clock trace is a diagnostic,
+    /// not part of a normal batch run's output.
+    bool plot_clock_samples{false};
     bool valid{false};
 };
 
-/// Parses "<workload_dir> [results_dir] [--plot|-p] [--no-plot]".
-/// Plotting is on by default; --no-plot disables it.
+/// Usage string matching ParseBatchCli, for a simulator's error path.
+inline std::string BatchCliUsage(const std::string& program) {
+    return "Usage: " + program +
+           " <workload_directory> [results_directory]\n"
+           "         --environment <file> [--results-dir <dir>] [--plot|-p] [--no-plot]\n"
+           "         [--plot-clock-samples]\n"
+           "\n"
+           "  --results-dir <dir>   Directory for all output CSVs (plots go to <dir>/plots).\n"
+           "                        Defaults to the second positional argument, else the workload\n"
+           "                        directory.\n"
+           "  --plot-clock-samples  Also record every clock sample the run draws and plot it per\n"
+           "                        region into <dir>/plots/<workload>_clock_samples.png.\n"
+           "  --environment <file>  REQUIRED. JSON file holding the clock settings for the run:\n"
+           "                        {\n"
+           "                          \"clock_uncertainty_ms_epsilon\": [ { \"value\": 0.0, \"prob\": 1.0 } ],\n"
+           "                          \"clock_error_ms_epsilon\":       [ { \"value\": 0.0, \"prob\": 1.0 } ],\n"
+           "                          \"clock_max_offset_ms\": 500.0\n"
+           "                        }\n";
+}
+
+/// Parses "<workload_dir> [results_dir] [--results-dir <dir>] [--environment <file>]
+///         [--plot|-p] [--no-plot] [--plot-clock-samples]".
+///
+/// The results directory may be given positionally (second argument, kept for compatibility) or
+/// by --results-dir, which wins when both are present. Plotting is on by default; --no-plot
+/// disables it. An option missing its value invalidates the parse rather than silently
+/// swallowing the next argument.
 inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
                                   const std::vector<fs::path>& search_prefixes,
                                   const std::string& default_workload_dir = "") {
     BatchCliArgs args;
     std::vector<std::string> positionals;
+    std::string results_dir_flag;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--plot" || arg == "-p") {
             args.create_plots = true;
         } else if (arg == "--no-plot") {
             args.create_plots = false;
+        } else if (arg == "--plot-clock-samples" || arg == "--plot_clock_samples") {
+            args.plot_clock_samples = true;
+        } else if (arg == "--results-dir" || arg == "--results_dir") {
+            if (i + 1 >= argc) return args;
+            results_dir_flag = argv[++i];
+        } else if (arg == "--environment" || arg == "--env") {
+            if (i + 1 >= argc) return args;
+            args.environment_file = fs::path(argv[++i]);
         } else if (!arg.empty() && arg[0] != '-') {
             positionals.push_back(arg);
         }
@@ -78,12 +123,35 @@ inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
         return args;
     }
 
-    args.results_dir = (positionals.size() > 1) ? fs::path(positionals[1]) : args.workload_dir;
+    if (!results_dir_flag.empty()) {
+        args.results_dir = fs::path(results_dir_flag);
+    } else if (positionals.size() > 1) {
+        args.results_dir = fs::path(positionals[1]);
+    } else {
+        args.results_dir = args.workload_dir;
+    }
     fs::create_directories(args.results_dir);
     args.plots_dir = args.results_dir / "plots";
     fs::create_directories(args.plots_dir);
     args.valid = true;
     return args;
+}
+
+/// Whether a file in the workload directory is a workload, as opposed to a settings file.
+///
+/// Two kinds of non-workload JSON live alongside workloads: config*.json, and environment files.
+/// Environment files need both checks -- --environment may point at a file inside this directory
+/// (caught by the equivalence check), but a directory also ships its own environment.json that a
+/// run under different clock settings is not pointed at, and that one is only known by name.
+inline bool IsWorkloadFile(const fs::path& path, const fs::path& environment_file) {
+    if (path.extension() != ".json") return false;
+    if (path.filename().string().rfind("config", 0) == 0) return false;
+    if (path.filename() == "environment.json") return false;
+    if (!environment_file.empty() && fs::exists(environment_file) && fs::exists(path) &&
+        fs::equivalent(path, environment_file)) {
+        return false;
+    }
+    return true;
 }
 
 /// Difficulty parameters extracted from a workload's filename (or its JSON).
@@ -96,6 +164,13 @@ struct WorkloadParams {
     bool parsed_valid{false};
 };
 
+/// Reads a workload's difficulty parameters from its filename, which encodes them as
+/// "<prefix>_<tps>tps_<hot>hot_<mr>MR". A name that does not match leaves parsed_valid false,
+/// which excludes the workload from difficulty-based pruning but still evaluates it.
+///
+/// The workload JSON is deliberately not opened as a fallback: the filename is the only place
+/// the multi-region percentage appears, so a JSON probe could never produce a complete set of
+/// parameters anyway.
 template <typename WorkloadT>
 WorkloadParams ParseWorkloadParams(const fs::path& file_path, WorkloadNameStyle name_style = WorkloadNameStyle::kFilename) {
     WorkloadParams params;
@@ -122,15 +197,6 @@ WorkloadParams ParseWorkloadParams(const fs::path& file_path, WorkloadNameStyle 
             } catch (...) {}
         }
     }
-
-    try {
-        WorkloadT wl = WorkloadT::LoadFromJsonFile(file_path.string());
-        params.tps = wl.kTxnPerSecond;
-        if (wl.db.kTables.count("Hot") > 0) {
-            params.hot_keys = static_cast<uint64_t>(wl.db.kTables.at("Hot").kNumKeysPerRegion) * wl.db.kNumRegions;
-        }
-        params.parsed_valid = true;
-    } catch (...) {}
 
     return params;
 }
