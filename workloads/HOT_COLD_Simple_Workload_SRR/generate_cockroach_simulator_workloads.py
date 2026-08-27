@@ -79,7 +79,6 @@ def main():
                         "write_intent_stored": p2,
                         "no_contention_phase_2": p3,
                         "home_region_id": r,
-                        "is_random_home_region": False,
                         "access_patterns": [
                             {
                                 "type": "regional",
@@ -112,8 +111,7 @@ def main():
                     "read_timestamp_marked": p1,
                     "write_intent_stored": p2,
                     "no_contention_phase_2": p3,
-                    "home_region_id": 0,
-                    "is_random_home_region": True,
+                    "home_region_id": "random",
                     "access_patterns": [
                         {
                             "type": "global",
@@ -137,8 +135,7 @@ def main():
                     "read_timestamp_marked": p1,
                     "write_intent_stored": p2,
                     "no_contention_phase_2": p3,
-                    "home_region_id": 0,
-                    "is_random_home_region": True,
+                    "home_region_id": "random",
                     "access_patterns": [
                         {
                             "type": "global",

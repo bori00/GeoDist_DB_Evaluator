@@ -45,6 +45,7 @@ target_sources(sim_core INTERFACE
         simulations/core/workload/KeyGenerator.h
         simulations/core/workload/ValueAndProb.h
         simulations/core/workload/ClockSampleTrace.h
+        simulations/core/workload/HomeRegion.h
         simulations/core/workload/Environment.h)
 
 # ValueAndProb.h parses workload JSON, so sim_core consumers need jsoncpp.
@@ -359,7 +360,8 @@ add_executable(sim_core_tests
         tests/sim_core/EnvironmentTest.cpp
         tests/sim_core/ClockErrorTest.cpp
         tests/sim_core/ClockUncertaintyTest.cpp
-        tests/sim_core/ClockSampleTraceTest.cpp)
+        tests/sim_core/ClockSampleTraceTest.cpp
+        tests/sim_core/HomeRegionTest.cpp)
 
 target_link_libraries(sim_core_tests
         sim_core
