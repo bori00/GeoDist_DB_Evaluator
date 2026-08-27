@@ -581,6 +581,20 @@ public:
                  << s.locks_with_waiters << "," << s.total_waiting_txns << "," << s.avg << ","
                  << s.p90 << "," << s.p99 << "," << s.p100 << "\n";
         }
+
+        // Two whole-run reductions, appended after the time series so the file answers "how deep
+        // did this get overall" without the reader having to aggregate the samples themselves.
+        // They occupy the time column rather than a column of their own, which keeps the row shape
+        // identical and makes them trivially skippable: anything reading the series parses that
+        // column as a number and drops what does not parse.
+        auto write_summary = [&](const char* label, const WaitingQueueStats::Summary& sum) {
+            file << workload_name << "," << label << "," << sum.total_locks << ","
+                 << sum.locks_with_waiters << "," << sum.total_waiting_txns << "," << sum.avg << ","
+                 << sum.p90 << "," << sum.p99 << "," << sum.p100 << "\n";
+        };
+        write_summary("AVG", waiting_queue_stats_.Mean());
+        write_summary("MAX", waiting_queue_stats_.Max());
+
         file.close();
         return true;
     }

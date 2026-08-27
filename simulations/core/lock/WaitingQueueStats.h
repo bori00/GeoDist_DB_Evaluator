@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -77,6 +78,59 @@ public:
         sample.p99 = PercentileOfHistogram(depth_histogram, total_locks, 99.0);
         sample.p100 = PercentileOfHistogram(depth_histogram, total_locks, 100.0);
         samples_.push_back(sample);
+    }
+
+    /// A column-wise reduction over every sample of a run. Doubles throughout, because the mean of
+    /// a count is not itself a count.
+    struct Summary {
+        double total_locks{0.0};
+        double locks_with_waiters{0.0};
+        double total_waiting_txns{0.0};
+        double avg{0.0};
+        double p90{0.0};
+        double p99{0.0};
+        double p100{0.0};
+    };
+
+    /// Column-wise mean over the whole run. All zeros when nothing was sampled.
+    Summary Mean() const {
+        Summary out;
+        if (samples_.empty()) return out;
+        for (const auto& s : samples_) {
+            out.total_locks += static_cast<double>(s.total_locks);
+            out.locks_with_waiters += static_cast<double>(s.locks_with_waiters);
+            out.total_waiting_txns += static_cast<double>(s.total_waiting_txns);
+            out.avg += s.avg;
+            out.p90 += s.p90;
+            out.p99 += s.p99;
+            out.p100 += s.p100;
+        }
+        const double n = static_cast<double>(samples_.size());
+        out.total_locks /= n;
+        out.locks_with_waiters /= n;
+        out.total_waiting_txns /= n;
+        out.avg /= n;
+        out.p90 /= n;
+        out.p99 /= n;
+        out.p100 /= n;
+        return out;
+    }
+
+    /// Column-wise maximum over the whole run. Each column peaks independently -- the row is not
+    /// any single sample, and its p100 is the deepest queue the run ever held.
+    Summary Max() const {
+        Summary out;
+        if (samples_.empty()) return out;
+        for (const auto& s : samples_) {
+            out.total_locks = std::max(out.total_locks, static_cast<double>(s.total_locks));
+            out.locks_with_waiters = std::max(out.locks_with_waiters, static_cast<double>(s.locks_with_waiters));
+            out.total_waiting_txns = std::max(out.total_waiting_txns, static_cast<double>(s.total_waiting_txns));
+            out.avg = std::max(out.avg, s.avg);
+            out.p90 = std::max(out.p90, s.p90);
+            out.p99 = std::max(out.p99, s.p99);
+            out.p100 = std::max(out.p100, s.p100);
+        }
+        return out;
     }
 
     const std::vector<WaitingQueueSample>& samples() const { return samples_; }
