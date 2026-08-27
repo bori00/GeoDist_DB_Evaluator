@@ -22,6 +22,8 @@
 // Templated on the protocol's TxnCategory -- the only type the two simulators
 // do not share. Everything else here was identical between them.
 
+#include "simulations/core/lock/WaitingQueueStats.h"
+
 namespace sim_core {
 
 /// Bucket size in milliseconds for timeline plotting exports.
@@ -251,6 +253,12 @@ public:
     bool GetRestartAbortedTxns() const { return restart_aborted_txns_; }
     double GetArrivalRateTxnsPerSec() const { return arrival_rate_txns_per_sec_; }
     size_t GetTotalAbortsCount() const { return total_aborts_count_; }
+
+    /// Lock-waiting-queue time series. Empty unless the run was asked to collect it.
+    const WaitingQueueStats& GetWaitingQueueStats() const { return waiting_queue_stats_; }
+    /// Set by the simulator after Run(); not a constructor argument, because a pruned workload
+    /// builds a result without ever simulating and has nothing to report.
+    void SetWaitingQueueStats(WaitingQueueStats stats) { waiting_queue_stats_ = std::move(stats); }
     size_t GetDeadlockAbortsCount() const { return deadlock_aborts_count_; }
     double GetDeadlockAbortPercentage() const {
         if (total_aborts_count_ == 0) return 0.0;
@@ -551,6 +559,32 @@ public:
         return true;
     }
 
+    /**
+     * @brief Writes the waiting-queue time series, one row per sample.
+     *
+     * Truncates rather than appends: this is a per-workload time series feeding a per-workload
+     * plot, unlike the aggregate CSVs that collect one row per workload across a whole set.
+     * Returns false and writes nothing when the run collected no samples.
+     */
+    bool ExportWaitingQueueStatsCsv(const std::string& csv_filepath,
+                                    const std::string& workload_name = "") const {
+        if (waiting_queue_stats_.empty()) return false;
+        std::ofstream file(csv_filepath, std::ios::trunc);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open waiting queue CSV file for writing: " << csv_filepath
+                      << std::endl;
+            return false;
+        }
+        file << WaitingQueueStats::CsvHeader() << "\n";
+        for (const auto& s : waiting_queue_stats_.samples()) {
+            file << workload_name << "," << s.time_ms << "," << s.total_locks << ","
+                 << s.locks_with_waiters << "," << s.total_waiting_txns << "," << s.avg << ","
+                 << s.p90 << "," << s.p99 << "," << s.p100 << "\n";
+        }
+        file.close();
+        return true;
+    }
+
     bool ExportStatusCsv(const std::string& csv_filepath, const std::string& workload_name = "") const {
         bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
         std::ofstream file(csv_filepath, std::ios::app);
@@ -651,6 +685,7 @@ private:
     size_t deadlock_aborts_count_{0};
 
     std::vector<CategoryAnalysisResult<TxnCategoryT>> category_results_;
+    WaitingQueueStats waiting_queue_stats_;
 };
 
 }  // namespace sim_core

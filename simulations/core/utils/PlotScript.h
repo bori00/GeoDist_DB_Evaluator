@@ -55,6 +55,10 @@ inline constexpr const char* kPlotScriptRelPath = "simulations/core/scripts/plot
 inline constexpr const char* kClockSamplePlotScriptRelPath =
     "simulations/core/scripts/plot_clock_samples.py";
 
+/// Relative location of the lock waiting-queue plotter, shared by both Family A simulators.
+inline constexpr const char* kWaitingQueuePlotScriptRelPath =
+    "simulations/core/scripts/plot_waiting_queue.py";
+
 /**
  * @brief Locates a script under simulations/core/scripts regardless of the working directory.
  *
@@ -95,6 +99,10 @@ inline std::filesystem::path ResolvePlotScript(const std::filesystem::path& hint
 
 inline std::filesystem::path ResolveClockSamplePlotScript(const std::filesystem::path& hint_dir = {}) {
     return ResolveScript(std::filesystem::path(kClockSamplePlotScriptRelPath), hint_dir);
+}
+
+inline std::filesystem::path ResolveWaitingQueuePlotScript(const std::filesystem::path& hint_dir = {}) {
+    return ResolveScript(std::filesystem::path(kWaitingQueuePlotScriptRelPath), hint_dir);
 }
 
 }  // namespace sim_core

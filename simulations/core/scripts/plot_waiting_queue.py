@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Lock waiting-queue depth over time, one line per metric.
+
+Shared by the 2PL (Spanner) and Cockroach simulators: both sample their per-lock waiting queues on
+the same fixed grid and write the same columns, so the plot is protocol-agnostic and only the
+heading differs.
+
+Reads the CSV a run writes under --export-waiting-queue-stats:
+
+    workload,time_ms,total_locks,locks_with_waiters,total_waiting_txns,avg,p90,p99,p100
+
+The depth metrics (avg/p90/p99/p100) are taken over every lock in the database, uncontended ones
+included, so on a workload that contends on a handful of keys only p100 moves and the rest sit at
+zero. `locks_with_waiters` is drawn alongside for exactly that case -- but on a second axis, since
+it counts locks rather than waiters per lock and typically runs orders of magnitude larger, which
+would flatten the depth metrics into the baseline.
+
+Usage:
+    plot_waiting_queue.py <csv> <output_png> [workload_name] [--protocol TEXT]
+"""
+
+import argparse
+import csv
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+# One fixed colour per metric, so plots from different runs stay comparable at a glance.
+METRICS = [
+    ('p100', '#d62728'),
+    ('p99',  '#ff7f0e'),
+    ('p90',  '#2ca02c'),
+    ('avg',  '#1f77b4'),
+]
+
+
+def read_series(csv_filepath):
+    if not os.path.exists(csv_filepath):
+        print(f"Error: CSV file '{csv_filepath}' does not exist.")
+        sys.exit(1)
+    times, series, locks = [], {name: [] for name, _ in METRICS}, []
+    with open(csv_filepath, 'r', encoding='utf-8', newline='') as f:
+        for row in csv.DictReader(f):
+            try:
+                t = float(row['time_ms'])
+                values = {name: float(row[name]) for name, _ in METRICS}
+                n_locks = float(row['locks_with_waiters'])
+            except (TypeError, ValueError, KeyError):
+                continue
+            times.append(t)
+            locks.append(n_locks)
+            for name, v in values.items():
+                series[name].append(v)
+    return times, series, locks
+
+
+def plot(times, series, locks, output_png, workload_name, protocol):
+    fig, ax = plt.subplots(figsize=(14, 6))
+    for name, colour in METRICS:
+        ax.plot(times, series[name], color=colour, linewidth=1.2, label=name)
+
+    ax.set_xlabel("Simulation time (ms)")
+    ax.set_ylabel("Waiting transactions per lock")
+    ax.grid(True, alpha=0.3)
+    ax.set_ylim(bottom=0)
+
+    ax2 = ax.twinx()
+    ax2.plot(times, locks, color='#9467bd', linewidth=1.0, linestyle='--', alpha=0.7,
+             label='locks with waiters')
+    ax2.set_ylabel("Locks with waiters")
+    ax2.set_ylim(bottom=0)
+
+    title = "Lock waiting queue depth"
+    if protocol:
+        title += f" --- {protocol}"
+    if workload_name:
+        title += f" --- {workload_name}"
+    ax.set_title(title)
+
+    handles, labels = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(handles + h2, labels + l2, loc='upper left', fontsize=9)
+
+    fig.tight_layout()
+    fig.savefig(output_png, dpi=150)
+    plt.close(fig)
+    print(f"Waiting queue plot saved to {output_png}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('csv')
+    parser.add_argument('output_png')
+    parser.add_argument('workload_name', nargs='?', default='')
+    parser.add_argument('--protocol', default='')
+    args = parser.parse_args()
+
+    times, series, locks = read_series(args.csv)
+    if not times:
+        print(f"Error: no waiting queue samples found in '{args.csv}'.")
+        sys.exit(1)
+    plot(times, series, locks, args.output_png, args.workload_name, args.protocol)
+
+
+if __name__ == '__main__':
+    main()

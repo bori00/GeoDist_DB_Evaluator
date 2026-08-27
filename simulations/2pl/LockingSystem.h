@@ -12,6 +12,7 @@
 #include <assert.h>
 #include "simulations/core/workload/Database.h"
 #include "simulations/core/workload/Key.h"
+#include "simulations/core/lock/WaitingQueueStats.h"
 #include "LocksOfKey.h"
 #include "Transaction.h"
 
@@ -43,8 +44,12 @@ public:
                 db.kNumRegions,
                 std::vector<LocksOfKey>(table.kNumKeysPerRegion)
             );
+            total_locks_ += static_cast<size_t>(db.kNumRegions) * table.kNumKeysPerRegion;
         }
     }
+
+    /// Every lock the database declares, contended or not.
+    size_t TotalLockCount() const { return total_locks_; }
 
     LocksOfKey& GetLocksOfKey(const Key& key) {
         auto table_it = locks.find(key.table_name);
@@ -76,6 +81,47 @@ public:
 
     LockState GetLockState(const Key& key) const {
         return GetLocksOfKey(key).state;
+    }
+
+    /**
+     * @brief Histogram of lock queue depth: entry `i` counts the locks holding exactly `i` waiters.
+     *
+     * Covers every lock in the database, so entry 0 is the uncontended majority and the sum is
+     * TotalLockCount(). A histogram rather than one entry per lock because the two are the same
+     * information and this one is a handful of numbers instead of millions.
+     *
+     * Deliberately unprocessed: summarising belongs to sim_core::WaitingQueueStats, so the same
+     * percentile convention serves both simulators and this stays a lock system.
+     *
+     * The depth counted is the queue's own size. Aborted transactions are popped lazily, so a
+     * queue can briefly include entries whose transaction is already gone -- the measurement is
+     * the depth of the structure the simulator maintains, not a filtered view of it.
+     *
+     * Only the non-empty queues are visited: the map holds one LocksOfKey per declared key, which
+     * runs to millions on the larger workloads, so a full scan every 100 ms would cost more than
+     * the simulation itself. `keys_with_waiters_` is the working set -- appended to whenever a
+     * request is queued, and pruned here once a key drains, which keeps it honest without any
+     * bookkeeping on the several paths that pop. Entry 0 is then whatever is left over.
+     *
+     * Read-only as far as the simulation is concerned: it touches no generator and mutates
+     * nothing a transaction can observe, so sampling cannot change a run's results.
+     */
+    std::vector<size_t> GetWaitingQueueDepthHistogram() const {
+        std::vector<size_t> histogram(1, 0);
+        size_t contended = 0;
+        for (auto it = keys_with_waiters_.begin(); it != keys_with_waiters_.end();) {
+            const size_t depth = GetLocksOfKey(*it).waiting_queue.size();
+            if (depth == 0) {
+                it = keys_with_waiters_.erase(it);
+                continue;
+            }
+            if (depth >= histogram.size()) histogram.resize(depth + 1, 0);
+            ++histogram[depth];
+            ++contended;
+            ++it;
+        }
+        histogram[0] = total_locks_ - contended;
+        return histogram;
     }
 
     LockGrantResult GrantLocksIfPossible(const Key& key) {
@@ -184,6 +230,9 @@ public:
             lock_of_key.waiting_queue.push(LockRequest{txn, LockAccessType::Read});
         }
         updated_keys.insert(key);
+        // Working set for SampleWaitingQueues; entries are pruned there once the queue drains,
+        // so nothing has to be removed on the several paths that pop.
+        keys_with_waiters_.insert(key);
 
         auto grant_res = GrantLocksWherePossibleUpdatedKeys();
         grant_res.aborted_txns.insert(grant_res.aborted_txns.end(), aborted_txns.begin(), aborted_txns.end());
@@ -221,6 +270,13 @@ public:
     }
 
 private:
+    /// Keys that have had a waiter queued at some point and may still have one. A superset of the
+    /// truly contended keys, trimmed lazily by SampleWaitingQueues. Mutable because sampling is
+    /// logically a read.
+    mutable std::set<Key, KeyCompare> keys_with_waiters_;
+
+    size_t total_locks_{0};
+
     void ReleaseLocksInternal(const Transaction& txn) {
         // Pass 1: Release read locks
         for (const auto& key : txn.read_keys) {

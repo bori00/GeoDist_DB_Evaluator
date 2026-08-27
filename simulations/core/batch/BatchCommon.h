@@ -43,6 +43,10 @@ inline constexpr const char* kPlotPngSuffix = "_plot.png";
 inline constexpr const char* kClockSamplesDataSuffix = "_clock_samples.csv";
 inline constexpr const char* kClockSamplesPngSuffix = "_clock_samples.png";
 
+/// Artifact names for the optional lock waiting-queue time series.
+inline constexpr const char* kWaitingQueueDataSuffix = "_waiting_queue.csv";
+inline constexpr const char* kWaitingQueuePngSuffix = "_waiting_queue.png";
+
 /// Resolved command line for a batch evaluator.
 ///
 /// All simulators take the same shape: a workload directory, an optional
@@ -59,6 +63,9 @@ struct BatchCliArgs {
     /// Off unless --plot-clock-samples is given: the per-region clock trace is a diagnostic,
     /// not part of a normal batch run's output.
     bool plot_clock_samples{false};
+    /// Off unless --export-waiting-queue-stats is given: sampling every lock queue on a 100 ms
+    /// grid is a diagnostic, and its per-workload CSV is not part of a normal batch run.
+    bool export_waiting_queue_stats{false};
     bool valid{false};
 };
 
@@ -67,13 +74,16 @@ inline std::string BatchCliUsage(const std::string& program) {
     return "Usage: " + program +
            " <workload_directory> [results_directory]\n"
            "         --environment <file> [--results-dir <dir>] [--plot|-p] [--no-plot]\n"
-           "         [--plot-clock-samples]\n"
+           "         [--plot-clock-samples] [--export-waiting-queue-stats]\n"
            "\n"
            "  --results-dir <dir>   Directory for all output CSVs (plots go to <dir>/plots).\n"
            "                        Defaults to the second positional argument, else the workload\n"
            "                        directory.\n"
            "  --plot-clock-samples  Also record every clock sample the run draws and plot it per\n"
            "                        region into <dir>/plots/<workload>_clock_samples.png.\n"
+           "  --export-waiting-queue-stats\n"
+           "                        Also sample lock waiting-queue depth every 100 ms and write\n"
+           "                        <dir>/plots/<workload>_waiting_queue.{csv,png}.\n"
            "  --environment <file>  REQUIRED. JSON file holding the clock settings for the run:\n"
            "                        {\n"
            "                          \"clock_uncertainty_ms_epsilon\": [ { \"value\": 0.0, \"prob\": 1.0 } ],\n"
@@ -103,6 +113,8 @@ inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
             args.create_plots = false;
         } else if (arg == "--plot-clock-samples" || arg == "--plot_clock_samples") {
             args.plot_clock_samples = true;
+        } else if (arg == "--export-waiting-queue-stats" || arg == "--export_waiting_queue_stats") {
+            args.export_waiting_queue_stats = true;
         } else if (arg == "--results-dir" || arg == "--results_dir") {
             if (i + 1 >= argc) return args;
             results_dir_flag = argv[++i];

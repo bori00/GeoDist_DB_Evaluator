@@ -91,6 +91,11 @@ public:
 
     double GetCurrentTime() const { return current_time_; }
 
+    /// Starts recording lock-queue depth every kWaitingQueueCheckIntervalMs. Call before Run().
+    void EnableWaitingQueueSampling() { sample_waiting_queues_ = true; }
+
+    const sim_core::WaitingQueueStats& GetWaitingQueueStats() const { return waiting_queue_stats_; }
+
     // Accessors used by sim_core::ConvergenceDriver.
     double ConvCurrentTime() const { return current_time_; }
     const std::vector<std::shared_ptr<Transaction>>& ConvTransactions() const { return transactions_; }
@@ -138,6 +143,10 @@ public:
             events_.pop();
 
             current_time_ = event.timestamp;
+
+            // Before the event is applied, so the sample describes the state the queues were
+            // actually in at this instant rather than the state after whatever lands on it.
+            SampleWaitingQueuesIfDue(current_time_);
 
             if (current_time_ >= next_check_time_ms) {
                 // 1. Abort Rate Saturation Check (over last check_abort_rate_saturation_ms before t_resolved)
@@ -349,6 +358,31 @@ private:
         }
     }
 
+    /**
+     * @brief Records the lock queues at @p now_ms, if an interval has passed since the last sample.
+     *
+     * The only state the locking system can report is its state right now, so a sample is stamped
+     * with the actual time it was taken and no others are invented for the marks a quiet stretch
+     * skipped over. That makes the series irregular -- one sample in each 100 ms bucket that
+     * contains an event, none in the buckets that do not -- which is what the run can honestly say.
+     *
+     * The next mark is snapped past @p now_ms rather than advanced by one interval, so a long gap
+     * cannot leave the schedule trailing behind the clock.
+     */
+    void SampleWaitingQueuesIfDue(double now_ms) {
+        if (!sample_waiting_queues_) return;
+        if (now_ms < next_waiting_queue_sample_ms_) return;
+        waiting_queue_stats_.AddSample(now_ms, locking_system.GetWaitingQueueDepthHistogram());
+        next_waiting_queue_sample_ms_ =
+            std::floor(now_ms / sim_core::kWaitingQueueCheckIntervalMs) *
+                sim_core::kWaitingQueueCheckIntervalMs +
+            sim_core::kWaitingQueueCheckIntervalMs;
+    }
+
+    bool sample_waiting_queues_{false};
+    double next_waiting_queue_sample_ms_{0.0};
+    sim_core::WaitingQueueStats waiting_queue_stats_;
+
     SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
         double t_completed = GetTCompletedUpTo();
         double t_resolved = GetTResolvedUpTo();
@@ -371,6 +405,7 @@ private:
         }
 
         result.FinalizeAnalysis();
+        result.SetWaitingQueueStats(waiting_queue_stats_);
 
         return result;
     }

@@ -147,6 +147,26 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
         }
     };
 
+    /// Writes the waiting-queue time series and plots one line per metric. Called only for a
+    /// workload that was actually simulated.
+    auto run_waiting_queue_plot = [&](const auto& result, const std::string& stem,
+                                      const std::string& workload_key) {
+        const fs::path csv_path = plots_dir / (stem + kWaitingQueueDataSuffix);
+        const fs::path png_path = plots_dir / (stem + kWaitingQueuePngSuffix);
+        if (!result.ExportWaitingQueueStatsCsv(csv_path.string(), workload_key)) {
+            std::cout << "[WARNING] No waiting queue samples recorded for " << workload_key << "\n";
+            return;
+        }
+        fs::path python_exe = ResolvePythonExecutable(workload_dir);
+        fs::path script_path = ResolveWaitingQueuePlotScript(workload_dir);
+        std::string cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \""
+                        + csv_path.string() + "\" \"" + png_path.string() + "\" \""
+                        + workload_key + "\" --protocol \"" + naming.label + "\"";
+        if (std::system(cmd.c_str()) != 0) {
+            std::cerr << "[WARNING] Waiting queue plot generation failed for " << workload_key << "\n";
+        }
+    };
+
     auto run_plot = [&](const fs::path& plot_csv_path, const fs::path& plot_png_path,
                         const std::string& workload_key) {
         fs::path python_exe = ResolvePythonExecutable(workload_dir);
@@ -206,10 +226,21 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
             // A pruned workload is recorded as saturated without simulating it.
             using ResultT = decltype(std::declval<SimulatorT&>().Run());
+            // A pruned workload is recorded as saturated without simulating it, so it never gets
+            // a simulator -- and therefore never a waiting-queue series either.
+            auto run_simulation = [&]() {
+                SimulatorT simulator(workload);
+                // Set before Run(), which is why the simulator is a named local rather than a
+                // temporary: the flag has to be in place before the first event is processed.
+                if (cli.export_waiting_queue_stats) {
+                    simulator.EnableWaitingQueueSampling();
+                }
+                return simulator.Run();
+            };
             ResultT result = should_prune
                 ? ResultT(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond,
                           workload.categories, /*abort_rate_is_saturated=*/true, /*is_converged=*/false)
-                : SimulatorT(workload).Run();
+                : run_simulation();
 
             LockUtilCalcT lock_calculator(workload);
             auto lock_result = lock_calculator.Calculate();
@@ -228,6 +259,9 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             }
             if (cli.plot_clock_samples && !should_prune) {
                 run_clock_sample_plot(workload, stem, workload_key);
+            }
+            if (cli.export_waiting_queue_stats && !should_prune) {
+                run_waiting_queue_plot(result, stem, workload_key);
             }
 
             existing_workloads.insert(workload_key);

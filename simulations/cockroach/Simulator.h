@@ -10,6 +10,7 @@
 #include "Workload.h"
 #include "SimulationResult.h"
 #include "simulations/core/convergence/ConvergenceDriver.h"
+#include "simulations/core/lock/WaitingQueueStats.h"
 
 /**
  * @brief Discrete simulation event types for CockroachDB transaction processing lifecycle.
@@ -80,6 +81,13 @@ private:
     double max_simulation_time_cutoff_ms{kDefaultMaxSimulationTimeCutoffMs};
     size_t total_aborts_count_{0};
 
+    // Waiting-queue sampling is accepted here so one batch runner can drive both simulators, but
+    // Cockroach does not collect anything yet: its waiters live in the ConcurrencyController's
+    // per-key queues, which still need an equivalent of LockingSystem::SampleWaitingQueues.
+    // Until then the flag is recorded and the sample list stays empty.
+    bool sample_waiting_queues_{false};
+    sim_core::WaitingQueueStats waiting_queue_stats_;
+
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, const Key& key = Key(), uint32_t read_refresh_for_write_count = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
     void CheckAndRunMVCCGarbageCollection();
@@ -111,6 +119,11 @@ public:
     static bool ConvIsAborted(const TxnPtr& txn) { return txn->GetStatus() == TxnStatus::ABORTED; }
     size_t ConvNumCategories() const { return workload_.categories.size(); }
     double ConvCategoryWeight(size_t i) const { return workload_.categories[i].second; }
+
+    /// Accepted for parity with the 2PL simulator; see the note on sample_waiting_queues_.
+    void EnableWaitingQueueSampling() { sample_waiting_queues_ = true; }
+
+    const sim_core::WaitingQueueStats& GetWaitingQueueStats() const { return waiting_queue_stats_; }
 
     // Run simulation with stopping criteria and return SimulationResult
     SimulationResult Run();

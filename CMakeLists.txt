@@ -38,6 +38,7 @@ target_sources(sim_core INTERFACE
         simulations/core/convergence/ConvergenceDriver.h
         simulations/core/latency/LatencyCalculator.h
         simulations/core/lock/LockUtilisationCalculator.h
+        simulations/core/lock/WaitingQueueStats.h
         simulations/core/workload/TxnTableDataAccessPattern.h
         simulations/core/workload/Key.h
         simulations/core/workload/Table.h
@@ -361,7 +362,8 @@ add_executable(sim_core_tests
         tests/sim_core/ClockErrorTest.cpp
         tests/sim_core/ClockUncertaintyTest.cpp
         tests/sim_core/ClockSampleTraceTest.cpp
-        tests/sim_core/HomeRegionTest.cpp)
+        tests/sim_core/HomeRegionTest.cpp
+        tests/sim_core/WaitingQueueStatsTest.cpp)
 
 target_link_libraries(sim_core_tests
         sim_core

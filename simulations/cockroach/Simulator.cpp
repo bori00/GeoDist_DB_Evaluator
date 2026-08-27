@@ -340,6 +340,7 @@ SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_
     }
 
     result.FinalizeAnalysis();
+    result.SetWaitingQueueStats(waiting_queue_stats_);
     return result;
 }
 
