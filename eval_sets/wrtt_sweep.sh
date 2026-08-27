@@ -21,9 +21,17 @@
 # The remaining simulators do not take the flag -- and now reject unknown options rather than
 # ignoring them -- so their rows are left alone.
 #
+# Every row past the lowest WRTT also points --lower-difficulty-status at the next WRTT down, for
+# the same set and the same clock pattern. A longer round trip holds every lock for longer, so it
+# cannot rescue a workload that already saturated at a shorter one -- and confirming that by
+# simulation is exactly what takes hours on the most contended workloads. This only helps if the
+# lower WRTT has actually finished, so run the sweep one WRTT at a time (--only WRTT10ms, then
+# --only WRTT50ms, ...) rather than all at once.
+#
 # Row format, matching EVALUATIONS:
 #   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir | ExtraArgs
 
+# Ascending: each entry's predecessor is the easier run it may prune from.
 _WRTT_VALUES="10 50 100 150 200"
 _WRTT_CLOCK_PATTERNS="no_clock_error clock_pattern_3_2"
 
@@ -38,13 +46,16 @@ Cockroach SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
 "
 
 # The simulators that take no environment file: their results land in the set directory itself.
+# The fourth field is the status file each one writes -- Sunstorm names its own, the others use the
+# common name -- which is what --lower-difficulty-status has to point at.
 _WRTT_PLAIN_SETS="
-DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR
-SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt
-SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts
-Sunstorm SRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR
+DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|status_results.csv
+SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt|status_results.csv
+SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts|status_results.csv
+Sunstorm SRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR|sunstorm_simulation_status.csv
 "
 
+_prev_wrtt=""
 for _wrtt in $_WRTT_VALUES; do
     while IFS="|" read -r _label _bin _set; do
         [ -n "$_label" ] || continue
@@ -56,18 +67,28 @@ for _wrtt in $_WRTT_VALUES; do
                 *)              _pattern_label="clock pattern ${_pattern#clock_pattern_}"
                                 _pattern_label="${_pattern_label//_/.}" ;;
             esac
+            _extra="--export-waiting-queue-stats"
+            if [ -n "$_prev_wrtt" ]; then
+                _extra="$_extra --lower-difficulty-status $SCRIPT_DIR/${_set}_WRTT${_prev_wrtt}ms/$_pattern/status_results.csv"
+            fi
             EVALUATIONS+=(
-                "${_label} WRTT${_wrtt}ms ${_pattern_label}|$_bin|$_dir|$_dir/$_pattern/environment.json|$_dir/$_pattern|--export-waiting-queue-stats"
+                "${_label} WRTT${_wrtt}ms ${_pattern_label}|$_bin|$_dir|$_dir/$_pattern/environment.json|$_dir/$_pattern|$_extra"
             )
         done
     done <<< "$_WRTT_CLOCK_SETS"
 
-    while IFS="|" read -r _label _bin _set; do
+    while IFS="|" read -r _label _bin _set _status_csv; do
         [ -n "$_label" ] || continue
         _dir="$SCRIPT_DIR/${_set}_WRTT${_wrtt}ms"
-        EVALUATIONS+=("${_label} WRTT${_wrtt}ms|$_bin|$_dir||")
+        _extra=""
+        if [ -n "$_prev_wrtt" ]; then
+            _extra="--lower-difficulty-status $SCRIPT_DIR/${_set}_WRTT${_prev_wrtt}ms/$_status_csv"
+        fi
+        EVALUATIONS+=("${_label} WRTT${_wrtt}ms|$_bin|$_dir|||$_extra")
     done <<< "$_WRTT_PLAIN_SETS"
+
+    _prev_wrtt="$_wrtt"
 done
 
-unset _wrtt _label _bin _set _dir _pattern _pattern_label
+unset _wrtt _prev_wrtt _label _bin _set _status_csv _dir _pattern _pattern_label _extra
 unset _WRTT_VALUES _WRTT_CLOCK_PATTERNS _WRTT_CLOCK_SETS _WRTT_PLAIN_SETS

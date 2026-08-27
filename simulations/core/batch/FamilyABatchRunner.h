@@ -125,6 +125,29 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
         std::cout << "Loaded " << saturated_workloads.size() << " previously saturated workload parameter(s).\n";
     }
 
+    // Saturation carried over from an easier setting, in practice a lower WRTT. A longer round trip
+    // holds every lock for longer, so it cannot rescue a workload that already saturated at a
+    // shorter one -- and these are the runs that take hours to confirm what is already known.
+    //
+    // The parameters are parsed against *this* directory: the sets share workload filenames, so the
+    // names line up and the (tps, MR, hot) ordering keeps working across the two runs. Only the
+    // saturated rows are read; the evaluated set is deliberately not merged, or every workload
+    // would be skipped as already done.
+    if (!cli.lower_difficulty_status.empty()) {
+        if (!fs::exists(cli.lower_difficulty_status)) {
+            std::cerr << "Error: --lower-difficulty-status file does not exist: "
+                      << cli.lower_difficulty_status << "\n";
+            return 1;
+        }
+        std::vector<WorkloadParams> easier_saturated =
+            LoadSaturatedWorkloadsFromStatusCsv<WorkloadT>(workload_dir, cli.lower_difficulty_status,
+                                                           naming.name_style);
+        std::cout << "Loaded " << easier_saturated.size() << " saturated workload parameter(s) from "
+                  << fs::absolute(cli.lower_difficulty_status) << "\n";
+        saturated_workloads.insert(saturated_workloads.end(), easier_saturated.begin(),
+                                   easier_saturated.end());
+    }
+
     /// Writes the run's clock trace and plots it per region. Called only when the workload was
     /// actually simulated: a pruned one draws nothing.
     auto run_clock_sample_plot = [&](const WorkloadT& workload, const std::string& stem,

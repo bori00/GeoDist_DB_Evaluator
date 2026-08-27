@@ -199,6 +199,8 @@ struct FamilyBCliArgs {
     fs::path input_path;
     fs::path out_csv;      ///< Empty unless given explicitly as the second positional.
     fs::path results_dir;  ///< Empty unless --results-dir was given.
+    /// Status CSV of the same workloads under an easier setting, typically a lower WRTT.
+    fs::path lower_difficulty_status;
     bool valid{false};
 };
 
@@ -213,6 +215,12 @@ inline FamilyBCliArgs ParseFamilyBCli(int argc, char* argv[], const std::string&
                 return args;
             }
             args.results_dir = fs::path(argv[++i]);
+        } else if (arg == "--lower-difficulty-status" || arg == "--lower_difficulty_status") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --lower-difficulty-status needs a file.\n";
+                return args;
+            }
+            args.lower_difficulty_status = fs::path(argv[++i]);
         } else if (!arg.empty() && arg[0] == '-') {
             // Rejected rather than ignored: a silently swallowed flag is what caused the bug this
             // parser exists to fix.
@@ -238,7 +246,7 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
     if (!cli.valid) {
         std::cout << "Usage: " << argv[0]
                   << " <workload_json_path_or_dir> [output_csv_path] [--results-dir <dir>]"
-                  << std::endl;
+                  << " [--lower-difficulty-status <file>]" << std::endl;
         return 1;
     }
 
@@ -266,6 +274,25 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
         ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated<WorkloadT>(input_path, out_status_csv);
         std::set<std::string> evaluated_workloads = existing_info.evaluated_workloads;
         std::vector<WorkloadParams> saturated_workloads = existing_info.saturated_workloads;
+
+        // Saturation carried over from an easier setting, in practice a lower WRTT: a longer round
+        // trip cannot rescue a workload that already saturated at a shorter one. Only the saturated
+        // rows are taken -- merging that file's evaluated set would skip everything instead.
+        if (!cli.lower_difficulty_status.empty()) {
+            if (!fs::exists(cli.lower_difficulty_status)) {
+                std::cerr << "Error: --lower-difficulty-status file does not exist: "
+                          << cli.lower_difficulty_status << std::endl;
+                return 1;
+            }
+            ExistingStatusInfo easier =
+                LoadExistingStatusAndSaturated<WorkloadT>(input_path, cli.lower_difficulty_status);
+            std::cout << "Loaded " << easier.saturated_workloads.size()
+                      << " saturated workload parameter(s) from "
+                      << fs::absolute(cli.lower_difficulty_status) << std::endl;
+            saturated_workloads.insert(saturated_workloads.end(),
+                                       easier.saturated_workloads.begin(),
+                                       easier.saturated_workloads.end());
+        }
 
         if (!evaluated_workloads.empty()) {
             std::cout << "Loaded previously evaluated workload(s) ("

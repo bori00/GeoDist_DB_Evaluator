@@ -66,6 +66,9 @@ struct BatchCliArgs {
     /// Off unless --export-waiting-queue-stats is given: sampling every lock queue on a 100 ms
     /// grid is a diagnostic, and its per-workload CSV is not part of a normal batch run.
     bool export_waiting_queue_stats{false};
+    /// Status CSV of the same workloads evaluated under an easier setting -- in practice a lower
+    /// WRTT. Empty unless --lower-difficulty-status is given. See LoadSaturatedWorkloadsFromStatusCsv.
+    fs::path lower_difficulty_status;
     bool valid{false};
 };
 
@@ -75,6 +78,7 @@ inline std::string BatchCliUsage(const std::string& program) {
            " <workload_directory> [results_directory]\n"
            "         --environment <file> [--results-dir <dir>] [--plot|-p] [--no-plot]\n"
            "         [--plot-clock-samples] [--export-waiting-queue-stats]\n"
+           "         [--lower-difficulty-status <file>]\n"
            "\n"
            "  --results-dir <dir>   Directory for all output CSVs (plots go to <dir>/plots).\n"
            "                        Defaults to the second positional argument, else the workload\n"
@@ -84,6 +88,11 @@ inline std::string BatchCliUsage(const std::string& program) {
            "  --export-waiting-queue-stats\n"
            "                        Also sample lock waiting-queue depth every 100 ms and write\n"
            "                        <dir>/plots/<workload>_waiting_queue.{csv,png}.\n"
+           "  --lower-difficulty-status <file>\n"
+           "                        status_results.csv of the same workloads under an easier\n"
+           "                        setting, typically a lower WRTT. Anything saturated there is\n"
+           "                        pruned here without simulating: raising the round-trip time\n"
+           "                        cannot make a workload easier.\n"
            "  --environment <file>  REQUIRED. JSON file holding the clock settings for the run:\n"
            "                        {\n"
            "                          \"clock_uncertainty_ms_epsilon\": [ { \"value\": 0.0, \"prob\": 1.0 } ],\n"
@@ -115,6 +124,9 @@ inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
             args.plot_clock_samples = true;
         } else if (arg == "--export-waiting-queue-stats" || arg == "--export_waiting_queue_stats") {
             args.export_waiting_queue_stats = true;
+        } else if (arg == "--lower-difficulty-status" || arg == "--lower_difficulty_status") {
+            if (i + 1 >= argc) return args;
+            args.lower_difficulty_status = fs::path(argv[++i]);
         } else if (arg == "--results-dir" || arg == "--results_dir") {
             if (i + 1 >= argc) return args;
             results_dir_flag = argv[++i];
