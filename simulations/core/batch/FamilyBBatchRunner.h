@@ -186,22 +186,80 @@ inline bool IsWorkloadEvaluated(const WorkloadParams& params, const std::set<std
            evaluated_workloads.count(params.file_path.stem().string()) > 0;
 }
 
+/**
+ * @brief Where a Family B run writes its three aggregate CSVs.
+ *
+ * `--results-dir` used to be read as the second positional, so simulation_evals.sh -- which passes
+ * it to every simulator -- had the literal string "--results-dir" taken as the output path. Its
+ * parent is empty, so all three CSVs landed in the working directory instead of the evaluation's
+ * own. Two runs over different workload sets then shared one status file, and because the sets use
+ * identical workload filenames, the second run skipped everything as already evaluated.
+ */
+struct FamilyBCliArgs {
+    fs::path input_path;
+    fs::path out_csv;      ///< Empty unless given explicitly as the second positional.
+    fs::path results_dir;  ///< Empty unless --results-dir was given.
+    bool valid{false};
+};
+
+inline FamilyBCliArgs ParseFamilyBCli(int argc, char* argv[], const std::string& abort_results_csv) {
+    FamilyBCliArgs args;
+    std::vector<std::string> positionals;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--results-dir" || arg == "--results_dir") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --results-dir needs a directory.\n";
+                return args;
+            }
+            args.results_dir = fs::path(argv[++i]);
+        } else if (!arg.empty() && arg[0] == '-') {
+            // Rejected rather than ignored: a silently swallowed flag is what caused the bug this
+            // parser exists to fix.
+            std::cerr << "Error: unknown option '" << arg << "'\n";
+            return args;
+        } else {
+            positionals.push_back(arg);
+        }
+    }
+    if (positionals.empty()) return args;
+
+    args.input_path = fs::path(positionals[0]);
+    if (positionals.size() > 1) args.out_csv = fs::path(positionals[1]);
+    (void)abort_results_csv;
+    args.valid = true;
+    return args;
+}
+
 template <typename WorkloadT, typename SimulatorT>
 int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
     std::cout << naming.label << " Batch Evaluator Initialized." << std::endl;
-    if (argc <= 1) {
-        std::cout << "Usage: " << argv[0] << " <workload_json_path_or_dir> [output_csv_path]" << std::endl;
+    FamilyBCliArgs cli = ParseFamilyBCli(argc, argv, naming.abort_results_csv);
+    if (!cli.valid) {
+        std::cout << "Usage: " << argv[0]
+                  << " <workload_json_path_or_dir> [output_csv_path] [--results-dir <dir>]"
+                  << std::endl;
         return 1;
     }
 
-    fs::path input_path = argv[1];
+    fs::path input_path = cli.input_path;
     if (!fs::exists(input_path)) {
         std::cerr << "Error: Input path does not exist: " << input_path << std::endl;
         return 1;
     }
+    if (!cli.results_dir.empty()) {
+        fs::create_directories(cli.results_dir);
+    }
+
+    /// The explicit CSV path wins, then --results-dir, then the directory the workloads live in.
+    auto resolve_out_csv = [&](const fs::path& default_dir) {
+        if (!cli.out_csv.empty()) return cli.out_csv;
+        if (!cli.results_dir.empty()) return cli.results_dir / naming.abort_results_csv;
+        return default_dir / naming.abort_results_csv;
+    };
 
     if (fs::is_directory(input_path)) {
-        fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path / naming.abort_results_csv);
+        fs::path out_csv = resolve_out_csv(input_path);
         fs::path out_status_csv = out_csv.parent_path() / naming.status_results_csv;
         fs::path out_latency_csv = out_csv.parent_path() / naming.latency_results_csv;
 
@@ -269,7 +327,7 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
             }
         }
     } else {
-        fs::path out_csv = (argc > 2) ? fs::path(argv[2]) : (input_path.parent_path() / naming.abort_results_csv);
+        fs::path out_csv = resolve_out_csv(input_path.parent_path());
         fs::path out_status_csv = out_csv.parent_path() / naming.status_results_csv;
 
         ExistingStatusInfo existing_info = LoadExistingStatusAndSaturated<WorkloadT>(input_path.parent_path(), out_status_csv);
