@@ -17,9 +17,13 @@ double SpannerNetworkingOnlyLatencyAndAbortEstimator::GetMinTimeSinceTLatestMs(
         // log after taking the t_latest and before deciding to commit
         return env.kWRTTMs;
     }
-    // Note: TxnDataDistribution::operator==(Value) requires BOTH read and write to match, so this
-    // is "fully multi-region", not "multi-region writes".
-    if (geo.kDistribution == TxnDataDistribution::MR) {
+    // Writes only: the 0.5 WRTT is the 2PC vote from the other Paxos leaders, and only the shards
+    // being written are 2PC participants. A transaction that reads across regions but writes
+    // within one has a single participant, so no vote has to travel before it can decide.
+    // Tested via .write_value rather than the whole distribution because
+    // TxnDataDistribution::operator==(Value) requires BOTH read and write to match, which would
+    // mean "fully multi-region" and miss the MR-write/SR-read case.
+    if (geo.kDistribution.write_value == TxnDataDistribution::MR) {
         // we assume SRR here. But even then:
         // if the Paxos leaders are in multiple regions, then it took at least 0.5 WRTT for the vote of the other leaders
         // to arrive to the coordinator leader, after the coordinator leader took t_latest and before the coordinator leader deciding to commit

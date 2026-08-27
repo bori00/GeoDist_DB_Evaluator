@@ -193,7 +193,8 @@ public:
      * Purely a property of the networking a transaction's geo category forces, which is why it
      * lives here rather than in the concurrency-control model that consumes it:
      *   - MRR: at least 1 WRTT, to replicate the commit log cross-region.
-     *   - else fully MR: at least 0.5 WRTT, for the other Paxos leaders' votes to arrive.
+     *   - else MR writes: at least 0.5 WRTT, for the other Paxos leaders' 2PC votes to arrive.
+     *     Writes decide this, not reads: only written shards are 2PC participants.
      *   - else: nothing has necessarily elapsed.
      *
      * Spanner's commit wait must cover the 2*epsilon uncertainty window, so the part of it still
