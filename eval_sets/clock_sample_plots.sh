@@ -14,8 +14,14 @@
 # The four environments are the time-correlated patterns 1.2/2.2/3.2 (sawtooth epsilon,
 # Ornstein-Uhlenbeck error) plus no_clock_error as the flat baseline.
 #
-# Every row passes --plot-clock-samples, which is what makes this set worth running: the batch
-# runner then writes <dir>/plots/<workload>_clock_samples.{csv,png} alongside the usual outputs.
+# Every row passes --plot-clock-samples and --export-waiting-queue-stats, which is what makes this
+# set worth running: the batch runner then writes <dir>/plots/<workload>_clock_samples.{csv,png}
+# and <dir>/plots/<workload>_waiting_queue.{csv,png} alongside the usual outputs.
+#
+# Cockroach accepts --export-waiting-queue-stats but does not collect anything yet, so its rows
+# produce clock-sample plots only and log that no waiting-queue samples were recorded. The flag is
+# passed anyway, so the set starts reporting queues the moment that lands.
+#
 # Note that a workload already present in the CSVs is skipped without simulating, so re-running
 # this set for fresh plots needs --clean.
 #
@@ -33,8 +39,8 @@ for _dir in clock_pattern_1_2 clock_pattern_2_2 clock_pattern_3_2 no_clock_error
         _label="${_label//_/.}"
     fi
     EVALUATIONS+=(
-        "Spanner clock samples ${_label}|$SPANNER_BIN|$_SP_PLOTS/$_dir|$_SP_PLOTS/$_dir/environment.json|$_SP_PLOTS/$_dir|--plot-clock-samples"
-        "Cockroach clock samples ${_label}|$COCKROACH_BIN|$_CR_PLOTS/$_dir|$_CR_PLOTS/$_dir/environment.json|$_CR_PLOTS/$_dir|--plot-clock-samples"
+        "Spanner clock samples ${_label}|$SPANNER_BIN|$_SP_PLOTS/$_dir|$_SP_PLOTS/$_dir/environment.json|$_SP_PLOTS/$_dir|--plot-clock-samples --export-waiting-queue-stats"
+        "Cockroach clock samples ${_label}|$COCKROACH_BIN|$_CR_PLOTS/$_dir|$_CR_PLOTS/$_dir/environment.json|$_CR_PLOTS/$_dir|--plot-clock-samples --export-waiting-queue-stats"
     )
 done
 unset _dir _label _SP_PLOTS _CR_PLOTS
