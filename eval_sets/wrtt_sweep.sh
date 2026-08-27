@@ -15,6 +15,12 @@
 # no_clock_error as the baseline and clock_pattern_3_2 as the largest time-correlated one, which
 # brackets the effect without multiplying the run count by six.
 #
+# Those same rows also pass --export-waiting-queue-stats, so each writes the per-lock wait depth
+# over time to <results dir>/plots/<workload>_waiting_queue.{csv,png}. WRTT changes how long a
+# transaction holds what it holds, so queue depth is the quantity this sweep is really about.
+# The remaining simulators do not take the flag -- and now reject unknown options rather than
+# ignoring them -- so their rows are left alone.
+#
 # Row format, matching EVALUATIONS:
 #   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir | ExtraArgs
 
@@ -51,7 +57,7 @@ for _wrtt in $_WRTT_VALUES; do
                                 _pattern_label="${_pattern_label//_/.}" ;;
             esac
             EVALUATIONS+=(
-                "${_label} WRTT${_wrtt}ms ${_pattern_label}|$_bin|$_dir|$_dir/$_pattern/environment.json|$_dir/$_pattern|"
+                "${_label} WRTT${_wrtt}ms ${_pattern_label}|$_bin|$_dir|$_dir/$_pattern/environment.json|$_dir/$_pattern|--export-waiting-queue-stats"
             )
         done
     done <<< "$_WRTT_CLOCK_SETS"
