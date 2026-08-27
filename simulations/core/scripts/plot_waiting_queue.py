@@ -9,6 +9,10 @@ Reads the CSV a run writes under --export-waiting-queue-stats:
 
     workload,time_ms,total_locks,locks_with_waiters,total_waiting_txns,avg,p90,p99,p100
 
+The file ends with two whole-run reduction rows carrying AVG and MAX in the time column instead of
+a timestamp. They are not part of the series and are skipped here by the same parse that rejects
+any unreadable row.
+
 The depth metrics (avg/p90/p99/p100) are taken over every lock in the database, uncontended ones
 included, so on a workload that contends on a handful of keys only p100 moves and the rest sit at
 zero. `locks_with_waiters` is drawn alongside for exactly that case -- but on a second axis, since
@@ -54,6 +58,8 @@ def read_series(csv_filepath):
                 values = {name: float(row[name]) for name, *_ in METRICS}
                 n_locks = float(row['locks_with_waiters'])
             except (TypeError, ValueError, KeyError):
+                # Also how the trailing AVG/MAX summary rows are dropped: their time column is a
+                # label, not a number.
                 continue
             times.append(t)
             locks.append(n_locks)
