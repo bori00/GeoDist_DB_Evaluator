@@ -212,3 +212,64 @@ TEST_F(SunstormLatencyCalculatorTest, SimulatorIntegrationTest) {
     file.close();
     fs::remove(temp_csv);
 }
+
+// ---------------------------------------------------------------------------
+// Home region: Sunstorm parses the same field, through the same shared helper.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+const char* kSunstormWorkloadJson = R"({
+    "name": "sunstorm_home_region_test_wl",
+    "min_simulation_duration_ms": 1000.0,
+    "txn_per_second": 100.0,
+    "wrtt_ms": 100.0,
+    "num_regions": 3,
+    "restart_aborted_txns": false,
+    "tables": [ { "name": "Hot", "num_keys_per_region": 100 } ],
+    "categories": [
+        {
+            "weight": 1.0,
+            "home_region_id": 0,
+            "access_patterns": [
+                { "type": "global", "table_name": "Hot",
+                  "num_keys_to_read": 1, "num_keys_to_write": 1 }
+            ]
+        }
+    ]
+})";
+
+Json::Value ParseSunstormJson(const std::string& text) {
+    Json::Value root;
+    Json::CharReaderBuilder builder;
+    std::string errs;
+    std::stringstream ss(text);
+    EXPECT_TRUE(Json::parseFromStream(builder, ss, &root, &errs)) << errs;
+    return root;
+}
+
+/// kSunstormWorkloadJson with the home-region field replaced by @p fields.
+Json::Value SunstormJsonWithHomeRegionFields(const std::string& fields) {
+    std::string json = std::string(kSunstormWorkloadJson);
+    const std::string original = R"("home_region_id": 0,)";
+    size_t pos = json.find(original);
+    EXPECT_NE(pos, std::string::npos);
+    json.replace(pos, original.size(), fields);
+    return ParseSunstormJson(json);
+}
+
+TEST(SunstormHomeRegion, BothSupportedFormsLoad) {
+    EXPECT_NO_THROW(Workload::FromJson(SunstormJsonWithHomeRegionFields(R"("home_region_id": 2,)")));
+    EXPECT_NO_THROW(
+        Workload::FromJson(SunstormJsonWithHomeRegionFields(R"("home_region_id": "random",)")));
+}
+
+/// Sunstorm never carried the old pair, but it reads the same field -- so it goes through the
+/// same helper, and the stale spelling has to fail here too rather than be quietly ignored.
+TEST(SunstormHomeRegion, TheOldBooleanSpellingIsRejected) {
+    EXPECT_THROW(Workload::FromJson(SunstormJsonWithHomeRegionFields(
+                     R"("home_region_id": 0, "is_random_home_region": true,)")),
+                 std::runtime_error);
+}
+
+}  // namespace

@@ -27,7 +27,6 @@
       "write_intent_stored": 6.0,
       "no_contention_phase_2": 0.0,
       "home_region_id": 0,
-      "is_random_home_region": false,
       "access_patterns": [
         {
           "type": "regional",
@@ -58,7 +57,6 @@
       "write_intent_stored": 6.0,
       "no_contention_phase_2": 0.0,
       "home_region_id": 1,
-      "is_random_home_region": false,
       "access_patterns": [
         {
           "type": "regional",
@@ -89,7 +87,6 @@
       "write_intent_stored": 6.0,
       "no_contention_phase_2": 0.0,
       "home_region_id": 2,
-      "is_random_home_region": false,
       "access_patterns": [
         {
           "type": "regional",
@@ -119,8 +116,7 @@
       "read_timestamp_marked": 112.0,
       "write_intent_stored": 56.0,
       "no_contention_phase_2": 0.0,
-      "home_region_id": 0,
-      "is_random_home_region": true,
+      "home_region_id": "random",
       "access_patterns": [
         {
           "type": "global",
