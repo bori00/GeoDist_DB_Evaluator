@@ -15,6 +15,7 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/workload/ClockSampleTrace.h"
 #include "simulations/core/workload/Environment.h"
 
 class Workload {
@@ -294,8 +295,20 @@ public:
     /// @param now_ms Current simulation time. Must not precede this region's previous sample.
     double SampleClockError(uint32_t region_id, double now_ms) const {
         // A usable clock is an invariant established by init_distribution().
-        return environment.clock_error_ms_epsilon.Sample(region_id, now_ms, rng_);
+        double error = environment.clock_error_ms_epsilon.Sample(region_id, now_ms, rng_);
+        if (clock_trace_) clock_trace_->Record(region_id, now_ms, error);
+        return error;
     }
+
+    /// Starts logging every clock error this workload samples, for the clock-sample plot.
+    /// Call before the simulator is constructed: the simulator takes the workload by value,
+    /// and that copy shares the log.
+    void EnableClockSampleTrace() {
+        clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>();
+    }
+
+    /// Null unless EnableClockSampleTrace() was called.
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
 
     Transaction GetNextTxn(double start_time) const {
         if (categories.empty()) {
@@ -329,6 +342,8 @@ public:
     }
 
 private:
+    /// Shared with every copy of this workload, so the simulator's copy logs into it too.
+    sim_core::ClockSampleTracePtr clock_trace_;
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{0};

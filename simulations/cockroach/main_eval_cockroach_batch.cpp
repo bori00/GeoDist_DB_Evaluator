@@ -16,6 +16,7 @@ int main(int argc, char* argv[]) {
         /*default_workload_dir=*/"",
         // Cockroach reads its clock error distribution and max clock offset from the environment.
         /*requires_environment=*/true,
+        /*clock_sample_label=*/"Clock error (ms)",
     };
     return sim_core::RunFamilyABatch<Workload, Simulator, LockUtilisationCalculator>(
         argc, argv, naming,

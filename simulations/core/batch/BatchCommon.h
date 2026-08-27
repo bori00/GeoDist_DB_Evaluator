@@ -39,6 +39,10 @@ inline const std::vector<std::string> kFamilyARequiredCsvs = {
 inline constexpr const char* kPlotDataSuffix = "_plot_data.csv";
 inline constexpr const char* kPlotPngSuffix = "_plot.png";
 
+/// Artifact names for the optional per-region clock sample plot.
+inline constexpr const char* kClockSamplesDataSuffix = "_clock_samples.csv";
+inline constexpr const char* kClockSamplesPngSuffix = "_clock_samples.png";
+
 /// Resolved command line for a batch evaluator.
 ///
 /// All simulators take the same shape: a workload directory, an optional
@@ -52,6 +56,9 @@ struct BatchCliArgs {
     /// themselves; ParseBatchCli only records what was passed.
     fs::path environment_file;
     bool create_plots{true};
+    /// Off unless --plot-clock-samples is given: the per-region clock trace is a diagnostic,
+    /// not part of a normal batch run's output.
+    bool plot_clock_samples{false};
     bool valid{false};
 };
 
@@ -60,10 +67,13 @@ inline std::string BatchCliUsage(const std::string& program) {
     return "Usage: " + program +
            " <workload_directory> [results_directory]\n"
            "         --environment <file> [--results-dir <dir>] [--plot|-p] [--no-plot]\n"
+           "         [--plot-clock-samples]\n"
            "\n"
            "  --results-dir <dir>   Directory for all output CSVs (plots go to <dir>/plots).\n"
            "                        Defaults to the second positional argument, else the workload\n"
            "                        directory.\n"
+           "  --plot-clock-samples  Also record every clock sample the run draws and plot it per\n"
+           "                        region into <dir>/plots/<workload>_clock_samples.png.\n"
            "  --environment <file>  REQUIRED. JSON file holding the clock settings for the run:\n"
            "                        {\n"
            "                          \"clock_uncertainty_ms_epsilon\": [ { \"value\": 0.0, \"prob\": 1.0 } ],\n"
@@ -73,7 +83,7 @@ inline std::string BatchCliUsage(const std::string& program) {
 }
 
 /// Parses "<workload_dir> [results_dir] [--results-dir <dir>] [--environment <file>]
-///         [--plot|-p] [--no-plot]".
+///         [--plot|-p] [--no-plot] [--plot-clock-samples]".
 ///
 /// The results directory may be given positionally (second argument, kept for compatibility) or
 /// by --results-dir, which wins when both are present. Plotting is on by default; --no-plot
@@ -91,6 +101,8 @@ inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
             args.create_plots = true;
         } else if (arg == "--no-plot") {
             args.create_plots = false;
+        } else if (arg == "--plot-clock-samples" || arg == "--plot_clock_samples") {
+            args.plot_clock_samples = true;
         } else if (arg == "--results-dir" || arg == "--results_dir") {
             if (i + 1 >= argc) return args;
             results_dir_flag = argv[++i];

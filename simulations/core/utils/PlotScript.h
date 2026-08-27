@@ -51,17 +51,21 @@ inline std::filesystem::path ResolvePythonExecutable(const std::filesystem::path
 /// Relative location of the unified plotting script from the repository root.
 inline constexpr const char* kPlotScriptRelPath = "simulations/core/scripts/plot_simulation.py";
 
+/// Relative location of the per-region clock sample plotter, used by --plot-clock-samples.
+inline constexpr const char* kClockSamplePlotScriptRelPath =
+    "simulations/core/scripts/plot_clock_samples.py";
+
 /**
- * @brief Locates plot_simulation.py regardless of the working directory.
+ * @brief Locates a script under simulations/core/scripts regardless of the working directory.
  *
  * Batch runners are invoked from the repo root, from build/, and from a workload
  * directory, so the script is searched relative to the CWD, to a couple of parent
  * levels, and relative to @p hint_dir (typically the workload directory).
  * Falls back to the plain relative path if nothing matches.
  */
-inline std::filesystem::path ResolvePlotScript(const std::filesystem::path& hint_dir = {}) {
+inline std::filesystem::path ResolveScript(const std::filesystem::path& rel,
+                                           const std::filesystem::path& hint_dir = {}) {
     namespace fs = std::filesystem;
-    const fs::path rel(kPlotScriptRelPath);
 
     std::vector<fs::path> candidates{
         rel,
@@ -83,6 +87,14 @@ inline std::filesystem::path ResolvePlotScript(const std::filesystem::path& hint
         }
     }
     return rel;
+}
+
+inline std::filesystem::path ResolvePlotScript(const std::filesystem::path& hint_dir = {}) {
+    return ResolveScript(std::filesystem::path(kPlotScriptRelPath), hint_dir);
+}
+
+inline std::filesystem::path ResolveClockSamplePlotScript(const std::filesystem::path& hint_dir = {}) {
+    return ResolveScript(std::filesystem::path(kClockSamplePlotScriptRelPath), hint_dir);
 }
 
 }  // namespace sim_core

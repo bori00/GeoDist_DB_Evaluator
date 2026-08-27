@@ -129,7 +129,10 @@ clean_eval_dir() {
 }
 
 # Define evaluations to run sequentially:
-#   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir
+#   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir | ExtraArgs
+#
+# ExtraArgs is optional and word-split, so it carries plain flags only -- no paths with spaces.
+# It exists for diagnostics a normal run should not pay for, such as --plot-clock-samples.
 #
 # Spanner and Cockroach keep their workloads in the set's root folder and put one subfolder per
 # clock pattern beneath it. That subfolder holds the environment file and receives the results,
@@ -170,7 +173,7 @@ fi
 if [ "$LIST_ONLY" -eq 1 ]; then
     echo "Available evaluations:"
     for eval_entry in "${EVALUATIONS[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
         : "${eval_results_dir:=$eval_dir}"
         if [ "$eval_results_dir" = "$eval_dir" ]; then
             printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
@@ -190,7 +193,7 @@ if [ "${#ONLY_FILTERS[@]}" -eq 0 ]; then
     SELECTED=("${EVALUATIONS[@]}")
 else
     for eval_entry in "${EVALUATIONS[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
         : "${eval_results_dir:=$eval_dir}"
         lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
         for pat in "${ONLY_FILTERS[@]}"; do
@@ -205,7 +208,7 @@ else
         lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
         matched=0
         for eval_entry in "${EVALUATIONS[@]}"; do
-            IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+            IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
             : "${eval_results_dir:=$eval_dir}"
             lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
             case "$lname" in *"$lpat"*) matched=1; break ;; esac
@@ -217,7 +220,7 @@ else
     done
     echo "Selected ${#SELECTED[@]} of ${#EVALUATIONS[@]} evaluation(s):"
     for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
         : "${eval_results_dir:=$eval_dir}"
         echo "  - $eval_name"
     done
@@ -227,7 +230,7 @@ fi
 # Validate that every selected evaluation directory exists before doing any work,
 # so a typo fails fast instead of halfway through a multi-hour run.
 for eval_entry in "${SELECTED[@]}"; do
-    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
     : "${eval_results_dir:=$eval_dir}"
     if [ ! -d "$eval_dir" ]; then
         echo "Error: Workload directory for '$eval_name' does not exist: $eval_dir"
@@ -248,7 +251,7 @@ if [ "$DO_CLEAN" -eq 1 ]; then
     # Deduplicate directories: some binaries are used for several eval entries.
     CLEANED_DIRS=""
     for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
         : "${eval_results_dir:=$eval_dir}"
         case " $CLEANED_DIRS " in
             *" $eval_results_dir "*) continue ;;
@@ -308,13 +311,21 @@ mkdir -p "$RUN_DIR"
 # Runs one evaluation and writes its own log and summary fragment. Exported so
 # the worker shells started by xargs can call it.
 run_one_eval() {
-    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$1"
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$1"
     : "${eval_results_dir:=$eval_dir}"
     slug=$(printf '%s' "$eval_name" | tr ' /' '__')
 
     # Workload directory, environment file and results directory are independent parameters, so
     # one workload set can be evaluated under several clock patterns writing to separate folders.
     eval_args=("$eval_dir" --results-dir "$eval_results_dir")
+    # An `if` rather than `[ ... ] && ...`: the latter returns non-zero when the row carries no
+    # extra args, which under `set -e` would abort the whole suite.
+    if [ -n "$eval_extra_args" ]; then
+        # Deliberately unquoted: ExtraArgs is a flag list, and each flag must reach the binary
+        # as its own argument.
+        # shellcheck disable=SC2206
+        eval_args+=($eval_extra_args)
+    fi
     if [ -n "$eval_env" ]; then
         if [ ! -f "$eval_env" ]; then
             echo "  FAILED: $eval_name; environment file not found: $eval_env"
@@ -389,7 +400,7 @@ fi
 # Stitch the fragments together in the declared order, so the summary reads the
 # same whether the run was parallel or sequential.
 for eval_entry in "${SELECTED[@]}"; do
-    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir <<< "$eval_entry"
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
     : "${eval_results_dir:=$eval_dir}"
     slug=$(printf '%s' "$eval_name" | tr ' /' '__')
     [ -f "$RUN_DIR/$slug.summary" ] && cat "$RUN_DIR/$slug.summary" >> "$EVALS_OUTPUT"

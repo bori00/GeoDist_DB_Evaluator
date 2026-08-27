@@ -31,6 +31,9 @@ struct FamilyANaming {
     std::string default_workload_dir;
     /// Whether --environment is mandatory. True for the clock-sensitive simulators (2PL, Cockroach).
     bool requires_environment{false};
+    /// Y-axis label for the --plot-clock-samples plot: the two simulators sample different
+    /// quantities (Spanner an uncertainty bound, Cockroach a signed error).
+    std::string clock_sample_label{"Clock sample (ms)"};
 };
 
 /**
@@ -122,6 +125,28 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
         std::cout << "Loaded " << saturated_workloads.size() << " previously saturated workload parameter(s).\n";
     }
 
+    /// Writes the run's clock trace and plots it per region. Called only when the workload was
+    /// actually simulated: a pruned one draws nothing.
+    auto run_clock_sample_plot = [&](const WorkloadT& workload, const std::string& stem,
+                                     const std::string& workload_key) {
+        const auto& trace = workload.clock_sample_trace();
+        if (!trace || trace->empty()) {
+            std::cout << "[WARNING] No clock samples recorded for " << workload_key << "\n";
+            return;
+        }
+        const fs::path csv_path = plots_dir / (stem + kClockSamplesDataSuffix);
+        const fs::path png_path = plots_dir / (stem + kClockSamplesPngSuffix);
+        trace->ExportCsv(csv_path);
+        fs::path python_exe = ResolvePythonExecutable(workload_dir);
+        fs::path script_path = ResolveClockSamplePlotScript(workload_dir);
+        std::string cmd = "\"" + python_exe.string() + "\" \"" + script_path.string() + "\" \""
+                        + csv_path.string() + "\" \"" + png_path.string() + "\" \""
+                        + workload_key + "\" --value-label \"" + naming.clock_sample_label + "\"";
+        if (std::system(cmd.c_str()) != 0) {
+            std::cerr << "[WARNING] Clock sample plot generation failed for " << workload_key << "\n";
+        }
+    };
+
     auto run_plot = [&](const fs::path& plot_csv_path, const fs::path& plot_png_path,
                         const std::string& workload_key) {
         fs::path python_exe = ResolvePythonExecutable(workload_dir);
@@ -163,6 +188,11 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
         try {
             WorkloadT workload = load_workload(params.file_path, environment);
+            // Enabled before the simulator is constructed: it takes the workload by value and the
+            // copy shares the log. A pruned workload never runs, so tracing it would record nothing.
+            if (cli.plot_clock_samples && !should_prune) {
+                workload.EnableClockSampleTrace();
+            }
 
             if (should_prune) {
                 std::cout << "\n[SKIP PRUNED] Workload '" << workload_key
@@ -195,6 +225,9 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             if (create_plots) {
                 result.ExportCsvForPlotting(plot_csv_path.string());
                 run_plot(plot_csv_path, plot_png_path, workload_key);
+            }
+            if (cli.plot_clock_samples && !should_prune) {
+                run_clock_sample_plot(workload, stem, workload_key);
             }
 
             existing_workloads.insert(workload_key);
