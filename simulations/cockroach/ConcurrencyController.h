@@ -135,4 +135,42 @@ public:
     void GarbageCollectMVCC(double watermark_timestamp);
 
     size_t GetDeadlockAbortsCount() const { return deadlock_aborts_count_; }
+
+    /**
+     * @brief Histogram of per-key wait depth: entry `i` counts the keys with exactly `i` waiters.
+     *
+     * Cockroach has no lock queue to measure, so the analogue of 2PL's waiting queue is the set of
+     * transactions stalled on a key's write intent: `write_dependents_of_` maps the intent holder
+     * to everything blocked behind it, and the key each of those is blocked on. That is the same
+     * quantity in protocol terms -- transactions that cannot proceed until the current holder of
+     * this key finishes -- and it is what the two simulators' plots compare.
+     *
+     * Read stalls are deliberately not counted. A blocked read is tracked per *region* rather than
+     * per key (ReadBlockedTxnInfo::regional_blockers), so it cannot be attributed to one key
+     * without inventing an attribution.
+     *
+     * @param total_keys Every key the database declares. The blocked entries are sparse, so this
+     *        supplies entry 0 -- the keys nobody is waiting on.
+     */
+    std::vector<size_t> GetWaitingQueueDepthHistogram(size_t total_keys) const {
+        std::unordered_map<Key, size_t> waiters_per_key;
+        for (const auto& [blocker, blocked_list] : write_dependents_of_) {
+            for (const auto& blocked : blocked_list) {
+                // Weak: a transaction that has since been destroyed is no longer waiting.
+                if (blocked.txn.expired()) continue;
+                ++waiters_per_key[blocked.key];
+            }
+        }
+
+        std::vector<size_t> histogram(1, 0);
+        size_t contended = 0;
+        for (const auto& [key, depth] : waiters_per_key) {
+            if (depth == 0) continue;
+            if (depth >= histogram.size()) histogram.resize(depth + 1, 0);
+            ++histogram[depth];
+            ++contended;
+        }
+        histogram[0] = (total_keys > contended) ? (total_keys - contended) : 0;
+        return histogram;
+    }
 };

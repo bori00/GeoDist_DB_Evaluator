@@ -18,10 +18,6 @@
 # set worth running: the batch runner then writes <dir>/plots/<workload>_clock_samples.{csv,png}
 # and <dir>/plots/<workload>_waiting_queue.{csv,png} alongside the usual outputs.
 #
-# Cockroach accepts --export-waiting-queue-stats but does not collect anything yet, so its rows
-# produce clock-sample plots only and log that no waiting-queue samples were recorded. The flag is
-# passed anyway, so the set starts reporting queues the moment that lands.
-#
 # Note that a workload already present in the CSVs is skipped without simulating, so re-running
 # this set for fresh plots needs --clean.
 #

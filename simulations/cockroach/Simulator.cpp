@@ -1,3 +1,4 @@
+#include <cmath>
 #include "Simulator.h"
 #include <iostream>
 #include <algorithm>
@@ -9,6 +10,10 @@
 Simulator::Simulator(Workload workload)
     : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
       workload_(std::move(workload)), cc_(workload_.seed) {
+    for (const auto& [table_name, table] : workload_.db.kTables) {
+        total_keys_ += static_cast<size_t>(workload_.db.kNumRegions) * table.kNumKeysPerRegion;
+    }
+
     if (workload_.kTxnPerSecond > 0.0) {
         stability_interval_ms = std::max((100.0 / workload_.kTxnPerSecond) * 1000.0, 5000.0);
     }
@@ -154,6 +159,23 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     }
 }
 
+/**
+ * @brief Records the per-key wait depth at @p now_ms, if an interval has passed since the last one.
+ *
+ * Mirrors the 2PL simulator: one sample per elapsed interval at the actual time it was taken, with
+ * the next mark snapped past the current time so a long gap cannot leave the schedule trailing the
+ * clock. Read-only, so enabling it cannot change a run's results.
+ */
+void Simulator::SampleWaitingQueuesIfDue(double now_ms) {
+    if (!sample_waiting_queues_) return;
+    if (now_ms < next_waiting_queue_sample_ms_) return;
+    waiting_queue_stats_.AddSample(now_ms, cc_.GetWaitingQueueDepthHistogram(total_keys_));
+    next_waiting_queue_sample_ms_ =
+        std::floor(now_ms / sim_core::kWaitingQueueCheckIntervalMs) *
+            sim_core::kWaitingQueueCheckIntervalMs +
+        sim_core::kWaitingQueueCheckIntervalMs;
+}
+
 bool Simulator::Step() {
     if (event_queue_.empty()) {
         return false;
@@ -163,6 +185,11 @@ bool Simulator::Step() {
     event_queue_.pop();
 
     current_time_ms_ = evt.timestamp_ms;
+
+    // Before the event is applied, so the sample describes the state the waits were actually in at
+    // this instant rather than the state after whatever lands on it.
+    SampleWaitingQueuesIfDue(current_time_ms_);
+
     const TxnPtr& txn = evt.txn;
 
     if (txn && txn->GetStatus() == TxnStatus::ABORTED) {

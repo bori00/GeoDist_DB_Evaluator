@@ -81,12 +81,14 @@ private:
     double max_simulation_time_cutoff_ms{kDefaultMaxSimulationTimeCutoffMs};
     size_t total_aborts_count_{0};
 
-    // Waiting-queue sampling is accepted here so one batch runner can drive both simulators, but
-    // Cockroach does not collect anything yet: its waiters live in the ConcurrencyController's
-    // per-key queues, which still need an equivalent of LockingSystem::SampleWaitingQueues.
-    // Until then the flag is recorded and the sample list stays empty.
     bool sample_waiting_queues_{false};
+    double next_waiting_queue_sample_ms_{0.0};
     sim_core::WaitingQueueStats waiting_queue_stats_;
+    /// Every key the database declares, so a sample can report the uncontended ones too. Computed
+    /// once: the concurrency controller's tables are sparse and know only the keys it has touched.
+    size_t total_keys_{0};
+
+    void SampleWaitingQueuesIfDue(double now_ms);
 
     void ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp = 0.0, const Key& key = Key(), uint32_t read_refresh_for_write_count = 0);
     void HandleStatusChange(const TxnStatusChange& change, double event_time_ms);
@@ -120,7 +122,11 @@ public:
     size_t ConvNumCategories() const { return workload_.categories.size(); }
     double ConvCategoryWeight(size_t i) const { return workload_.categories[i].second; }
 
-    /// Accepted for parity with the 2PL simulator; see the note on sample_waiting_queues_.
+    /// Bounds a run that would otherwise go to the default cutoff. The 2PL simulator exposes the
+    /// same knob as a public member; this is the equivalent, used to keep contended tests quick.
+    void SetMaxSimulationTimeCutoffMs(double cutoff_ms) { max_simulation_time_cutoff_ms = cutoff_ms; }
+
+    /// Starts recording per-key wait depth every kWaitingQueueCheckIntervalMs. Call before Run().
     void EnableWaitingQueueSampling() { sample_waiting_queues_ = true; }
 
     const sim_core::WaitingQueueStats& GetWaitingQueueStats() const { return waiting_queue_stats_; }
