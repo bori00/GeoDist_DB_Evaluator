@@ -2,12 +2,18 @@ import os
 import json
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import translator_input
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
-    # Output directory for SunStorm simulation workloads (SRR)
-    output_dir = os.path.join(project_root, "simulations", "sunstorm", "HOT_COLD_SIMPLE_WORKLOAD_SRR")
+    wrtt_ms, output_dir = translator_input.resolve_from_wrtt(
+        sys.argv,
+        output_parent=os.path.join(project_root, "simulations", "sunstorm"),
+        output_name="HOT_COLD_SIMPLE_WORKLOAD_SRR",
+        usage_hint="generate_sunstorm_simulator_workloads.py 50")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
@@ -112,7 +118,7 @@ def main():
             "txn_per_second": float(tps),
             "num_regions": num_regions,
             "restart_aborted_txns": True,
-            "WRTT_ms": 100.0,
+            "WRTT_ms": float(wrtt_ms),
             "read_time_ms": 6.0,
             "write_time_ms": 6.0,
             "compute_time_ms": 6.0,

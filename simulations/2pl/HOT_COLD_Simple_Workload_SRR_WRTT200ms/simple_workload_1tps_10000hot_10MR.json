@@ -1,0 +1,134 @@
+{
+  "name": "simple_workload_1tps_10000hot_10MR",
+  "min_simulation_duration_ms": 10000.0,
+  "txn_per_second": 1.0,
+  "wrtt_ms": 200,
+  "num_regions": 3,
+  "restart_aborted_txns": true,
+  "tables": [
+    {
+      "name": "Hot",
+      "num_keys_per_region": 3333
+    },
+    {
+      "name": "Cold",
+      "num_keys_per_region": 333333
+    }
+  ],
+  "categories": [
+    {
+      "weight": 0.3,
+      "no_locks_1_latency_ms": 6.0,
+      "read_only_locks_latency_ms": 6.0,
+      "read_write_locks_latency_ms": 6.0,
+      "min_time_since_t_latest_ms": 0.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "Hot",
+          "regions": [
+            {
+              "region_id": 0,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        },
+        {
+          "type": "regional",
+          "table_name": "Cold",
+          "regions": [
+            {
+              "region_id": 0,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "weight": 0.3,
+      "no_locks_1_latency_ms": 6.0,
+      "read_only_locks_latency_ms": 6.0,
+      "read_write_locks_latency_ms": 6.0,
+      "min_time_since_t_latest_ms": 0.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "Hot",
+          "regions": [
+            {
+              "region_id": 1,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        },
+        {
+          "type": "regional",
+          "table_name": "Cold",
+          "regions": [
+            {
+              "region_id": 1,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "weight": 0.3,
+      "no_locks_1_latency_ms": 6.0,
+      "read_only_locks_latency_ms": 6.0,
+      "read_write_locks_latency_ms": 6.0,
+      "min_time_since_t_latest_ms": 0.0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "Hot",
+          "regions": [
+            {
+              "region_id": 2,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        },
+        {
+          "type": "regional",
+          "table_name": "Cold",
+          "regions": [
+            {
+              "region_id": 2,
+              "num_keys_to_read": 1,
+              "num_keys_to_write": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "weight": 0.1,
+      "no_locks_1_latency_ms": 106.0,
+      "read_only_locks_latency_ms": 206.0,
+      "read_write_locks_latency_ms": 106.0,
+      "min_time_since_t_latest_ms": 100.0,
+      "access_patterns": [
+        {
+          "type": "global",
+          "table_name": "Hot",
+          "num_keys_to_read": 3,
+          "num_keys_to_write": 3
+        },
+        {
+          "type": "global",
+          "table_name": "Cold",
+          "num_keys_to_read": 3,
+          "num_keys_to_write": 3
+        }
+      ]
+    }
+  ]
+}

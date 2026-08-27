@@ -3,36 +3,34 @@ import json
 import csv
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import translator_input
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
-    # Input CSV filepath can be passed as command line argument or searched in default locations
-    if len(sys.argv) > 1:
-        csv_filepath = os.path.abspath(sys.argv[1])
-    else:
-        csv_filepath = os.path.join(script_dir, "DSQL_latency_phases_results.csv")
-        if not os.path.exists(csv_filepath):
-            csv_filepath = os.path.join(project_root, "workloads", "HOT_COLD_Simple_Workload_MRR", "DSQL_latency_phases_results.csv")
+    csv_filepath, wrtt_ms, output_dir = translator_input.resolve_from_phase_latencies(
+        sys.argv,
+        csv_basename="DSQL_latency_phases_results.csv",
+        output_parent=os.path.join(project_root, "simulations", "dsql"),
+        output_name="HOT_COLD_SIMPLE_WORKLOAD_MRR",
+        usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms")
+
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (pre_commit_decide_ms, post_commit_ms, post_abort_ms)
     phase_latencies = {}
-    if os.path.exists(csv_filepath):
-        print(f"Reading phase latencies from: {csv_filepath}")
-        with open(csv_filepath, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                wl_name = row["workload"]
-                txn_idx = int(row["txn_index"])
-                p0 = float(row["success_latency_phase_0"])
-                p1 = float(row["success_latency_phase_1"])
-                p2 = float(row["success_latency_phase_2"])
-                phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2)
-    else:
-        exit(1)
+    print(f"Reading phase latencies from: {csv_filepath}")
+    with open(csv_filepath, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            wl_name = row["workload"]
+            txn_idx = int(row["txn_index"])
+            p0 = float(row["success_latency_phase_0"])
+            p1 = float(row["success_latency_phase_1"])
+            p2 = float(row["success_latency_phase_2"])
+            phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2)
 
-    # Output directory for DSQL simulation workloads
-    output_dir = os.path.join(project_root, "simulations", "dsql", "HOT_COLD_SIMPLE_WORKLOAD_MRR")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
@@ -148,7 +146,7 @@ def main():
             "txn_per_second": float(tps),
             "num_regions": num_regions,
             "restart_aborted_txns": True,
-            "kWRTTMs": 100.0,
+            "kWRTTMs": float(wrtt_ms),
             "tables": tables,
             "categories": categories
         }

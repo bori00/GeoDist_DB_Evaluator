@@ -3,37 +3,35 @@ import json
 import csv
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import translator_input
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
-    # Input CSV filepath can be passed as command line argument or searched in default locations
-    if len(sys.argv) > 1:
-        csv_filepath = os.path.abspath(sys.argv[1])
-    else:
-        csv_filepath = os.path.join(script_dir, "cockroach_latency_phases_results.csv")
-        if not os.path.exists(csv_filepath):
-            csv_filepath = os.path.join(project_root, "workloads", "HOT_COLD_Simple_Workload_MRR", "cockroach_latency_phases_results.csv")
+    csv_filepath, wrtt_ms, output_dir = translator_input.resolve_from_phase_latencies(
+        sys.argv,
+        csv_basename="cockroach_latency_phases_results.csv",
+        output_parent=os.path.join(project_root, "simulations", "cockroach"),
+        output_name="HOT_COLD_SIMPLE_WORKLOAD_MRR",
+        usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms")
+
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (p0, p1, p2, p3)
     phase_latencies = {}
-    if os.path.exists(csv_filepath):
-        print(f"Reading CockroachDB phase latencies from: {csv_filepath}")
-        with open(csv_filepath, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                wl_name = row["workload"]
-                txn_idx = int(row["txn_index"])
-                p0 = float(row.get("success_latency_phase_0", 0.0))
-                p1 = float(row.get("success_latency_phase_1", 0.0))
-                p2 = float(row.get("success_latency_phase_2", 0.0))
-                p3 = float(row.get("success_latency_phase_3", 0.0))
-                phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2, p3)
-    else:
-        print(f"Warning: Phase latencies CSV file '{csv_filepath}' not found. Using default phase latencies (0.0, 0.0, 0.0, 0.0).")
+    print(f"Reading CockroachDB phase latencies from: {csv_filepath}")
+    with open(csv_filepath, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            wl_name = row["workload"]
+            txn_idx = int(row["txn_index"])
+            p0 = float(row.get("success_latency_phase_0", 0.0))
+            p1 = float(row.get("success_latency_phase_1", 0.0))
+            p2 = float(row.get("success_latency_phase_2", 0.0))
+            p3 = float(row.get("success_latency_phase_3", 0.0))
+            phase_latencies[(wl_name, txn_idx)] = (p0, p1, p2, p3)
 
-    # Output directory for CockroachDB simulation workloads
-    output_dir = os.path.join(project_root, "simulations", "cockroach", "HOT_COLD_SIMPLE_WORKLOAD_MRR")
     os.makedirs(output_dir, exist_ok=True)
 
     # Process all analytical workload JSON files in script_dir
@@ -153,7 +151,7 @@ def main():
             "txn_per_second": float(tps),
             "num_regions": num_regions,
             "restart_aborted_txns": True,
-            "wrtt_ms": 100.0,
+            "wrtt_ms": float(wrtt_ms),
             "max_clock_offset_ms": 500.0,
             "in_region_read_time_ms": 6.0,
             "in_region_write_time_ms": 6.0,

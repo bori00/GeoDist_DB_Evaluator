@@ -1,0 +1,7 @@
+table_name,region_id,write_lock_utilisation
+Cold,0,6.00001e-08
+Cold,1,6.00001e-08
+Cold,2,6.00001e-08
+Hot,0,1.20048e-05
+Hot,1,1.20048e-05
+Hot,2,1.20048e-05
