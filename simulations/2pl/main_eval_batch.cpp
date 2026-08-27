@@ -16,6 +16,7 @@ int main(int argc, char* argv[]) {
         /*default_workload_dir=*/"batch_workloads_no_retry",
         // Spanner's commit-wait is driven by TrueTime, so the run's clock settings are mandatory.
         /*requires_environment=*/true,
+        /*clock_sample_label=*/"TrueTime uncertainty epsilon (ms)",
     };
     return sim_core::RunFamilyABatch<Workload, Simulator, LockUtilisationCalculator>(
         argc, argv, naming,

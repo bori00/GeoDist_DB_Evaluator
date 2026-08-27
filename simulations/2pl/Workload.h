@@ -15,6 +15,7 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/workload/ClockSampleTrace.h"
 #include "simulations/core/workload/Environment.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
@@ -286,6 +287,15 @@ public:
         return std::max(0.0, 2.0 * epsilon - category.min_time_since_t_latest_ms);
     }
 
+    /// Starts logging every epsilon this workload samples, for the clock-sample plot.
+    /// Call before the simulator is constructed: the simulator's copy shares the log.
+    void EnableClockSampleTrace() {
+        clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>();
+    }
+
+    /// Null unless EnableClockSampleTrace() was called.
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
+
 private:
     /**
      * @brief The epsilon in force in @p region_id at @p now_ms.
@@ -298,8 +308,10 @@ private:
         if (environment.clock_uncertainty_ms_epsilon.empty()) {
             throw std::runtime_error("Workload '" + name + "' has no clock uncertainty distribution");
         }
-        return environment.clock_uncertainty_ms_epsilon.EpsilonAt(region_id, now_ms,
-                                                                  clock_uncertainty_rng_);
+        double epsilon = environment.clock_uncertainty_ms_epsilon.EpsilonAt(region_id, now_ms,
+                                                                            clock_uncertainty_rng_);
+        if (clock_trace_) clock_trace_->Record(region_id, now_ms, epsilon);
+        return epsilon;
     }
 
     mutable std::mt19937 rng_;
@@ -309,6 +321,8 @@ private:
     /// workload seed, so a run stays reproducible.
     mutable std::mt19937 clock_uncertainty_rng_;
     mutable std::mt19937 home_region_rng_;
+    /// Shared with every copy of this workload, so the simulator's copy logs into it too.
+    sim_core::ClockSampleTracePtr clock_trace_;
 
     void init_distribution() {
         std::vector<double> weights;
