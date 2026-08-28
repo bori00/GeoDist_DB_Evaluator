@@ -1,3 +1,6 @@
 
 # Per-evaluation logs from simulation_evals.sh --jobs
 .eval_logs/
+./simulations/*.png
+simulations/*.png
+*.png
