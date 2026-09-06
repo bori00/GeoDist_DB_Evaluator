@@ -200,7 +200,10 @@ public:
             }
         }
 
-        // Check if currently running txns have a later start_timestamp than requesting txn
+        // Wound-wait: an older transaction aborts the younger holders it actually conflicts
+        // with. A write request conflicts with everything; a read request only with a write
+        // lock, since read locks are shared -- a reader arriving at a key other readers hold is
+        // granted alongside them, so there is nothing to wound.
         if (lock_of_key.state == LockState::Write) {
             if (lock_of_key.current_writer && lock_of_key.current_writer->txn_id != txn->txn_id &&
                 lock_of_key.current_writer->start_timestamp > txn->start_timestamp) {
@@ -209,7 +212,7 @@ public:
                 aborted_txns.push_back(aborted);
                 ReleaseLocksInternal(*aborted);
             }
-        } else if (lock_of_key.state == LockState::Read) {
+        } else if (is_write && lock_of_key.state == LockState::Read) {
             std::vector<std::shared_ptr<Transaction>> readers_to_abort;
             for (const auto& reader : lock_of_key.current_readers) {
                 if (reader->txn_id != txn->txn_id && reader->start_timestamp > txn->start_timestamp) {
