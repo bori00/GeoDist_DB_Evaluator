@@ -45,6 +45,14 @@ public:
     AbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
         AbortMap aborted_txns_map;
 
+        // Ahead of the rw check, as in PostgreSQL: the write race is decided at
+        // the UPDATE, before the serialization check at commit. Only the write
+        // check applies at home -- no read here was speculative.
+        if (!VerifyValidSIWritePerRegion(txn, txn->home_region_id)) {
+            abortTxnInRegion(txn, aborted_txns_map, txn->home_region_id);
+            return aborted_txns_map;
+        }
+
         aborted_txns_map = VerifyNoDangerousStructures(txn, txn->home_region_id);
         if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED) {
             return aborted_txns_map;
@@ -142,7 +150,8 @@ private:
         RegisterReadAttempt(txn, t_now_ms, region_id);
         RegisterWriteAttempt(txn, t_now_ms, region_id);
 
-        if (!VerifyValidAsyncSnapshotPerRegion(txn, region_id)) {
+        if (!VerifyValidAsyncSnapshotPerRegion(txn, region_id) ||
+            !VerifyValidSIWritePerRegion(txn, region_id)) {
             abortTxnInRegion(txn, aborted_txns_map, region_id);
             return;
         }
@@ -169,16 +178,29 @@ private:
         entry.regions.insert(region_id);
     }
 
+    /// The snapshot txn reads @p region_id at. Local regions are read live; remote
+    /// ones are read at the last LSN known when the transaction first touched them.
+    double SnapshotOf(const std::shared_ptr<Transaction>& txn, uint32_t region_id) const {
+        auto it_snap = txn->kRWSetRegionToSnapshot.find(region_id);
+        if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
+            throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(region_id));
+        }
+        return it_snap->second;
+    }
+
+    /**
+     * @brief Validates txn's *reads* in a remote region (paper Sec 4.4.2).
+     *
+     * A remote read was served speculatively from a stale snapshot, so its CSN
+     * must not exceed the LSN it was read at. Home reads are ordinary snapshot
+     * reads, so there is nothing to validate.
+     */
     bool VerifyValidAsyncSnapshotPerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         if (region_id == txn->home_region_id) {
             return true;
         }
 
-        auto it_snap = txn->kRWSetRegionToSnapshot.find(region_id);
-        if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
-            throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(region_id));
-        }
-        double snapshot_time = it_snap->second;
+        const double snapshot_time = SnapshotOf(txn, region_id);
 
         for (const auto& key : txn->read_keys) {
             if (key.region == region_id) {
@@ -189,10 +211,40 @@ private:
             }
         }
 
+        return true;
+    }
+
+    /// True if a transaction other than @p txn holds @p key PREPARED at @p region_id.
+    bool HasPreparedWriter(const LockData& lock_data,
+                           const std::shared_ptr<Transaction>& txn,
+                           uint32_t region_id) const {
+        for (const auto& w : lock_data.writers_local) {
+            if (w != txn && w->status_known_to_region[region_id] == TxnStatus::PREPARED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Validates txn's *writes* in one region: SI first-committer-wins.
+     *
+     * Applies at every region, home included. A key is taken if a writer
+     * committed after txn's snapshot, or if a writer is PREPARED here --
+     * PREPARED cannot be aborted (Sec 3, requirement 3), so the block a row
+     * lock would impose can only end one way. Between two multi-region
+     * transactions this is the wait-die rule of Sec 6.3.4.
+     */
+    bool VerifyValidSIWritePerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        const double snapshot_time = SnapshotOf(txn, region_id);
+
         for (const auto& key : txn->write_keys) {
             if (key.region == region_id) {
                 auto it_lock = lock_table.find(key);
                 if (it_lock != lock_table.end() && it_lock->second.last_write_timestamp > snapshot_time) {
+                    return false;
+                }
+                if (it_lock != lock_table.end() && HasPreparedWriter(it_lock->second, txn, region_id)) {
                     return false;
                 }
             }
