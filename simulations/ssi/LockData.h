@@ -9,6 +9,10 @@ class LockData {
 public:
     std::unordered_set<std::shared_ptr<Transaction>> readers;
     std::unordered_set<std::shared_ptr<Transaction>> writers;
+    /// Commit time of the latest committed writer, for first-committer-wins.
+    /// Monotonic, so the latest one alone answers "did anyone commit after my
+    /// snapshot?". 0.0 means never written.
+    double last_write_timestamp{0.0};
 
     LockData() = default;
 

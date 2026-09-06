@@ -41,7 +41,9 @@ public:
         }
     }
 
-    void readRequest(const std::shared_ptr<Transaction>& txn) {
+    void readRequest(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+        txn->snapshot_timestamp = t_now_ms;
+
         for (const auto& key : txn->read_keys) {
             auto& lock_data = lock_table[key];
 
@@ -90,6 +92,25 @@ public:
     }
 
     /**
+     * @brief First-committer-wins: has txn already lost the race for a key it writes?
+     *
+     * A key is taken if a writer committed after txn's snapshot, or if a writer
+     * is PREPARED -- PREPARED is never aborted, so the block PostgreSQL's row
+     * lock would impose can only end one way.
+     */
+    bool HasLostWriteRace(const std::shared_ptr<Transaction>& txn) const {
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it == lock_table.end()) continue;
+            if (it->second.last_write_timestamp > txn->snapshot_timestamp) return true;
+            for (const auto& w : it->second.writers) {
+                if (w != txn && w->status == TxnStatus::PREPARED) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * @brief Validates txn against its rw-antidependencies and applies aborts.
      *
      * Evaluate-then-apply, in two phases, so the result does not depend on the
@@ -99,12 +120,27 @@ public:
      * i.e. on heap addresses, and so on the process. Phase 1 only reads status,
      * phase 2 only writes, so traversal order is no longer observable.
      *
+     * @param commit_time_ms When txn's writes become durable, i.e. their CSN.
      * @return The transactions aborted, ordered deterministically.
      */
-    std::vector<std::shared_ptr<Transaction>> commitRequest(const std::shared_ptr<Transaction>& txn) {
+    std::vector<std::shared_ptr<Transaction>> commitRequest(const std::shared_ptr<Transaction>& txn,
+                                                            double commit_time_ms) {
         std::vector<std::shared_ptr<Transaction>> aborted_txns;
         if (txn->status == TxnStatus::ABORTED) {
             txn->is_aborted = true;
+            return aborted_txns;
+        }
+
+        // Ahead of the rw check, as in PostgreSQL: the write race is decided at
+        // the UPDATE, before the serialization check at commit. Losing it aborts
+        // txn alone, which resolves the structures txn was in, so no victim of
+        // the rw check is touched.
+        if (HasLostWriteRace(txn)) {
+            txn->status = TxnStatus::ABORTED;
+            txn->is_aborted = true;
+            txn->in_RW_conflicts.clear();
+            releaseLocks(txn);
+            aborted_txns.push_back(txn);
             return aborted_txns;
         }
 
@@ -156,6 +192,13 @@ public:
             b->in_RW_conflicts.clear();
             releaseLocks(b);
             aborted_txns.push_back(b);
+        }
+
+        // Stamped here rather than once durable: PREPARED is never aborted, so the
+        // outcome is already settled, and a transaction whose snapshot falls in
+        // between must still see the real commit time.
+        for (const auto& key : txn->write_keys) {
+            lock_table[key].last_write_timestamp = commit_time_ms;
         }
 
         txn->status = TxnStatus::PREPARED;

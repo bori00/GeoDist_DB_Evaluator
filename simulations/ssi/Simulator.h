@@ -217,7 +217,7 @@ public:
 
                 case EventType::ReadLocksPhase: {
                     auto txn = event.txn;
-                    ssi_manager.readRequest(txn);
+                    ssi_manager.readRequest(txn, current_time_);
 
                     if (txn->status != TxnStatus::ABORTED) {
                         double delay = (workload.read_time_ms / 2.0) + workload.compute_time_ms;
@@ -238,7 +238,8 @@ public:
 
                 case EventType::CommitPhase: {
                     auto txn = event.txn;
-                    auto aborted_txns = ssi_manager.commitRequest(txn);
+                    auto aborted_txns = ssi_manager.commitRequest(
+                        txn, current_time_ + workload.write_time_ms);
 
                     for (const auto& ab : aborted_txns) {
                         if (ab) {
