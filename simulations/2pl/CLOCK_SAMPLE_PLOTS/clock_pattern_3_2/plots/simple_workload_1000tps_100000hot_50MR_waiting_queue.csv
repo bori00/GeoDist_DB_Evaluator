@@ -60,3 +60,5 @@ simple_workload_1000tps_100000hot_50MR.json,5700,1099998,6,6,5.45456e-06,0,0,1
 simple_workload_1000tps_100000hot_50MR.json,5800,1099998,5,5,4.54546e-06,0,0,1
 simple_workload_1000tps_100000hot_50MR.json,5900,1099998,8,8,7.27274e-06,0,0,1
 simple_workload_1000tps_100000hot_50MR.json,6000,1099998,6,6,5.45456e-06,0,0,1
+simple_workload_1000tps_100000hot_50MR.json,AVG,1.1e+06,5.98361,6.03279,5.48436e-06,0,0,1
+simple_workload_1000tps_100000hot_50MR.json,MAX,1.1e+06,11,11,1e-05,0,0,2

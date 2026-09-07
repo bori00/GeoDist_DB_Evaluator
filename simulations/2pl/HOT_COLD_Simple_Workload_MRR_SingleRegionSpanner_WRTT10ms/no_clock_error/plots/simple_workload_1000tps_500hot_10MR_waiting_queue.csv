@@ -17,7 +17,7 @@ simple_workload_1000tps_500hot_10MR.json,1400,1000497,4,5,4.99752e-06,0,0,2
 simple_workload_1000tps_500hot_10MR.json,1500,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_1000tps_500hot_10MR.json,1600,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_1000tps_500hot_10MR.json,1700,1000497,4,4,3.99801e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,1800,1000497,3,4,3.99801e-06,0,0,2
+simple_workload_1000tps_500hot_10MR.json,1800,1000497,5,6,5.99702e-06,0,0,2
 simple_workload_1000tps_500hot_10MR.json,1900,1000497,4,5,4.99752e-06,0,0,2
 simple_workload_1000tps_500hot_10MR.json,2000,1000497,6,6,5.99702e-06,0,0,1
 simple_workload_1000tps_500hot_10MR.json,2100,1000497,4,4,3.99801e-06,0,0,1
@@ -60,15 +60,5 @@ simple_workload_1000tps_500hot_10MR.json,5700,1000497,4,5,4.99752e-06,0,0,2
 simple_workload_1000tps_500hot_10MR.json,5800,1000497,3,3,2.99851e-06,0,0,1
 simple_workload_1000tps_500hot_10MR.json,5900,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_1000tps_500hot_10MR.json,6000,1000497,3,3,2.99851e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,6100,1000497,3,4,3.99801e-06,0,0,2
-simple_workload_1000tps_500hot_10MR.json,6200,1000497,5,5,4.99752e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,6300,1000497,1,1,9.99503e-07,0,0,1
-simple_workload_1000tps_500hot_10MR.json,6400,1000497,3,3,2.99851e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,6500,1000497,4,4,3.99801e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,6600,1000497,1,1,9.99503e-07,0,0,1
-simple_workload_1000tps_500hot_10MR.json,6700,1000497,5,6,5.99702e-06,0,0,2
-simple_workload_1000tps_500hot_10MR.json,6800,1000497,5,6,5.99702e-06,0,0,2
-simple_workload_1000tps_500hot_10MR.json,6900,1000497,6,6,5.99702e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,7000,1000497,2,2,1.99901e-06,0,0,1
-simple_workload_1000tps_500hot_10MR.json,AVG,1.0005e+06,4.01408,4.28169,4.27956e-06,0,0,1.25352
+simple_workload_1000tps_500hot_10MR.json,AVG,1.0005e+06,4.13115,4.39344,4.39126e-06,0,0,1.2459
 simple_workload_1000tps_500hot_10MR.json,MAX,1.0005e+06,8,9,8.99553e-06,0,0,3
