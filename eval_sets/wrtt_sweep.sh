@@ -24,9 +24,10 @@
 # Every row past the lowest WRTT also points --lower-difficulty-status at the next WRTT down, for
 # the same set and the same clock pattern. A longer round trip holds every lock for longer, so it
 # cannot rescue a workload that already saturated at a shorter one -- and confirming that by
-# simulation is exactly what takes hours on the most contended workloads. This only helps if the
-# lower WRTT has actually finished, so run the sweep one WRTT at a time (--only WRTT10ms, then
-# --only WRTT50ms, ...) rather than all at once.
+# simulation is exactly what takes hours on the most contended workloads. That file has to exist,
+# so simulation_evals.sh schedules on the flag itself: a row waits for the one run whose results
+# directory holds the file it names, and starts the moment that run finishes. Nothing waits for a
+# whole WRTT, and the lowest WRTT -- which sets no flag -- waits for nothing at all.
 #
 # Row format, matching EVALUATIONS:
 #   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir | ExtraArgs

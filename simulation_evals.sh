@@ -39,9 +39,12 @@ Options:
                     accepts a comma-separated list. Without it, all run.
   -l, --list        List the evaluation names and exit.
   -j, --jobs N      Run N evaluations concurrently (default 1 = sequential).
-                    Evaluations are independent, so this is safe; workloads
-                    *inside* one evaluation stay sequential, because pruning
-                    depends on the order they are evaluated in.
+                    Scheduling is dependency-driven: a WRTT sweep row prunes
+                    from the WRTT below it, so it starts as soon as that one
+                    run finishes -- not when its whole WRTT does. Every slot a
+                    finishing job frees is refilled at once. Workloads *inside*
+                    one evaluation stay sequential, because pruning depends on
+                    the order they are evaluated in.
                     "-j 0" uses one job per CPU core.
   -h, --help        Show this message.
 
@@ -128,34 +131,26 @@ clean_eval_dir() {
     echo "  Cleaned $removed result file(s) in $dir"
 }
 
-# Define evaluations to run sequentially:
+# Evaluation row format:
 #   Name | Binary | WorkloadDir | EnvironmentFile | ResultsDir | ExtraArgs
 #
 # ExtraArgs is optional and word-split, so it carries plain flags only -- no paths with spaces.
 # It exists for diagnostics a normal run should not pay for, such as --plot-clock-samples.
 #
 # Spanner and Cockroach keep their workloads in the set's root folder and put one subfolder per
-# clock pattern beneath it. That subfolder holds the environment file and receives the results,
-# so the same workloads can be evaluated under several clock settings side by side. Adding a new
-# pattern means adding its subfolder and a row here. The other simulators are not clock-sensitive:
-# they take no environment file and write into their workload directory.
-SPANNER_MRR_DIR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR"
-SPANNER_SRR_DIR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_SRR"
-SPANNER_SR_MRR_DIR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
-COCKROACH_MRR_DIR="$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR"
-COCKROACH_SRR_DIR="$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR"
-
-EVALUATIONS=(
-    "Spanner SRR|$SPANNER_BIN|$SPANNER_SRR_DIR|$SPANNER_SRR_DIR/no_clock_error/environment.json|$SPANNER_SRR_DIR/no_clock_error"
-    "Spanner MRR|$SPANNER_BIN|$SPANNER_MRR_DIR|$SPANNER_MRR_DIR/no_clock_error/environment.json|$SPANNER_MRR_DIR/no_clock_error"
-    "Cockroach SRR|$COCKROACH_BIN|$COCKROACH_SRR_DIR|$COCKROACH_SRR_DIR/no_clock_error/environment.json|$COCKROACH_SRR_DIR/no_clock_error"
-    "Cockroach MRR|$COCKROACH_BIN|$COCKROACH_MRR_DIR|$COCKROACH_MRR_DIR/no_clock_error/environment.json|$COCKROACH_MRR_DIR/no_clock_error"
-    "DSQL MRR|$DSQL_BIN|$SCRIPT_DIR/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR||"
-    "Sunstorm SRR|$SUNSTORM_BIN|$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR||"
-    "SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt||"
-    "SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|$SCRIPT_DIR/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts||"
-    "Spanner SingleRegion MRR|$SPANNER_BIN|$SPANNER_SR_MRR_DIR|$SPANNER_SR_MRR_DIR/no_clock_error/environment.json|$SPANNER_SR_MRR_DIR/no_clock_error"
-)
+# clock pattern beneath it. That subfolder holds the environment file and receives the results, so
+# the same workloads can be evaluated under several clock settings side by side. The other
+# simulators are not clock-sensitive: they take no environment file and write into their workload
+# directory.
+#
+# Nothing is declared here any more. The nine rows that used to be -- Spanner and Cockroach
+# SRR+MRR, Spanner SingleRegion MRR, DSQL MRR, Sunstorm SRR, and the two SSI sets -- named the
+# unsuffixed workload directories, and every one of those is now a symlink to its _WRTT100ms
+# counterpart. They were therefore the WRTT100ms runs under a second name, writing the very same
+# status_results.csv as the sweep's own WRTT100ms rows. eval_sets/wrtt_sweep.sh covers the same
+# ground and, unlike these did, waits for WRTT50ms so it can prune from it. Declare new
+# evaluations as a file in eval_sets/ rather than here.
+EVALUATIONS=()
 
 # Additional evaluation sets live in eval_sets/*.sh, one file per sweep. Each is configuration
 # only: it appends rows to EVALUATIONS in the format above and may use SCRIPT_DIR and the *_BIN
@@ -226,6 +221,61 @@ else
     done
     echo ""
 fi
+
+# A WRTT sweep row passes --lower-difficulty-status pointing at the next WRTT
+# down, and the batch runners treat a missing file as a hard error. So a row
+# must not start before the run that writes that file has finished.
+#
+# The dependency is the flag itself, never the name: a row without it -- every
+# non-sweep evaluation, and the bottom of the sweep, whose rows set no flag --
+# has nothing to wait for and can start at once.
+
+# The directory whose status CSV a row prunes from, empty when it prunes from
+# nothing. ExtraArgs is a flag list, so word splitting is the whole parse.
+dep_dir_of() {
+    local extra="$1" path=""
+    # shellcheck disable=SC2086
+    set -- $extra
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --lower-difficulty-status|--lower_difficulty_status)
+                path="$2"; break ;;
+        esac
+        shift
+    done
+    [ -n "$path" ] || return 0
+    path="$(dirname "$path")"
+    printf '%s' "${path%/}"
+}
+
+# The WRTT a row's name carries, or 0. Only an ordering hint: it puts producers
+# before the rows that prune from them, so a front-to-back scan of SELECTED is a
+# valid order to run in and a sensible order to dispatch in. The gating is done
+# by the dependency graph below, not by this number.
+wrtt_of() {
+    local wrtt
+    wrtt=$(printf '%s' "$1" | sed -n 's/.*WRTT\([0-9][0-9]*\)ms.*/\1/p')
+    printf '%s' "${wrtt:-0}"
+}
+
+# Sort, keeping declaration order inside a group: the index is the tie-breaker,
+# so a stable sort is not required of the platform's sort(1). Rows that prune
+# from nothing sort first, the rest by their WRTT.
+_ordered=()
+while IFS=$'\t' read -r _ _ _row; do
+    _ordered+=("$_row")
+done < <(
+    _idx=0
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        _key=0
+        [ -n "$(dep_dir_of "$eval_extra_args")" ] && _key=$(wrtt_of "$eval_name")
+        printf '%012d\t%06d\t%s\n' "$_key" "$_idx" "$eval_entry"
+        _idx=$((_idx + 1))
+    done | sort -k1,1n -k2,2n
+)
+SELECTED=("${_ordered[@]}")
+unset _ordered _idx _key _row
 
 # Validate that every selected evaluation directory exists before doing any work,
 # so a typo fails fast instead of halfway through a multi-hour run.
@@ -378,24 +428,122 @@ run_one_eval() {
 
     echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count)"
 }
-export -f run_one_eval
-export RUN_DIR
 
 if [ "$JOBS" -gt 1 ]; then
-    PARALLEL_MODE=1; export PARALLEL_MODE
-    # A failing evaluation must fail the script, so check xargs' exit status.
-    if ! printf '%s\n' "${SELECTED[@]}" \
-        | xargs -P "$JOBS" -I{} bash -c 'run_one_eval "$@"' _ {}; then
+    PARALLEL_MODE=1
+
+    # Build the dependency graph: a row's producer is the selected row whose
+    # results directory holds the status CSV that row prunes from. -1 means no
+    # producer -- either the row prunes from nothing, or from a run outside this
+    # selection, whose file has to be on disk already (the runner errors if not).
+    _results_dirs=()
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
+        _results_dirs+=("${eval_results_dir%/}")
+    done
+
+    ROW_PRODUCER=(); ROW_STATE=(); _dep_count=0
+    for _i in "${!SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "${SELECTED[$_i]}"
+        ROW_STATE+=(pending)
+        _dep="$(dep_dir_of "$eval_extra_args")"
+        _producer=-1
+        if [ -n "$_dep" ]; then
+            _dep_count=$((_dep_count + 1))
+            for _j in "${!_results_dirs[@]}"; do
+                if [ "${_results_dirs[$_j]}" = "$_dep" ]; then _producer=$_j; break; fi
+            done
+        fi
+        ROW_PRODUCER+=("$_producer")
+    done
+    echo "$_dep_count of ${#SELECTED[@]} evaluation(s) prune from a lower-difficulty run."
+    echo ""
+
+    # Dispatch loop. A row goes the moment its producer is done, so the slot a
+    # finishing job frees is refilled immediately -- there is no barrier between
+    # WRTTs, only the individual edges. SELECTED is ordered producers-first, so
+    # scanning it front to back prefers the rows that unblock the most work.
+    mkdir -p "$RUN_DIR/rc"
+    declare -A _pid_row=()
+    _failed=0
+
+    while :; do
+        # Reap: a job writes its exit code as its last act, so the file appearing
+        # is what marks it finished. Counting the map, rather than decrementing a
+        # counter, keeps the slot count right even when two land at once.
+        for _pid in "${!_pid_row[@]}"; do
+            _i="${_pid_row[$_pid]}"
+            [ -f "$RUN_DIR/rc/$_i" ] || continue
+            unset "_pid_row[$_pid]"
+            if [ "$(cat "$RUN_DIR/rc/$_i")" -eq 0 ]; then
+                ROW_STATE[$_i]=done
+            else
+                ROW_STATE[$_i]=failed
+                _failed=$((_failed + 1))
+            fi
+        done
+
+        # Start everything that is ready and fits.
+        for _i in "${!SELECTED[@]}"; do
+            [ "${#_pid_row[@]}" -ge "$JOBS" ] && break
+            [ "${ROW_STATE[$_i]}" = pending ] || continue
+
+            _producer="${ROW_PRODUCER[$_i]}"
+            if [ "$_producer" -ge 0 ]; then
+                case "${ROW_STATE[$_producer]}" in
+                    done) ;;
+                    failed|skipped)
+                        # Its input will never be written, and a missing file is a
+                        # hard error in the runner, so do not even try.
+                        IFS="|" read -r eval_name _ <<< "${SELECTED[$_i]}"
+                        echo "  skipped: $eval_name (the run it prunes from did not finish)"
+                        ROW_STATE[$_i]=skipped
+                        continue ;;
+                    *) continue ;;
+                esac
+            fi
+
+            # `|| _rc=$?` so the caller's errexit does not kill the subshell
+            # before it records the status.
+            { _rc=0; run_one_eval "${SELECTED[$_i]}" || _rc=$?; echo "$_rc" > "$RUN_DIR/rc/$_i"; } &
+            _pid_row[$!]=$_i
+            ROW_STATE[$_i]=running
+        done
+
+        _left=0
+        for _state in "${ROW_STATE[@]}"; do
+            case "$_state" in pending|running) _left=$((_left + 1)) ;; esac
+        done
+        [ "$_left" -eq 0 ] && break
+        # Nothing running and nothing startable: only reachable if the graph had
+        # a cycle. Stop rather than spin.
+        [ "${#_pid_row[@]}" -eq 0 ] && break
+
+        # Sleep until at least one job changes state, then loop round to refill.
+        wait -n >/dev/null 2>&1 || true
+    done
+
+    wait
+
+    _skipped=0
+    for _state in "${ROW_STATE[@]}"; do
+        [ "$_state" = skipped ] && _skipped=$((_skipped + 1))
+    done
+    if [ "$_failed" -gt 0 ] || [ "$_skipped" -gt 0 ]; then
         echo ""
-        echo "Error: at least one evaluation failed. Logs are in $RUN_DIR/"
+        echo "Error: $_failed evaluation(s) failed, $_skipped skipped. Logs are in $RUN_DIR/"
         exit 1
     fi
+    unset _pid_row _results_dirs ROW_PRODUCER ROW_STATE _i _j _pid _dep _producer _state _left _rc
 else
-    PARALLEL_MODE=0; export PARALLEL_MODE
+    PARALLEL_MODE=0
+    # One at a time, in the producers-first order established above.
     for eval_entry in "${SELECTED[@]}"; do
         run_one_eval "$eval_entry"
     done
 fi
+echo ""
 
 # Stitch the fragments together in the declared order, so the summary reads the
 # same whether the run was parallel or sequential.

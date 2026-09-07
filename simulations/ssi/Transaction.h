@@ -22,6 +22,9 @@ struct Transaction {
     TxnId txn_id{0};
     size_t category_index{0};
     const double start_timestamp{0.0};
+    /// When this attempt's SI snapshot was taken, i.e. when it first read.
+    /// Set by SSIManager::readRequest; a retry takes a fresh snapshot.
+    double snapshot_timestamp{0.0};
     double original_start_time_ms{0.0};
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};

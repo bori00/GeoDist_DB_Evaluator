@@ -1,7 +1,117 @@
 ============================================================
-Evaluation Summary - 2026-08-28 10:59:03
+Evaluation Summary - 2026-09-07 01:40:57
 ============================================================
 
+Completed: Spanner MRR clock pattern 1
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_1
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR clock pattern 1
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/clock_pattern_1
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR clock pattern 1
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/clock_pattern_1
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR clock pattern 2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR clock pattern 2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/clock_pattern_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR clock pattern 2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/clock_pattern_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR clock pattern 3
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_3
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR clock pattern 3
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/clock_pattern_3
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR clock pattern 3
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/clock_pattern_3
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR clock pattern 1.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_1_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR clock pattern 1.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/clock_pattern_1_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR clock pattern 1.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/clock_pattern_1_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR clock pattern 2.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_2_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR clock pattern 2.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/clock_pattern_2_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR clock pattern 2.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/clock_pattern_2_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner clock samples clock pattern 1.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/clock_pattern_1_2
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/clock_pattern_1_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner clock samples clock pattern 2.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/clock_pattern_2_2
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/clock_pattern_2_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner clock samples clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/clock_pattern_3_2
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner clock samples no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/no_clock_error
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/CLOCK_SAMPLE_PLOTS/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
 Completed: Spanner MRR single hot write
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Single_Hot_Write_MRR_WRTT100ms
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Single_Hot_Write_MRR_WRTT100ms/no_clock_error
@@ -12,13 +122,178 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Single_Hot_Write_SRR_WRTT100ms/no_clock_error
 NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
-Completed: Cockroach MRR single hot write
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_MRR_WRTT100ms
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_MRR_WRTT100ms/no_clock_error
-NOT_CONVERGED workloads count: 1
+Completed: Spanner MRR WRTT10ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT10ms/no_clock_error
+NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
-Completed: Cockroach SRR single hot write
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_SRR_WRTT100ms
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_SRR_WRTT100ms/no_clock_error
+Completed: Spanner MRR WRTT10ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT10ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT10ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT10ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT10ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT10ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT10ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT10ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT10ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT10ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT10ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT50ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT50ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT50ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT50ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT50ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT50ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT50ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT50ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT50ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT50ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT50ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT50ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT50ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT50ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT50ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT100ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT100ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT100ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT100ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT100ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT100ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT150ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT150ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT150ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT150ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT150ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT150ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT150ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT150ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT150ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT150ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT150ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT150ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT150ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT200ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT200ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner MRR WRTT200ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_WRTT200ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT200ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT200ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SRR WRTT200ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_SRR_WRTT200ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT200ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT200ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Spanner SingleRegion MRR WRTT200ms clock pattern 3.2
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner_WRTT200ms/clock_pattern_3_2
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT200ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
 NOT_CONVERGED workloads count: 0
 ------------------------------------------------------------
