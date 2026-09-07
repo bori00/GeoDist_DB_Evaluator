@@ -15,8 +15,8 @@
 // below, which are supplied as a preset rather than hardcoded.
 //
 // CRTP so the accessors inline; the derived class provides ConvCurrentTime(),
-// ConvTransactions(), ConvRefStart(txn), ConvIsAborted(txn), ConvNumCategories()
-// and ConvCategoryWeight(i).
+// ConvTransactions(), ConvRefStart(txn), ConvIsAborted(txn), ConvNumCategories(),
+// ConvCategoryWeight(i) and ConvTargetTxnPerSecond().
 
 namespace sim_core {
 
@@ -30,6 +30,13 @@ struct ConvergenceConfig {
     double saturation_abort_rate_threshold{0.99};
     size_t min_txns_stability{20};
     size_t min_txns_saturation{25};
+    /// Fraction of the requested transactions that must have committed over the
+    /// throughput window for the run to count as keeping up.
+    double min_throughput_ratio{0.99};
+    /// Requested transactions the throughput window must span, widening it if the
+    /// caller's is shorter. At 100 a one- or two-transaction edge effect stays
+    /// inside the 1% tolerance; at 5 it would not.
+    size_t min_txns_throughput{100};
 };
 
 namespace convergence_presets {
@@ -138,6 +145,49 @@ public:
             }
         }
         return false;
+    }
+
+    /**
+     * @brief Checks whether the committed throughput over the window ending at the current time
+     *        reaches the requested rate.
+     *
+     * Counts commits by end_timestamp rather than arrivals by start_timestamp. Arrivals are an
+     * open loop -- the next one is scheduled unconditionally -- so a start-indexed count over any
+     * interval is the requested rate by construction and can never fail. Commits can.
+     *
+     * Anchored at the current time, not at t_completed: the abort and stability checks both end at
+     * t_completed, which by definition is drained, so neither can see a backlog building up after
+     * it. A system falling behind commits fewer than it was asked for, whatever the drained past
+     * looks like.
+     *
+     * Only commits count. A transaction that aborted for good was not delivered, so a no-retry run
+     * whose abort rate exceeds 1 - min_throughput_ratio cannot satisfy this and will run to the
+     * cutoff -- which is the intended reading of "the database cannot fulfil the requested rate".
+     *
+     * @param window_ms Preferred window length, widened if it would span fewer than
+     *        cfg_.min_txns_throughput requested transactions.
+     */
+    bool CheckThroughputMet(double window_ms) const {
+        double tps = d().ConvTargetTxnPerSecond();
+        if (tps <= 0.0) return true;
+
+        double window = std::max(window_ms, (static_cast<double>(cfg_.min_txns_throughput) / tps) * 1000.0);
+        double now = d().ConvCurrentTime();
+        double window_start = now - window;
+        // Less history than the window: nothing to conclude yet, so do not conclude success.
+        if (window_start < 0.0) return false;
+
+        size_t committed = 0;
+        for (const auto& txn : d().ConvTransactions()) {
+            if (d().ConvIsAborted(txn) || !txn->end_timestamp.has_value()) continue;
+            double end = txn->end_timestamp.value();
+            if (end >= window_start && end <= now) {
+                committed++;
+            }
+        }
+
+        double expected = tps * window / 1000.0;
+        return static_cast<double>(committed) >= cfg_.min_throughput_ratio * expected;
     }
 
     /**

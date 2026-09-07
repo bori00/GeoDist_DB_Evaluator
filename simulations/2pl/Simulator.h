@@ -103,6 +103,7 @@ public:
     static bool ConvIsAborted(const std::shared_ptr<Transaction>& txn) { return txn->is_aborted; }
     size_t ConvNumCategories() const { return workload.categories.size(); }
     double ConvCategoryWeight(size_t i) const { return workload.categories[i].second; }
+    double ConvTargetTxnPerSecond() const { return workload.kTxnPerSecond; }
 
     const std::vector<std::shared_ptr<Transaction>>& GetTransactions() const { return transactions_; }
 
@@ -173,8 +174,11 @@ public:
                     stab_start = GetAdjustedTStartForMinTxnCount(stab_start, t_comp);
                     bool has_enough_txns = HasEnoughTxnsPerCategory(stab_start, t_comp, convergence_config().min_txns_stability);
                     bool increasing = CheckStabilityTrends(stab_start, t_comp);
+                    // 3. Throughput Check, over the window ending at the present instant rather
+                    // than at t_completed -- the only one of the three that sees the backlog.
+                    bool throughput_met = CheckThroughputMet(stability_interval_ms);
 
-                    if (!has_enough_txns || increasing) {
+                    if (!has_enough_txns || increasing || !throughput_met) {
                         next_check_time_ms += check_interim_time_ms;
                     } else {
                         // Reached stability
