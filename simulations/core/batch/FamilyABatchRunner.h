@@ -23,6 +23,13 @@
 
 namespace sim_core {
 
+/// Analytical write-lock utilisation above which a workload is declared saturated without being
+/// simulated. Utilisation is offered write rate x lock hold time per key, so past 1.0 one lock
+/// cannot serve the requested rate and the queue grows without bound -- there is no steady state
+/// to converge to. The margin over 1.0 keeps borderline workloads running: the estimate sums
+/// per-category means, so a value just above capacity is within its own error.
+constexpr double kMaxWriteLockUtilisation = 1.1;
+
 struct FamilyANaming {
     std::string label;              ///< "Spanner (2PL)" -- log lines
     std::string plot_title_prefix;  ///< passed to plot_simulation.py --title-prefix
@@ -231,13 +238,38 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
         try {
             WorkloadT workload = load_workload(params.file_path, environment);
+
+            // Computed before the run, not after it: a key whose offered write rate exceeds what
+            // one lock can serve has no steady state, so the simulation is skipped and the
+            // workload recorded as saturated outright. The same result is exported below, so
+            // this costs nothing that was not already being calculated.
+            LockUtilCalcT lock_calculator(workload);
+            auto lock_result = lock_calculator.Calculate();
+            double max_utilisation = 0.0;
+            std::string max_utilisation_where;
+            for (const auto& entry : lock_result.entries) {
+                if (entry.write_lock_utilisation > max_utilisation) {
+                    max_utilisation = entry.write_lock_utilisation;
+                    max_utilisation_where = entry.table_name + " region " + std::to_string(entry.region_id);
+                }
+            }
+            const bool over_lock_capacity = max_utilisation > kMaxWriteLockUtilisation;
+            if (over_lock_capacity) {
+                should_prune = true;
+            }
+
             // Enabled before the simulator is constructed: it takes the workload by value and the
             // copy shares the log. A pruned workload never runs, so tracing it would record nothing.
             if (cli.plot_clock_samples && !should_prune) {
                 workload.EnableClockSampleTrace();
             }
 
-            if (should_prune) {
+            if (over_lock_capacity) {
+                std::cout << "\n[SKIP OVERSUBSCRIBED] Workload '" << workload_key
+                          << "' not simulated: write-lock utilisation " << max_utilisation
+                          << " on " << max_utilisation_where
+                          << " exceeds " << kMaxWriteLockUtilisation << ".\n";
+            } else if (should_prune) {
                 std::cout << "\n[SKIP PRUNED] Workload '" << workload_key
                           << "' pruned because easier workload '" << pruning_cause.name
                           << "' saturated (TPS: " << pruning_cause.tps
@@ -265,8 +297,6 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                           workload.categories, /*abort_rate_is_saturated=*/true, /*is_converged=*/false)
                 : run_simulation();
 
-            LockUtilCalcT lock_calculator(workload);
-            auto lock_result = lock_calculator.Calculate();
             lock_result.ExportCsv((results_dir / (stem + "_stats.csv")).string());
 
             result.ExportLatenciesCsv(latency_csv_path.string(), workload_key);
