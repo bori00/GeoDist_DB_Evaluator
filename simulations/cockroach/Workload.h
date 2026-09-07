@@ -36,6 +36,15 @@ public:
     double in_region_compute_time_ms{0.0};
     uint32_t seed{42};
 
+    /// Whether a transaction that has read nothing still pays a read refresh on a timestamp push.
+    /// Default false, i.e. the refresh is skipped: VerifyReadRefreshSuccessful iterates
+    /// successfully_read_keys, so on an empty set it verifies nothing and returns true, and real
+    /// CockroachDB forwards the timestamp for free when there are no refresh spans. Set true to
+    /// restore the old behaviour, which charges a full WRTT for that no-op and lets local commits
+    /// land during the wait -- a second push is an abort, so a remote write-only transaction can
+    /// then never commit on a hot key.
+    bool no_skip_read_refresh_on_empty_read_set{false};
+
     // Clock settings for the run, supplied per batch from the --environment file. Cockroach reads
     // environment.clock_error_ms_epsilon and environment.clock_max_offset_ms.
     sim_core::Environment environment;
@@ -254,6 +263,12 @@ public:
         wl.in_region_read_time_ms = root["in_region_read_time_ms"].asDouble();
         wl.in_region_write_time_ms = root["in_region_write_time_ms"].asDouble();
         wl.in_region_compute_time_ms = root["in_region_compute_time_ms"].asDouble();
+        // Optional: absent means false, so workloads written before the flag existed keep the
+        // default of skipping the refresh rather than failing to parse.
+        if (root.isMember("no_skip_read_refresh_on_empty_read_set")) {
+            wl.no_skip_read_refresh_on_empty_read_set =
+                root["no_skip_read_refresh_on_empty_read_set"].asBool();
+        }
         return wl;
     }
 

@@ -42,6 +42,12 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn, bool is_for_write) co
     if (!txn) {
         throw std::invalid_argument("GetReadRefreshLatency called with nullptr transaction");
     }
+    // A refresh verifies the keys this transaction already read, so with none read there is
+    // nothing to check and no reason to pay for a round trip. See the flag's declaration for why
+    // charging one starves a remote write-only transaction on a hot key.
+    if (!workload_.no_skip_read_refresh_on_empty_read_set && txn->successfully_read_keys.empty()) {
+        return 0.0;
+    }
     if (!txn->category.is_read_local || (is_for_write && !txn->category.is_write_local)) {
         return workload_.wrtt_ms;
     }
