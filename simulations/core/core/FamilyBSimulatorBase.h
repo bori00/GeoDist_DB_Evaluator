@@ -61,6 +61,11 @@ public:
     /// 1st-attempt abort rate above which a category counts as saturated.
     /// Family A uses its own value (2PL 0.99, Cockroach 0.975).
     static constexpr double kAbortRateSaturationThreshold = 0.99;
+    /// Throughput criterion, same values as Family A's ConvergenceConfig: the fraction of the
+    /// requested transactions that must have committed over the throughput window, and the
+    /// requested transactions that window must span.
+    static constexpr double kMinThroughputRatio = 0.99;
+    static constexpr size_t kMinTxnsThroughput = 100;
 
     explicit FamilyBSimulatorBase(const WorkloadT& wl) : workload(wl) {}
 
@@ -190,9 +195,52 @@ public:
         return false;
     }
 
+    /**
+     * @brief Checks whether the committed throughput over the window ending at the current time
+     *        reaches the requested rate.
+     *
+     * Counts commits by decision_time rather than arrivals by start_time. Arrivals are an open
+     * loop -- the next one is scheduled unconditionally -- so a start-indexed count over any
+     * interval is the requested rate by construction and can never fail. Commits can.
+     *
+     * Anchored at the current time, not at GetUnfinishedAttempt1TimespanEnd(): the abort and
+     * stability checks both end there, and that bound is drained by definition, so neither can
+     * see a retry backlog still building after it.
+     *
+     * The window is widened until it spans kMinTxnsThroughput requested transactions, so the 1%
+     * tolerance is never decided by one or two transactions landing either side of an edge. That
+     * always fits: max_simulation_time_ms is max(1000/tps seconds, 50s), i.e. room for 1000.
+     */
+    bool CheckThroughputMet() const {
+        double tps = workload.kTxnPerSecond;
+        if (tps <= 0.0) return true;
+
+        double window = std::max(kStabilityWindowMs,
+                                 (static_cast<double>(kMinTxnsThroughput) / tps) * 1000.0);
+        double window_start = current_time_ - window;
+        // Measurement starts at 1000ms; a window reaching past that has no history to judge.
+        if (window_start < 1000.0) return false;
+
+        size_t committed = 0;
+        for (const auto& rec : attempt_records_) {
+            if (!rec.is_aborted && rec.decision_time >= window_start && rec.decision_time <= current_time_) {
+                committed++;
+            }
+        }
+
+        double expected = tps * window / 1000.0;
+        return static_cast<double>(committed) >= kMinThroughputRatio * expected;
+    }
+
     bool CheckConvergence(double& out_converged_t_start, double& out_converged_t_end) const {
         double t_end_candidate = derived().GetUnfinishedAttempt1TimespanEnd();
         if (t_end_candidate < 1000.0 + kStabilityWindowMs) {
+            return false;
+        }
+
+        // Delivered throughput at the present instant, not over the drained window: the abort
+        // trend below cannot see a retry backlog building after t_end_candidate.
+        if (!CheckThroughputMet()) {
             return false;
         }
 

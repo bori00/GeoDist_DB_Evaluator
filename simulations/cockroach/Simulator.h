@@ -121,6 +121,7 @@ public:
     static bool ConvIsAborted(const TxnPtr& txn) { return txn->GetStatus() == TxnStatus::ABORTED; }
     size_t ConvNumCategories() const { return workload_.categories.size(); }
     double ConvCategoryWeight(size_t i) const { return workload_.categories[i].second; }
+    double ConvTargetTxnPerSecond() const { return workload_.kTxnPerSecond; }
 
     /// Bounds a run that would otherwise go to the default cutoff. The 2PL simulator exposes the
     /// same knob as a public member; this is the equivalent, used to keep contended tests quick.
