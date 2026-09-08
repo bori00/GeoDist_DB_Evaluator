@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -64,8 +65,31 @@ public:
     /// Throughput criterion, same values as Family A's ConvergenceConfig: the fraction of the
     /// requested transactions that must have committed over the throughput window, and the
     /// requested transactions that window must span.
-    static constexpr double kMinThroughputRatio = 0.99;
+    ///
+    /// 2.5% rather than 1% of slack because this is judged repeatedly -- once per stability
+    /// check -- and the committed count over a window oscillates around the offered rate even
+    /// when the database is keeping up. At 1% a single unlucky window was enough to end a run
+    /// that was meeting its target.
+    static constexpr double kMinThroughputRatio = 0.975;
     static constexpr size_t kMinTxnsThroughput = 100;
+    /// The floor for declaring the offered load unservable, and the window it is measured
+    /// over. Deliberately the same ratio convergence demands: the two criteria are then exact
+    /// complements, so a run whose delivered rate has settled either meets the bar and can
+    /// converge, or misses it and is unservable. Any lower value would leave a band in
+    /// between where a workload neither converges nor stops, which is the case this state
+    /// exists to end.
+    static constexpr double kThroughputUnfulfilledRatio = kMinThroughputRatio;
+    /// Wider than the stability window: the committed count over a window oscillates around the
+    /// offered rate, its noise falls as 1/sqrt(window), and this verdict is terminal and taken
+    /// repeatedly. A wider window buys a steadier level at the cost of a later verdict.
+    static constexpr double kThroughputUnfulfilledWindowMs = 10000.0;
+    /// Commits a trend bucket should expect before its slope fit means anything. At 100ms and a
+    /// low request rate a bucket holds 0 or 1 commits; the fit is then pure noise, never finds a
+    /// rise, and so waves every verdict through instead of guarding it. Widening the bucket
+    /// trades resolution for samples, which is the right way round for a stopping decision.
+    static constexpr double kMinCommitsPerTrendBucket = 10.0;
+    /// Buckets the trend fit needs to be worth running. Below this the window cannot be judged.
+    static constexpr size_t kMinTrendBuckets = 10;
 
     explicit FamilyBSimulatorBase(const WorkloadT& wl) : workload(wl) {}
 
@@ -81,6 +105,10 @@ public:
         if (status_ == SimulationStatus::ABORT_SATURATED && saturated_t_start_ > 0.0) {
             return saturated_t_start_;
         }
+        // Guarded on the end, not the start: a window opening at 0.0 is legitimate.
+        if (status_ == SimulationStatus::THROUGHPUT_UNFULFILLED && throughput_unfulfilled_t_end_ > 0.0) {
+            return throughput_unfulfilled_t_start_;
+        }
         return 1000.0;
     }
 
@@ -90,6 +118,9 @@ public:
         }
         if (status_ == SimulationStatus::ABORT_SATURATED && saturated_t_end_ > 0.0) {
             return saturated_t_end_;
+        }
+        if (status_ == SimulationStatus::THROUGHPUT_UNFULFILLED && throughput_unfulfilled_t_end_ > 0.0) {
+            return throughput_unfulfilled_t_end_;
         }
         return derived().GetUnfinishedAttempt1TimespanEnd();
     }
@@ -136,6 +167,30 @@ public:
         }
 
         return result;
+    }
+
+    /// First-attempt abort rate per category, measured over the reported window.
+    /// Zero for a category with no first attempts in it.
+    std::vector<double> FirstAttemptAbortRates() const {
+        std::vector<double> rates(workload.categories.size(), 0.0);
+        for (const auto& stat : ComputeAttemptAbortRates()) {
+            if (stat.attempt_count == 1 && stat.category_index < rates.size()) {
+                rates[stat.category_index] = stat.abort_rate;
+            }
+        }
+        return rates;
+    }
+
+    /// Whether the run ended in a state that has no finite latency to report.
+    ///
+    /// Both terminal failures leave the queue growing: under ABORT_SATURATED transactions
+    /// retry without ever committing, under THROUGHPUT_UNFULFILLED arrivals outrun commits
+    /// for good. The retry model answers either with SaturatedResult, which ignores the
+    /// abort rates handed to it -- so rates stay as measured and this flag alone decides
+    /// the latencies. Kept here rather than in each simulator so the three cannot drift.
+    bool LatencyIsUnbounded() const {
+        return status_ == SimulationStatus::ABORT_SATURATED ||
+               status_ == SimulationStatus::THROUGHPUT_UNFULFILLED;
     }
 
     bool CheckAbortRateSaturation() const {
@@ -232,6 +287,141 @@ public:
         return static_cast<double>(committed) >= kMinThroughputRatio * expected;
     }
 
+    /**
+     * @brief Detects a workload the database cannot keep up with.
+     *
+     * Fires when commits over the trailing kThroughputUnfulfilledWindowMs fall below
+     * kThroughputUnfulfilledRatio of the requested rate, once that same window's worth of
+     * transactions has committed in total. The total gate keeps ramp-up out of it: before the
+     * run has delivered one window of transactions there is no shortfall to measure, only a
+     * system that has not started yet.
+     *
+     * The level test is the exact complement of CheckThroughputMet, which asks the same
+     * question of the same window for convergence. What separates them is the trend: falling
+     * short while the rate is still climbing only means the retry pipeline has yet to fill, so
+     * the run continues. Falling short once the rate has levelled off means it is not going to
+     * be reached, so the run stops rather than carrying on to the cutoff -- which is what made
+     * these workloads take hours to produce a NOT_CONVERGED they were never going to escape.
+     */
+    bool CheckThroughputUnfulfilled(double& out_t_start, double& out_t_end) const {
+        const double tps = workload.kTxnPerSecond;
+        if (tps <= 0.0) return false;
+
+        // Widened exactly as CheckThroughputMet widens it, so the two judge the same window and
+        // stay complements at every rate. At 10tps a fixed 5s window spans 50 transactions, where
+        // a 1% shortfall is a single transaction.
+        const double window = std::max(kThroughputUnfulfilledWindowMs,
+                                       (static_cast<double>(kMinTxnsThroughput) / tps) * 1000.0);
+        const double window_start = current_time_ - window;
+        // Measurement starts at 1000ms; a window reaching past that would fold ramp-up into the
+        // measured rate and read as a shortfall.
+        if (window_start < 1000.0) {
+            // TEMPORARY DIAGNOSTIC -- strip before committing.
+            std::cerr << "[TU] t=" << current_time_ << "ms  window=" << window << "ms\n"
+                      << "     gate0 history : only " << (current_time_ - 1000.0)
+                      << "ms of measurable history, need " << window
+                      << "ms -> STOP (no verdict possible before t="
+                      << (1000.0 + window) << "ms)\n"
+                      << "     verdict       : keep running" << std::endl;
+            return false;
+        }
+
+        std::vector<double> commit_times_in_window;
+        size_t committed_total = 0;
+        for (const auto& rec : attempt_records_) {
+            if (rec.is_aborted) continue;
+            committed_total++;
+            if (rec.decision_time >= window_start && rec.decision_time <= current_time_) {
+                commit_times_in_window.push_back(rec.decision_time);
+            }
+        }
+
+        // Gate 1: nothing to conclude until the run has delivered a window's worth of
+        // transactions in total. Before that the shortfall is just a system that has not
+        // started yet.
+        const double window_txns = tps * window / 1000.0;
+
+        // Gate 1: nothing to conclude until the run has delivered a window's worth of
+        // transactions in total. Before that the shortfall is just a system that has not
+        // started yet.
+        const bool g1_pass = static_cast<double>(committed_total) >= window_txns;
+
+        // Gate 2: the rate over the window is short of the requested one.
+        const bool g2_pass =
+            static_cast<double>(commit_times_in_window.size()) < kThroughputUnfulfilledRatio * window_txns;
+
+        // Gate 3: and it has stopped climbing. Committed throughput rises while the retry
+        // pipeline fills, so a shortfall on its own does not mean the rate is unreachable --
+        // only that it has not been reached yet. It plateaus either way, at the offered rate
+        // if the database can serve it and at the database's capacity if it cannot, so the
+        // plateau is what makes the level meaningful. Same test the abort-rate trend uses,
+        // over commits per bucket rather than abort outcomes.
+        const double trend_bucket_ms =
+            std::max(kBucketSizeMs, kMinCommitsPerTrendBucket * 1000.0 / tps);
+        const auto buckets = aggregate_counts_into_time_buckets(
+            commit_times_in_window, window_start, current_time_, trend_bucket_ms);
+        const bool enough_buckets = buckets.size() >= kMinTrendBuckets;
+        const bool rising = enough_buckets && is_significantly_increasing_time_aware(buckets);
+        const bool g3_pass = enough_buckets && !rising;
+
+        DbgThroughput(committed_total, window_txns, commit_times_in_window.size(), window,
+                      buckets, trend_bucket_ms, enough_buckets, rising, g1_pass, g2_pass, g3_pass);
+
+        if (!g1_pass || !g2_pass || !g3_pass) {
+            return false;
+        }
+
+        out_t_start = window_start;
+        out_t_end = current_time_;
+        return true;
+    }
+
+    // TEMPORARY DIAGNOSTIC -- strip before committing.
+    void DbgThroughput(size_t committed_total, double window_txns, size_t in_window, double window,
+                       const std::vector<DataPoint>& buckets, double trend_bucket_ms,
+                       bool enough_buckets, bool rising,
+                       bool g1_pass, bool g2_pass, bool g3_pass) const {
+        double slope = 0.0;
+        if (buckets.size() >= 3) {
+            double st = 0.0, sx = 0.0;
+            for (const auto& p : buckets) { st += p.timestamp; sx += p.value; }
+            const double mt = st / buckets.size(), mx = sx / buckets.size();
+            double num = 0.0, den = 0.0;
+            for (const auto& p : buckets) {
+                num += (p.timestamp - mt) * (p.value - mx);
+                den += (p.timestamp - mt) * (p.timestamp - mt);
+            }
+            if (den != 0.0) slope = num / den;
+        }
+        const double pct = (window_txns > 0.0) ? 100.0 * static_cast<double>(in_window) / window_txns : 0.0;
+        const double still_needed = window_txns - static_cast<double>(committed_total);
+
+        std::cerr << "[TU] t=" << current_time_ << "ms  window=" << window << "ms\n"
+                  << "     gate1 warm-up : " << committed_total << " committed so far, need "
+                  << window_txns << " -> "
+                  << (g1_pass ? "PASS (enough has committed to judge the rate)"
+                              : "STOP (still ramping up; "
+                                + std::to_string(static_cast<long long>(still_needed))
+                                + " more commits needed before this check can fire)")
+                  << "\n"
+                  << "     gate2 level   : " << in_window << " commits in window = " << pct
+                  << "% of requested, floor is " << (100.0 * kThroughputUnfulfilledRatio) << "% -> "
+                  << (g2_pass ? "PASS (delivered rate is short of the requested one)"
+                              : "STOP (database is keeping up with the requested rate)")
+                  << "\n"
+                  << "     gate3 plateau : " << buckets.size() << " buckets of " << trend_bucket_ms
+                  << "ms, slope=" << slope << " -> "
+                  << (!enough_buckets
+                          ? "STOP (too few buckets to fit a trend; refusing to judge)"
+                          : (rising ? "STOP (rate still rising; retry pipeline may still be filling)"
+                                    : "PASS (rate has stopped rising, so the level is meaningful)"))
+                  << "\n"
+                  << "     verdict       : "
+                  << ((g1_pass && g2_pass && g3_pass) ? "THROUGHPUT_UNFULFILLED -- stopping"
+                                                      : "keep running")
+                  << std::endl;
+    }
+
     bool CheckConvergence(double& out_converged_t_start, double& out_converged_t_end) const {
         double t_end_candidate = derived().GetUnfinishedAttempt1TimespanEnd();
         if (t_end_candidate < 1000.0 + kStabilityWindowMs) {
@@ -302,29 +492,87 @@ public:
             return false;
         }
 
-        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms\n";
+        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms,"
+                "throughput_txn_per_sec,expected_throughput_txn_per_sec,throughput_shortfall_pct,status\n";
 
-        double t_start = GetTimespanStart();
-        double t_end = GetTimespanEnd();
-        size_t num_categories = workload.categories.size();
+        const std::string status_str = SimulationStatusToString(status_);
+
+        const double t_start = GetTimespanStart();
+        const double t_end = GetTimespanEnd();
+        const size_t num_categories = workload.categories.size();
+        const double bucket_seconds = kBucketSizeMs / 1000.0;
+
+        double total_weight = 0.0;
+        for (const auto& cat : workload.categories) {
+            total_weight += cat.second;
+        }
+
+        // Committed transactions per bucket, summed over categories, for the "total" series.
+        std::map<uint64_t, double> total_commits;
 
         for (size_t c = 0; c < num_categories; ++c) {
-            std::vector<DataPoint> cat_datapoints;
+            // Abort rate is a per-first-attempt average; throughput is a count of commits,
+            // indexed by when they committed rather than when they started. A transaction
+            // that starts in one bucket and commits in another belongs to the later one --
+            // indexing by start time would report the completion rate of an arrival cohort,
+            // not the rate the database delivered.
+            std::vector<DataPoint> abort_points;
+            std::vector<double> commit_times;
             for (const auto& rec : attempt_records_) {
-                if (rec.category_index == c && rec.attempt_count == 1) {
-                    cat_datapoints.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                if (rec.category_index != c) continue;
+                if (rec.attempt_count == 1) {
+                    abort_points.push_back(DataPoint{rec.start_time, rec.is_aborted ? 1.0 : 0.0});
+                }
+                if (!rec.is_aborted) {
+                    commit_times.push_back(rec.decision_time);
                 }
             }
 
-            auto bucketed = aggregate_into_time_buckets(cat_datapoints, kBucketSizeMs);
-            for (const auto& pt : bucketed) {
-                file << c << ","
-                     << pt.timestamp << ","
-                     << 0.0 << ","
-                     << pt.value << ","
-                     << t_start << ","
-                     << t_end << "\n";
+            std::map<uint64_t, double> abort_by_bucket;
+            for (const auto& pt : aggregate_into_time_buckets(abort_points, kBucketSizeMs)) {
+                abort_by_bucket[static_cast<uint64_t>(pt.timestamp / kBucketSizeMs)] = pt.value;
             }
+
+            // Counting aggregation, so a bucket in which nothing committed is emitted as zero
+            // rather than dropped -- a stall has to be visible as a dip, not a gap.
+            std::map<uint64_t, double> commits_by_bucket;
+            for (const auto& pt : aggregate_counts_into_time_buckets(commit_times, 0.0, current_time_, kBucketSizeMs)) {
+                commits_by_bucket[static_cast<uint64_t>(pt.timestamp / kBucketSizeMs)] = pt.value;
+                total_commits[static_cast<uint64_t>(pt.timestamp / kBucketSizeMs)] += pt.value;
+            }
+
+            const double expected_c = (total_weight > 0.0)
+                ? workload.kTxnPerSecond * workload.categories[c].second / total_weight
+                : 0.0;
+
+            std::set<uint64_t> all_buckets;
+            for (const auto& [b, _] : abort_by_bucket) all_buckets.insert(b);
+            for (const auto& [b, _] : commits_by_bucket) all_buckets.insert(b);
+
+            for (const uint64_t b : all_buckets) {
+                const double bucket_ts = (static_cast<double>(b) + 0.5) * kBucketSizeMs;
+                const bool has_commits = commits_by_bucket.count(b) > 0;
+                const double tp = has_commits ? commits_by_bucket[b] / bucket_seconds : 0.0;
+
+                file << c << "," << bucket_ts << "," << 0.0 << ",";
+                // Left empty where the bucket held no first attempt: the abort series has no
+                // value there, and a zero would read as "nothing aborted".
+                if (abort_by_bucket.count(b) > 0) file << abort_by_bucket[b];
+                file << "," << t_start << "," << t_end << ","
+                     << tp << "," << expected_c << ",";
+                if (expected_c > 0.0) file << 100.0 * (expected_c - tp) / expected_c;
+                file << "," << status_str << "\n";
+            }
+        }
+
+        const double expected_total = workload.kTxnPerSecond;
+        for (const auto& [b, commits] : total_commits) {
+            const double bucket_ts = (static_cast<double>(b) + 0.5) * kBucketSizeMs;
+            const double tp = commits / bucket_seconds;
+            file << "total," << bucket_ts << ",0,," << t_start << "," << t_end << ","
+                 << tp << "," << expected_total << ",";
+            if (expected_total > 0.0) file << 100.0 * (expected_total - tp) / expected_total;
+            file << "," << status_str << "\n";
         }
 
         file.close();
@@ -340,6 +588,8 @@ protected:
     double converged_t_end_{0.0};
     mutable double saturated_t_start_{0.0};
     mutable double saturated_t_end_{0.0};
+    double throughput_unfulfilled_t_start_{0.0};
+    double throughput_unfulfilled_t_end_{0.0};
     std::vector<AttemptRecord> attempt_records_;
 };
 
