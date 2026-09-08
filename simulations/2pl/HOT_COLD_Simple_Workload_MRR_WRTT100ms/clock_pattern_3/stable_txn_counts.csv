@@ -338,10 +338,10 @@ simple_workload_100tps_500hot_5MR.json,0,164,164
 simple_workload_100tps_500hot_5MR.json,1,144,144
 simple_workload_100tps_500hot_5MR.json,2,163,163
 simple_workload_100tps_500hot_5MR.json,3,29,29
-simple_workload_100tps_100hot_5MR.json,0,233,233
-simple_workload_100tps_100hot_5MR.json,1,224,224
-simple_workload_100tps_100hot_5MR.json,2,195,195
-simple_workload_100tps_100hot_5MR.json,3,20,20
+simple_workload_100tps_100hot_5MR.json,0,-1,-1
+simple_workload_100tps_100hot_5MR.json,1,-1,-1
+simple_workload_100tps_100hot_5MR.json,2,-1,-1
+simple_workload_100tps_100hot_5MR.json,3,-1,-1
 simple_workload_100tps_1000000hot_10MR.json,0,160,160
 simple_workload_100tps_1000000hot_10MR.json,1,139,139
 simple_workload_100tps_1000000hot_10MR.json,2,157,157

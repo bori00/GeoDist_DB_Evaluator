@@ -656,10 +656,10 @@ simple_workload_10000tps_1000hot_50MR,0,96.4262,30,118,130,142,266,414
 simple_workload_10000tps_1000hot_50MR,1,97.5092,30,118,130,142,266,414
 simple_workload_10000tps_1000hot_50MR,2,97.0923,30,118,130,142,266,414
 simple_workload_10000tps_1000hot_50MR,3,190.676,78,130,266,402,822,1366
-simple_workload_10000tps_500hot_50MR,0,160.446,66,130,254,390,674,1094
-simple_workload_10000tps_500hot_50MR,1,153.021,66,118,162,278,662,958
-simple_workload_10000tps_500hot_50MR,2,157.03,66,126,254,278,662,1094
-simple_workload_10000tps_500hot_50MR,3,inf,390.000000,946.000000,2170.000000,4062.000000,8958.000000,inf
+simple_workload_10000tps_500hot_50MR,0,168.97,66,130,254,390,686,1230
+simple_workload_10000tps_500hot_50MR,1,176.788,78,130,254,402,798,1230
+simple_workload_10000tps_500hot_50MR,2,171.48,66,130,254,390,686,1230
+simple_workload_10000tps_500hot_50MR,3,inf,522.000000,1290.000000,2986.000000,5694.000000,13310.000000,inf
 simple_workload_10000tps_100hot_50MR,0,inf,inf,inf,inf,inf,inf,inf
 simple_workload_10000tps_100hot_50MR,1,inf,inf,inf,inf,inf,inf,inf
 simple_workload_10000tps_100hot_50MR,2,inf,inf,inf,inf,inf,inf,inf
