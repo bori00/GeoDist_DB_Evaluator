@@ -120,6 +120,7 @@ public:
         double next_check_time_ms = check_interim_time_ms;
         bool is_saturated = false;
         bool is_converged = false;
+        bool throughput_unfulfilled = false;
         double t_start = 0.0;
         double t_end = 0.0;
         bool stopped = false;
@@ -177,6 +178,20 @@ public:
                     // 3. Throughput Check, over the window ending at the present instant rather
                     // than at t_completed -- the only one of the three that sees the backlog.
                     bool throughput_met = CheckThroughputMet(stability_interval_ms);
+
+                    // Short of the requested rate and no longer climbing: the rate will not be
+                    // reached, so stop rather than run to the cutoff.
+                    if (!throughput_met && CheckThroughputUnfulfilled(stability_interval_ms)) {
+                        is_saturated = false;
+                        is_converged = false;
+                        throughput_unfulfilled = true;
+                        t_end = t_comp;
+                        t_start = stab_start;
+                        stopped = true;
+                        std::cout << "[THROUGHPUT] Delivered throughput settled below the requested rate at "
+                                  << current_time_ << "ms. Stopping simulation.\n";
+                        break;
+                    }
 
                     if (!has_enough_txns || increasing || !throughput_met) {
                         next_check_time_ms += check_interim_time_ms;
@@ -285,7 +300,7 @@ public:
             is_converged = false;
         }
 
-        return ComputeResult(t_start, t_end, is_saturated, is_converged);
+        return ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
     }
 
 private:
@@ -387,7 +402,8 @@ private:
     double next_waiting_queue_sample_ms_{0.0};
     sim_core::WaitingQueueStats waiting_queue_stats_;
 
-    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
+    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged,
+                                   bool throughput_unfulfilled = false) const {
         double t_completed = GetTCompletedUpTo();
         double t_resolved = GetTResolvedUpTo();
         SimulationResult result(current_time_,
@@ -399,6 +415,7 @@ private:
                                  workload.categories,
                                  is_saturated,
                                  is_converged,
+                                 throughput_unfulfilled,
                                  t_completed,
                                  t_resolved,
                                  total_aborts_count_,

@@ -195,20 +195,8 @@ public:
      * @return Vector of OverallLatencyResult.
      */
     std::vector<OverallLatencyResult> ComputeOverallLatencies() const {
-        if (status_ == SimulationStatus::ABORT_SATURATED) {
-            std::vector<double> abort_rates(workload.categories.size(), 1.0);
-            return LatencyCalculator::CalculateWorkloadLatencies(workload, abort_rates, true);
-        }
-
-        std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
-        auto stats = ComputeAttemptAbortRates();
-        for (const auto& stat : stats) {
-            if (stat.attempt_count == 1 && stat.category_index < first_attempt_abort_rates.size()) {
-                first_attempt_abort_rates[stat.category_index] = stat.abort_rate;
-            }
-        }
-
-        return LatencyCalculator::CalculateWorkloadLatencies(workload, first_attempt_abort_rates, false);
+        return LatencyCalculator::CalculateWorkloadLatencies(
+            workload, FirstAttemptAbortRates(), LatencyIsUnbounded());
     }
 
     /**
@@ -231,6 +219,8 @@ public:
         converged_t_end_ = 0.0;
         saturated_t_start_ = 0.0;
         saturated_t_end_ = 0.0;
+        throughput_unfulfilled_t_start_ = 0.0;
+        throughput_unfulfilled_t_end_ = 0.0;
         status_ = SimulationStatus::NOT_CONVERGED;
         transactions_.clear();
         initial_txns_.clear();
@@ -359,6 +349,18 @@ public:
                 }
 
                 case EventType::StabilityCheck: {
+                    // TEMPORARY DIAGNOSTIC -- strip before committing.
+                    std::cerr << "[SIM] t=" << current_time_
+                              << " attempts=" << attempt_records_.size()
+                              << " events=" << events_.size() << std::endl;
+                    double tu_t_start = 0.0;
+                    double tu_t_end = 0.0;
+                    if (CheckThroughputUnfulfilled(tu_t_start, tu_t_end)) {
+                        status_ = SimulationStatus::THROUGHPUT_UNFULFILLED;
+                        throughput_unfulfilled_t_start_ = tu_t_start;
+                        throughput_unfulfilled_t_end_ = tu_t_end;
+                        break;
+                    }
                     double conv_t_start = 0.0;
                     double conv_t_end = 0.0;
                     if (CheckConvergence(conv_t_start, conv_t_end)) {

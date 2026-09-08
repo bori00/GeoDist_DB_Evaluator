@@ -351,7 +351,8 @@ void Simulator::CheckAndRunMVCCGarbageCollection() {
     }
 }
 
-SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const {
+SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged,
+                                          bool throughput_unfulfilled) const {
     double t_completed = GetTCompletedUpTo();
     double t_resolved = GetTResolvedUpTo();
     SimulationResult result(current_time_ms_,
@@ -363,6 +364,7 @@ SimulationResult Simulator::ComputeResult(double t_start, double t_end, bool is_
                              workload_.categories,
                              is_saturated,
                              is_converged,
+                             throughput_unfulfilled,
                              t_completed,
                              t_resolved,
                              total_aborts_count_,
@@ -382,6 +384,7 @@ SimulationResult Simulator::Run() {
     double next_check_time_ms = check_interim_time_ms;
     bool is_saturated = false;
     bool is_converged = false;
+    bool throughput_unfulfilled = false;
     double t_start = 0.0;
     double t_end = 0.0;
     bool stopped = false;
@@ -433,6 +436,20 @@ SimulationResult Simulator::Run() {
                 // the only one of the three checks that sees the backlog.
                 bool throughput_met = CheckThroughputMet(stability_interval_ms);
 
+                // Short of the requested rate and no longer climbing: the rate will not be
+                // reached, so stop rather than run to the cutoff.
+                if (!throughput_met && CheckThroughputUnfulfilled(stability_interval_ms)) {
+                    is_saturated = false;
+                    is_converged = false;
+                    throughput_unfulfilled = true;
+                    t_end = t_comp;
+                    t_start = stab_start;
+                    stopped = true;
+                    std::cout << "[THROUGHPUT] Delivered throughput settled below the requested rate at "
+                              << current_time_ms_ << "ms. Stopping simulation.\n";
+                    break;
+                }
+
                 if (!has_enough_txns || increasing || !throughput_met) {
                     next_check_time_ms += check_interim_time_ms;
                 } else {
@@ -462,5 +479,5 @@ SimulationResult Simulator::Run() {
         is_converged = false;
     }
 
-    return ComputeResult(t_start, t_end, is_saturated, is_converged);
+    return ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
 }
