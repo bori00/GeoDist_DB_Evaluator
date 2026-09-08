@@ -112,12 +112,33 @@ public:
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
             txn->status_known_to_region[r] = TxnStatus::ABORTED;
         }
-        txn->clear_in_RW_conflicts();
-        txn->clear_out_RW_conflicts();
+        UnlinkFromConflictGraph(txn);
         releaseLocks(txn);
     }
 
 private:
+    /// Drops @p txn from both sides of every conflict edge it is part of.
+    ///
+    /// Called only once txn is ABORTED everywhere, and every reader of these
+    /// sets skips ABORTED entries, so removing them cannot change an outcome.
+    /// What it does change is lifetime: the edges are stored as two mutually
+    /// owning shared_ptr sets, so an edge that outlives both endpoints is a
+    /// reference cycle that never frees. Clearing only txn's own sets, as this
+    /// used to, left the peer's half of every edge behind and leaked the
+    /// transaction for the rest of the run.
+    void UnlinkFromConflictGraph(const std::shared_ptr<Transaction>& txn) {
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            for (const auto& peer : txn->in_RW_conflicts[r]) {
+                if (peer != txn) peer->out_RW_conflicts[r].erase(txn);
+            }
+            for (const auto& peer : txn->out_RW_conflicts[r]) {
+                if (peer != txn) peer->in_RW_conflicts[r].erase(txn);
+            }
+        }
+        txn->clear_in_RW_conflicts();
+        txn->clear_out_RW_conflicts();
+    }
+
     void releaseLocksInRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         for (const auto& key : txn->read_keys) {
             if (key.region == region_id) {
