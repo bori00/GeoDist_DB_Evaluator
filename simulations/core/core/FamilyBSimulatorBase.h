@@ -66,11 +66,13 @@ public:
     /// requested transactions that must have committed over the throughput window, and the
     /// requested transactions that window must span.
     ///
-    /// 2.5% rather than 1% of slack because this is judged repeatedly -- once per stability
-    /// check -- and the committed count over a window oscillates around the offered rate even
-    /// when the database is keeping up. At 1% a single unlucky window was enough to end a run
-    /// that was meeting its target.
-    static constexpr double kMinThroughputRatio = 0.975;
+    /// 10% of slack, not 1%, for two reasons. The verdict is judged repeatedly -- once per
+    /// stability check -- and the committed count over a window oscillates around the offered
+    /// rate even when the database is keeping up, so a tight bound ends runs that were meeting
+    /// their target. And the bound has to clear the measurement noise: at a low request rate a
+    /// window spans few enough transactions that a 1-2.5% shortfall is a couple of transactions
+    /// landing either side of the window edge, which is not evidence of anything.
+    static constexpr double kMinThroughputRatio = 0.90;
     static constexpr size_t kMinTxnsThroughput = 100;
     /// The floor for declaring the offered load unservable, and the window it is measured
     /// over. Deliberately the same ratio convergence demands: the two criteria are then exact

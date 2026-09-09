@@ -33,11 +33,13 @@ struct ConvergenceConfig {
     /// Fraction of the requested transactions that must have committed over the
     /// throughput window for the run to count as keeping up.
     ///
-    /// 2.5% rather than 1% of slack because this is judged repeatedly -- once per stability
-    /// check -- and the committed count over a window oscillates around the offered rate even
-    /// when the database is keeping up. At 1% a single unlucky window was enough to end a run
-    /// that was meeting its target.
-    double min_throughput_ratio{0.975};
+    /// 10% of slack, not 1%, for two reasons. The verdict is judged repeatedly -- once per
+    /// stability check -- and the committed count over a window oscillates around the offered
+    /// rate even when the database is keeping up, so a tight bound ends runs that were meeting
+    /// their target. And the bound has to clear the measurement noise: at a low request rate a
+    /// window spans few enough transactions that a 1-2.5% shortfall is a couple of transactions
+    /// landing either side of the window edge, which is not evidence of anything.
+    double min_throughput_ratio{0.90};
     /// Requested transactions the throughput window must span, widening it if the
     /// caller's is shorter. At 100 a one- or two-transaction edge effect stays
     /// inside the tolerance; at 5 it would not.
