@@ -32,11 +32,31 @@ struct ConvergenceConfig {
     size_t min_txns_saturation{25};
     /// Fraction of the requested transactions that must have committed over the
     /// throughput window for the run to count as keeping up.
-    double min_throughput_ratio{0.99};
+    ///
+    /// 10% of slack, not 1%, for two reasons. The verdict is judged repeatedly -- once per
+    /// stability check -- and the committed count over a window oscillates around the offered
+    /// rate even when the database is keeping up, so a tight bound ends runs that were meeting
+    /// their target. And the bound has to clear the measurement noise: at a low request rate a
+    /// window spans few enough transactions that a 1-2.5% shortfall is a couple of transactions
+    /// landing either side of the window edge, which is not evidence of anything.
+    double min_throughput_ratio{0.90};
     /// Requested transactions the throughput window must span, widening it if the
     /// caller's is shorter. At 100 a one- or two-transaction edge effect stays
-    /// inside the 1% tolerance; at 5 it would not.
+    /// inside the tolerance; at 5 it would not.
     size_t min_txns_throughput{100};
+    /// Floor for the window the unfulfilled verdict is measured over, independent of the
+    /// caller's stability window. The committed count over a window oscillates around the
+    /// offered rate, its noise falls as 1/sqrt(window), and this verdict is terminal and taken
+    /// repeatedly -- so it is judged over a wider window than convergence is.
+    double throughput_unfulfilled_window_ms{10000.0};
+    /// Floor for the throughput trend bucket, matching the abort-rate trend's width.
+    double throughput_trend_bucket_ms{100.0};
+    /// Commits a trend bucket should expect before its slope fit means anything. At 100ms and a
+    /// low request rate a bucket holds 0 or 1 commits; the fit is then pure noise, never finds a
+    /// rise, and so waves every verdict through instead of guarding it.
+    double min_commits_per_trend_bucket{10.0};
+    /// Buckets the trend fit needs to be worth running. Below this the window cannot be judged.
+    size_t min_trend_buckets{10};
 };
 
 namespace convergence_presets {
@@ -188,6 +208,61 @@ public:
 
         double expected = tps * window / 1000.0;
         return static_cast<double>(committed) >= cfg_.min_throughput_ratio * expected;
+    }
+
+    /**
+     * @brief Detects a workload the database cannot keep up with.
+     *
+     * The level test is the exact complement of CheckThroughputMet -- same window, same ratio.
+     * What separates them is the trend: falling short while the delivered rate is still
+     * climbing only means the retry pipeline has yet to fill, so the run continues. Falling
+     * short once the rate has levelled off means the requested rate is not going to be
+     * reached, so the run stops instead of carrying on to the cutoff.
+     *
+     * A total-commits gate keeps ramp-up out of it: before the run has delivered one window's
+     * worth of transactions there is no shortfall to measure, only a system that has not
+     * started yet.
+     */
+    bool CheckThroughputUnfulfilled(double window_ms) const {
+        const double tps = d().ConvTargetTxnPerSecond();
+        if (tps <= 0.0) return false;
+
+        // Widened as CheckThroughputMet widens it, and floored at the unfulfilled window so a
+        // terminal verdict always rests on more evidence than a convergence check does.
+        const double window = std::max({window_ms,
+                                        cfg_.throughput_unfulfilled_window_ms,
+                                        (static_cast<double>(cfg_.min_txns_throughput) / tps) * 1000.0});
+        const double now = d().ConvCurrentTime();
+        const double window_start = now - window;
+        if (window_start < 0.0) return false;
+
+        size_t committed_total = 0;
+        std::vector<double> commit_times_in_window;
+        for (const auto& txn : d().ConvTransactions()) {
+            if (d().ConvIsAborted(txn) || !txn->end_timestamp.has_value()) continue;
+            committed_total++;
+            const double end = txn->end_timestamp.value();
+            if (end >= window_start && end <= now) {
+                commit_times_in_window.push_back(end);
+            }
+        }
+
+        const double window_txns = tps * window / 1000.0;
+        if (static_cast<double>(committed_total) < window_txns) {
+            return false;
+        }
+        if (static_cast<double>(commit_times_in_window.size()) >= cfg_.min_throughput_ratio * window_txns) {
+            return false;
+        }
+
+        const double trend_bucket_ms = std::max(cfg_.throughput_trend_bucket_ms,
+                                                cfg_.min_commits_per_trend_bucket * 1000.0 / tps);
+        const auto buckets = aggregate_counts_into_time_buckets(
+            commit_times_in_window, window_start, now, trend_bucket_ms);
+        if (buckets.size() < cfg_.min_trend_buckets) {
+            return false;
+        }
+        return !is_significantly_increasing_time_aware(buckets);
     }
 
     /**

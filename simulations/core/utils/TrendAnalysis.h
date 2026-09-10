@@ -57,6 +57,56 @@ inline std::vector<DataPoint> aggregate_into_time_buckets(const std::vector<Data
 }
 
 /**
+ * @brief Buckets event timestamps into fixed-size windows and counts them.
+ *
+ * A counting sibling of aggregate_into_time_buckets, not a replacement: that one averages a value
+ * per bucket and emits only buckets that received a sample, which is right for an abort-rate
+ * series and wrong for a rate series. Here an empty bucket is the signal -- a stall shows up as a
+ * run of zeros -- so every bucket in range is emitted, whether or not anything landed in it.
+ *
+ * Only buckets lying wholly inside [range_start_ms, range_end_ms) are produced. A clipped bucket
+ * at either end would hold less than a bucket's worth of time and read as a dip, which would bias
+ * a trend fit over the result.
+ *
+ * @param timestamps  Event times in ms, in any order.
+ * @param range_start_ms Start of the range to bucket.
+ * @param range_end_ms End of the range to bucket.
+ * @param bucket_size_ms Bucket width in ms.
+ * @return One DataPoint per whole bucket: bucket midpoint, and the number of events in it.
+ */
+inline std::vector<DataPoint> aggregate_counts_into_time_buckets(const std::vector<double>& timestamps,
+                                                                double range_start_ms,
+                                                                double range_end_ms,
+                                                                double bucket_size_ms = 100.0) {
+    std::vector<DataPoint> aggregated;
+    if (bucket_size_ms <= 0.0 || range_end_ms <= range_start_ms) {
+        return aggregated;
+    }
+
+    const int64_t first = static_cast<int64_t>(std::ceil(range_start_ms / bucket_size_ms));
+    const int64_t last = static_cast<int64_t>(std::floor(range_end_ms / bucket_size_ms)) - 1;
+    if (last < first) {
+        return aggregated;
+    }
+
+    std::vector<double> counts(static_cast<size_t>(last - first + 1), 0.0);
+    for (const double t : timestamps) {
+        const int64_t b = static_cast<int64_t>(std::floor(t / bucket_size_ms));
+        if (b >= first && b <= last) {
+            counts[static_cast<size_t>(b - first)] += 1.0;
+        }
+    }
+
+    aggregated.reserve(counts.size());
+    for (size_t i = 0; i < counts.size(); ++i) {
+        const double bucket_timestamp =
+            (static_cast<double>(first + static_cast<int64_t>(i)) + 0.5) * bucket_size_ms;
+        aggregated.push_back(DataPoint{bucket_timestamp, counts[i]});
+    }
+    return aggregated;
+}
+
+/**
  * @brief Evaluates whether a set of bucketed data points displays a statistically significant positive linear slope.
  *
  * Performs an ordinary least squares fit over the (timestamp, value) pairs and

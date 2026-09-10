@@ -109,7 +109,8 @@ private:
     // Step simulation: process the single next event in the queue. Returns false if queue is empty.
     bool Step();
 
-    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged) const;
+    SimulationResult ComputeResult(double t_start, double t_end, bool is_saturated, bool is_converged,
+                                   bool throughput_unfulfilled = false) const;
 
 public:
     explicit Simulator(Workload workload);

@@ -19,6 +19,7 @@ DO_CLEAN=0
 CLEAN_ONLY=0
 LIST_ONLY=0
 ONLY_FILTERS=()
+EXCLUDE_FILTERS=()
 # Evaluations to run at once. 1 = sequential, the historical behaviour.
 JOBS=1
 
@@ -37,6 +38,11 @@ Options:
   -o, --only PAT    Restrict cleaning and running to evaluations whose name
                     matches PAT (case-insensitive substring). Repeatable, and
                     accepts a comma-separated list. Without it, all run.
+  -x, --exclude PAT Drop evaluations whose name matches PAT (case-insensitive
+                    substring) from cleaning and running. Repeatable, and accepts
+                    a comma-separated list. Applied after --only, so the two
+                    combine: --only wrtt --exclude sunstorm runs the sweep
+                    without its Sunstorm rows.
   -l, --list        List the evaluation names and exit.
   -j, --jobs N      Run N evaluations concurrently (default 1 = sequential).
                     Scheduling is dependency-driven: a WRTT sweep row prunes
@@ -52,6 +58,7 @@ Examples:
   ./simulation_evals.sh --clean-only --only ssi        # clean just the two SSI evals
   ./simulation_evals.sh --clean --only "Spanner MRR"   # clean + re-run one eval
   ./simulation_evals.sh --only ssi,dsql                # run two, clean nothing
+  ./simulation_evals.sh --exclude sunstorm             # run everything but Sunstorm
   ./simulation_evals.sh --clean --jobs 0               # full re-run, all cores
 
 Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42,
@@ -80,6 +87,18 @@ while [ "$#" -gt 0 ]; do
             IFS=',' read -r -a _pats <<< "${1#--only=}"
             for _p in "${_pats[@]}"; do
                 [ -n "$_p" ] && ONLY_FILTERS+=("$_p")
+            done ;;
+        -x|--exclude)
+            if [ -z "$2" ]; then echo "Error: --exclude needs a pattern"; exit 1; fi
+            IFS=',' read -r -a _pats <<< "$2"
+            for _p in "${_pats[@]}"; do
+                [ -n "$_p" ] && EXCLUDE_FILTERS+=("$_p")
+            done
+            shift ;;
+        --exclude=*)
+            IFS=',' read -r -a _pats <<< "${1#--exclude=}"
+            for _p in "${_pats[@]}"; do
+                [ -n "$_p" ] && EXCLUDE_FILTERS+=("$_p")
             done ;;
         -j|--jobs)
             if [ -z "$2" ]; then echo "Error: --jobs needs a number"; exit 1; fi
@@ -165,24 +184,8 @@ if [ -d "$SCRIPT_DIR/eval_sets" ]; then
     unset eval_set_file
 fi
 
-if [ "$LIST_ONLY" -eq 1 ]; then
-    echo "Available evaluations:"
-    for eval_entry in "${EVALUATIONS[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
-        : "${eval_results_dir:=$eval_dir}"
-        if [ "$eval_results_dir" = "$eval_dir" ]; then
-            printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
-        else
-            # Sweeps share a workload directory and differ only in where results land, so show
-            # the results directory too -- otherwise every row of a sweep reads identically.
-            printf "  %-28s %s -> %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}" "${eval_results_dir#$SCRIPT_DIR/}"
-        fi
-    done
-    exit 0
-fi
-
-# Apply --only. Matching is case-insensitive substring against the eval name, so
-# "ssi" selects both SSI entries and "Spanner MRR" selects exactly one.
+# Apply --only, then --exclude. Matching is case-insensitive substring against the
+# eval name, so "ssi" selects both SSI entries and "Spanner MRR" selects exactly one.
 SELECTED=()
 if [ "${#ONLY_FILTERS[@]}" -eq 0 ]; then
     SELECTED=("${EVALUATIONS[@]}")
@@ -213,13 +216,70 @@ else
             exit 1
         fi
     done
+fi
+
+# Apply --exclude on top of whatever --only left, with the same case-insensitive
+# substring matching. A pattern that matches nothing is a typo here too.
+if [ "${#EXCLUDE_FILTERS[@]}" -gt 0 ]; then
+    _kept=()
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
+        _drop=0
+        for pat in "${EXCLUDE_FILTERS[@]}"; do
+            lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
+            case "$lname" in *"$lpat"*) _drop=1; break ;; esac
+        done
+        [ "$_drop" -eq 0 ] && _kept+=("$eval_entry")
+    done
+
+    for pat in "${EXCLUDE_FILTERS[@]}"; do
+        lpat=$(printf '%s' "$pat" | tr '[:upper:]' '[:lower:]')
+        matched=0
+        for eval_entry in "${EVALUATIONS[@]}"; do
+            IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+            lname=$(printf '%s' "$eval_name" | tr '[:upper:]' '[:lower:]')
+            case "$lname" in *"$lpat"*) matched=1; break ;; esac
+        done
+        if [ "$matched" -eq 0 ]; then
+            echo "Error: --exclude '$pat' matched no evaluation. Use --list to see the names."
+            exit 1
+        fi
+    done
+
+    SELECTED=("${_kept[@]}")
+    unset _kept _drop
+fi
+
+if [ "${#ONLY_FILTERS[@]}" -gt 0 ] || [ "${#EXCLUDE_FILTERS[@]}" -gt 0 ]; then
+    if [ "${#SELECTED[@]}" -eq 0 ]; then
+        echo "Error: the given --only/--exclude filters leave no evaluation to run."
+        exit 1
+    fi
     echo "Selected ${#SELECTED[@]} of ${#EVALUATIONS[@]} evaluation(s):"
     for eval_entry in "${SELECTED[@]}"; do
         IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
-        : "${eval_results_dir:=$eval_dir}"
         echo "  - $eval_name"
     done
     echo ""
+fi
+
+# Listing happens after filtering, so --list doubles as a dry run for
+# --only/--exclude: it shows exactly the rows a real run would execute.
+if [ "$LIST_ONLY" -eq 1 ]; then
+    echo "Available evaluations:"
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
+        if [ "$eval_results_dir" = "$eval_dir" ]; then
+            printf "  %-28s %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}"
+        else
+            # Sweeps share a workload directory and differ only in where results land, so show
+            # the results directory too -- otherwise every row of a sweep reads identically.
+            printf "  %-28s %s -> %s\n" "$eval_name" "${eval_dir#$SCRIPT_DIR/}" "${eval_results_dir#$SCRIPT_DIR/}"
+        fi
+    done
+    exit 0
 fi
 
 # A WRTT sweep row passes --lower-difficulty-status pointing at the next WRTT

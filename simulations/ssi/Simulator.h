@@ -123,18 +123,8 @@ public:
     }
 
     std::vector<OverallLatencyResult> ComputeOverallLatencies() const {
-        auto stats = ComputeAttemptAbortRates();
-        std::vector<double> first_attempt_abort_rates(workload.categories.size(), 0.0);
-
-        for (const auto& stat : stats) {
-            if (stat.attempt_count == 1 && stat.category_index < first_attempt_abort_rates.size()) {
-                first_attempt_abort_rates[stat.category_index] = stat.abort_rate;
-            }
-        }
-
-        bool is_saturated = (status_ == SimulationStatus::ABORT_SATURATED);
         return LatencyCalculator::CalculateWorkloadLatencies(
-            workload, first_attempt_abort_rates, is_saturated);
+            workload, FirstAttemptAbortRates(), LatencyIsUnbounded());
     }
 
     bool ExportLatenciesCsv(const std::string& filepath) const {
@@ -167,6 +157,8 @@ public:
         converged_t_end_ = 0.0;
         saturated_t_start_ = 0.0;
         saturated_t_end_ = 0.0;
+        throughput_unfulfilled_t_start_ = 0.0;
+        throughput_unfulfilled_t_end_ = 0.0;
         status_ = SimulationStatus::NOT_CONVERGED;
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
@@ -307,6 +299,18 @@ public:
                 }
 
                 case EventType::StabilityCheck: {
+                    // TEMPORARY DIAGNOSTIC -- strip before committing.
+                    std::cerr << "[SIM] t=" << current_time_
+                              << " attempts=" << attempt_records_.size()
+                              << " events=" << events_.size() << std::endl;
+                    double tu_t_start = 0.0;
+                    double tu_t_end = 0.0;
+                    if (CheckThroughputUnfulfilled(tu_t_start, tu_t_end)) {
+                        status_ = SimulationStatus::THROUGHPUT_UNFULFILLED;
+                        throughput_unfulfilled_t_start_ = tu_t_start;
+                        throughput_unfulfilled_t_end_ = tu_t_end;
+                        break;
+                    }
                     double conv_t_start = 0.0;
                     double conv_t_end = 0.0;
                     if (CheckConvergence(conv_t_start, conv_t_end)) {

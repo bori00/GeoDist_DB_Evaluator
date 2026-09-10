@@ -222,6 +222,7 @@ public:
                      const std::vector<std::pair<TxnCategoryT, double>>& categories,
                      bool abort_rate_is_saturated = false,
                      bool is_converged = false,
+                     bool throughput_unfulfilled = false,
                      double t_completed_up_to_ms = 0.0,
                      double t_resolved_up_to_ms = 0.0,
                      size_t total_aborts_count = 0,
@@ -234,6 +235,7 @@ public:
           arrival_rate_txns_per_sec_(arrival_rate_txns_per_sec),
           abort_rate_is_saturated_(abort_rate_is_saturated),
           is_converged_(is_converged),
+          throughput_unfulfilled_(throughput_unfulfilled),
           t_completed_up_to_(t_completed_up_to_ms),
           t_resolved_up_to_(t_resolved_up_to_ms),
           total_aborts_count_(total_aborts_count),
@@ -271,6 +273,16 @@ public:
     double GetTResolvedUpTo() const { return t_resolved_up_to_; }
     bool IsConverged() const { return is_converged_; }
     bool IsSaturated() const { return abort_rate_is_saturated_; }
+    /// Terminal status as written to the status CSV and the plot data.
+    std::string StatusString() const {
+        if (abort_rate_is_saturated_) return "ABORT_SATURATED";
+        if (is_converged_) return "CONVERGED";
+        if (throughput_unfulfilled_) return "THROUGHPUT_UNFULFILLED";
+        return "NOT_CONVERGED";
+    }
+    bool ThroughputUnfulfilled() const { return throughput_unfulfilled_; }
+    /// No finite latency to report: the queue grew without bound either way.
+    bool LatencyIsUnbounded() const { return abort_rate_is_saturated_ || throughput_unfulfilled_; }
     bool AbortRateIsSaturated() const { return abort_rate_is_saturated_; }
 
     const std::vector<CategoryAnalysisResult<TxnCategoryT>>& GetCategoryResults() const { return category_results_; }
@@ -326,14 +338,36 @@ public:
             return false;
         }
 
-        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,expected_total_throughput_txn_per_sec,t_start_ms,t_end_ms,t_completed_up_to_ms,t_resolved_up_to_ms\n";
+        file << "category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,throughput_txn_per_sec,"
+                "expected_total_throughput_txn_per_sec,expected_throughput_txn_per_sec,"
+                "throughput_shortfall_pct,t_start_ms,t_end_ms,t_completed_up_to_ms,t_resolved_up_to_ms,status\n";
 
-        std::map<uint64_t, double> total_tp_bucket_map;
-        std::set<uint64_t> complete_buckets;
-        uint64_t max_global_bucket = 0;
+        const std::string status_str = StatusString();
 
+        const double bucket_seconds = kPlotBucketSizeMs / 1000.0;
         double plot_t_start = abort_rate_is_saturated_ ? 0.0 : t_start_;
         double plot_t_end = abort_rate_is_saturated_ ? total_simulation_time_ms_ : t_end_;
+
+        double total_weight = 0.0;
+        for (const auto& cat_res : category_results_) {
+            total_weight += cat_res.GetWeight();
+        }
+
+        // Commits per bucket, indexed by the time each transaction committed. The recorded
+        // datapoint carries the start timestamp and the latency, so the commit time is the sum.
+        // Bucketing by the start timestamp instead -- as this used to -- reports what fraction
+        // of an arrival cohort eventually committed, which is not the rate the database
+        // delivered and reads far too high while a backlog is draining.
+        std::map<uint64_t, std::map<size_t, size_t>> commits_by_bucket_cat;
+        uint64_t max_global_bucket = 0;
+        for (const auto& cat_res : category_results_) {
+            for (const auto& pt : cat_res.GetAllCompletedDatapoints()) {
+                const double commit_ts = pt.timestamp + pt.value;
+                const uint64_t b = static_cast<uint64_t>(std::floor(commit_ts / kPlotBucketSizeMs));
+                commits_by_bucket_cat[b][cat_res.GetCategoryIndex()]++;
+                if (b > max_global_bucket) max_global_bucket = b;
+            }
+        }
 
         for (const auto& cat_res : category_results_) {
             std::map<uint64_t, std::pair<double, size_t>> lat_buckets;
@@ -352,19 +386,19 @@ public:
                 if (b_idx > max_global_bucket) max_global_bucket = b_idx;
             }
 
-            uint64_t max_b = max_global_bucket;
+            const double expected_c = (total_weight > 0.0)
+                ? arrival_rate_txns_per_sec_ * cat_res.GetWeight() / total_weight
+                : 0.0;
+
             double last_valid_lat = 0.0;
             double last_valid_abort = 0.0;
 
-            for (uint64_t b = 0; b <= max_b; ++b) {
+            for (uint64_t b = 0; b <= max_global_bucket; ++b) {
                 double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
-                double bucket_end_ts = static_cast<double>(b + 1) * kPlotBucketSizeMs;
-                bool is_complete_bucket = (bucket_end_ts <= plot_t_end);
 
                 if (lat_buckets.count(b) > 0 && lat_buckets[b].second > 0) {
                     last_valid_lat = lat_buckets[b].first / static_cast<double>(lat_buckets[b].second);
                 }
-
                 if (abort_buckets.count(b) > 0 && abort_buckets[b].second > 0) {
                     last_valid_abort = abort_buckets[b].first / static_cast<double>(abort_buckets[b].second);
                 }
@@ -372,19 +406,20 @@ public:
                 double current_lat = (lat_buckets.count(b) > 0 && lat_buckets[b].second > 0)
                     ? (lat_buckets[b].first / static_cast<double>(lat_buckets[b].second))
                     : last_valid_lat;
-
                 double current_abort = (abort_buckets.count(b) > 0 && abort_buckets[b].second > 0)
                     ? (abort_buckets[b].first / static_cast<double>(abort_buckets[b].second))
                     : last_valid_abort;
 
-                double tp = (is_complete_bucket && lat_buckets.count(b) > 0)
-                    ? (static_cast<double>(lat_buckets[b].second) / (kPlotBucketSizeMs / 1000.0))
-                    : 0.0;
-
-                if (is_complete_bucket) {
-                    total_tp_bucket_map[b] += tp;
-                    complete_buckets.insert(b);
+                // Emitted for every bucket, whatever the run's outcome. Gating this on the
+                // convergence window left a run that never converged with no throughput series
+                // at all -- exactly the run whose throughput you want to look at.
+                size_t commits = 0;
+                auto it = commits_by_bucket_cat.find(b);
+                if (it != commits_by_bucket_cat.end()) {
+                    auto cit = it->second.find(cat_res.GetCategoryIndex());
+                    if (cit != it->second.end()) commits = cit->second;
                 }
+                const double tp = static_cast<double>(commits) / bucket_seconds;
 
                 file << cat_res.GetCategoryIndex() << ","
                      << bucket_ts << ","
@@ -392,24 +427,34 @@ public:
                      << current_abort << ","
                      << tp << ","
                      << arrival_rate_txns_per_sec_ << ","
-                     << plot_t_start << ","
+                     << expected_c << ",";
+                if (expected_c > 0.0) file << 100.0 * (expected_c - tp) / expected_c;
+                file << "," << plot_t_start << ","
                      << plot_t_end << ","
                      << t_completed_up_to_ << ","
-                     << t_resolved_up_to_ << "\n";
+                     << t_resolved_up_to_ << "," << status_str << "\n";
             }
         }
 
-        for (uint64_t b : complete_buckets) {
+        for (uint64_t b = 0; b <= max_global_bucket; ++b) {
             double bucket_ts = static_cast<double>(b) * kPlotBucketSizeMs;
-            double tp = total_tp_bucket_map[b];
-            file << "total,"
-                 << bucket_ts << ",0,0,"
+            size_t commits = 0;
+            auto it = commits_by_bucket_cat.find(b);
+            if (it != commits_by_bucket_cat.end()) {
+                for (const auto& [cat, n] : it->second) commits += n;
+            }
+            const double tp = static_cast<double>(commits) / bucket_seconds;
+            file << "total," << bucket_ts << ",0,0,"
                  << tp << ","
                  << arrival_rate_txns_per_sec_ << ","
-                 << plot_t_start << ","
+                 << arrival_rate_txns_per_sec_ << ",";
+            if (arrival_rate_txns_per_sec_ > 0.0) {
+                file << 100.0 * (arrival_rate_txns_per_sec_ - tp) / arrival_rate_txns_per_sec_;
+            }
+            file << "," << plot_t_start << ","
                  << plot_t_end << ","
                  << t_completed_up_to_ << ","
-                 << t_resolved_up_to_ << "\n";
+                 << t_resolved_up_to_ << "," << status_str << "\n";
         }
 
         file.close();
@@ -429,7 +474,7 @@ public:
         }
 
         for (const auto& cat_res : category_results_) {
-            if (abort_rate_is_saturated_) {
+            if (LatencyIsUnbounded()) {
                 file << workload_name << ","
                      << cat_res.GetCategoryIndex() << ","
                      << "inf,inf,inf,inf,inf,inf,inf\n";
@@ -611,14 +656,7 @@ public:
             file << "workload,status\n";
         }
 
-        std::string status_str = "NOT_CONVERGED";
-        if (abort_rate_is_saturated_) {
-            status_str = "ABORT_SATURATED";
-        } else if (is_converged_) {
-            status_str = "CONVERGED";
-        }
-
-        file << workload_name << "," << status_str << "\n";
+        file << workload_name << "," << StatusString() << "\n";
         file.close();
         return true;
     }
@@ -694,6 +732,10 @@ private:
 
     bool is_converged_{false};
     bool abort_rate_is_saturated_{false};
+    /// Delivered throughput levelled off below the requested rate. Unlike saturation this
+    /// leaves the abort rates as measured -- transactions were committing, just not fast
+    /// enough -- but the queue is unbounded, so there is no finite latency to report.
+    bool throughput_unfulfilled_{false};
 
     size_t total_aborts_count_{0};
     size_t deadlock_aborts_count_{0};

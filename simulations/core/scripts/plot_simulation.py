@@ -51,6 +51,48 @@ def read_rows(csv_filepath):
         return list(csv.DictReader(f))
 
 
+def settled_throughput(rows, t_start, t_end):
+    """Mean of the total committed series over the decision window.
+
+    For a THROUGHPUT_UNFULFILLED run this is the level the rate settled at -- the number the
+    verdict was actually taken on. Worth drawing, because a series oscillating around 960 with
+    peaks that graze the 1000 target reads by eye as though it reached it.
+    """
+    if t_start is None or t_end is None:
+        return None
+    vals = []
+    for row in rows:
+        if row.get('category_index') != 'total':
+            continue
+        raw = row.get('throughput_txn_per_sec', '')
+        if raw in (None, ''):
+            continue
+        ts = float(row.get('bucket_timestamp_ms', 0.0))
+        if t_start <= ts <= t_end:
+            vals.append(float(raw))
+    return sum(vals) / len(vals) if vals else None
+
+
+def status_of(rows):
+    for row in rows:
+        st = row.get('status', '')
+        if st not in (None, ''):
+            return st
+    return ''
+
+
+def draw_settled_line(ax, rows, t_start, t_end, target):
+    """Horizontal line at the settled rate, for runs stopped as THROUGHPUT_UNFULFILLED."""
+    if status_of(rows) != 'THROUGHPUT_UNFULFILLED':
+        return
+    settled = settled_throughput(rows, t_start, t_end)
+    if settled is None:
+        return
+    pct = (100.0 * settled / target) if target else 0.0
+    ax.axhline(y=settled, color='darkorange', linestyle='--', linewidth=1.8,
+               label=f'Settled at {settled:.1f} txn/s ({pct:.1f}% of target)')
+
+
 def read_milestones(rows):
     """First non-empty value of each window/milestone column."""
     out = {'t_start': None, 't_end': None, 't_completed': None, 't_resolved': None}
@@ -71,6 +113,7 @@ def plot_family_a(rows, output_plot_path, workload_name, title_prefix):
     lat_data = defaultdict(list)
     abort_data = defaultdict(list)
     tp_data = defaultdict(list)
+    shortfall_data = []
     expected_total_tp = None
 
     for row in rows:
@@ -79,6 +122,7 @@ def plot_family_a(rows, output_plot_path, workload_name, title_prefix):
         lat = float(row['avg_latency_ms'])
         ab = float(row['abort_rate'])
         tp = float(row['throughput_txn_per_sec'])
+        sf_raw = row.get('throughput_shortfall_pct', '')
 
         if expected_total_tp is None and row.get('expected_total_throughput_txn_per_sec'):
             expected_total_tp = float(row['expected_total_throughput_txn_per_sec'])
@@ -87,9 +131,10 @@ def plot_family_a(rows, output_plot_path, workload_name, title_prefix):
             lat_data[cat].append((ts, lat))
             abort_data[cat].append((ts, ab))
 
-        # Only plot complete buckets (throughput >= 0) for throughput
-        if tp >= 0.0:
-            tp_data[cat].append((ts, tp))
+        # Every bucket carries a throughput now, whatever the run's outcome.
+        tp_data[cat].append((ts, tp))
+        if cat == 'total' and sf_raw not in (None, ''):
+            shortfall_data.append((ts, float(sf_raw)))
 
     m = read_milestones(rows)
 
@@ -127,11 +172,24 @@ def plot_family_a(rows, output_plot_path, workload_name, title_prefix):
     if expected_total_tp is not None and expected_total_tp > 0:
         ax3.axhline(y=expected_total_tp, color='gray', linestyle=':', linewidth=1.5,
                     label=f"Expected Total ({expected_total_tp:.1f} txns/s)")
+    draw_settled_line(ax3, rows, m['t_start'], m['t_end'], expected_total_tp)
+
+    ax3_pct = ax3.twinx()
+    if shortfall_data:
+        shortfall_data.sort(key=lambda x: x[0])
+        ax3_pct.plot([p[0] for p in shortfall_data], [p[1] for p in shortfall_data],
+                     color='crimson', alpha=0.7, linewidth=1.2, linestyle='-.',
+                     label='Total shortfall vs target (%)')
+    ax3_pct.set_ylabel("Shortfall vs target (%)", fontsize=11, color='crimson')
+    ax3_pct.tick_params(axis='y', labelcolor='crimson')
+    ax3_pct.axhline(y=0.0, color='crimson', linestyle=':', linewidth=0.8, alpha=0.5)
 
     ax3.set_xlabel("Simulation Time (ms)", fontsize=11)
     ax3.set_ylabel("Throughput (txns/sec)", fontsize=11)
     ax3.grid(True, linestyle=':', alpha=0.6)
-    ax3.legend(loc='upper right')
+    h3, l3 = ax3.get_legend_handles_labels()
+    h3p, l3p = ax3_pct.get_legend_handles_labels()
+    ax3.legend(h3 + h3p, l3 + l3p, loc='upper right', fontsize=8)
 
     # Vertical line milestones
     vlines_spec = []
@@ -177,32 +235,53 @@ def plot_family_a(rows, output_plot_path, workload_name, title_prefix):
 
 def plot_family_b(rows, output_png, workload_name, protocol):
     categories_data = {}
+    throughput_data = {}
+    expected_total_tp = None
+
     for row in rows:
-        cat_idx = int(row['category_index'])
+        cat = row['category_index']
         ts = float(row.get('bucket_timestamp_ms', 0.0))
-        abort_rate = float(row.get('abort_rate', 0.0))
+
+        # Throughput is emitted for every bucket, including empty ones; the abort rate only
+        # where the bucket held a first attempt, so it is blank elsewhere.
+        tp_raw = row.get('throughput_txn_per_sec', '')
+        if tp_raw not in (None, ''):
+            d = throughput_data.setdefault(cat, {'ts': [], 'tp': [], 'shortfall': []})
+            d['ts'].append(ts)
+            d['tp'].append(float(tp_raw))
+            sf = row.get('throughput_shortfall_pct', '')
+            d['shortfall'].append(float(sf) if sf not in (None, '') else float('nan'))
+
+        if cat == 'total':
+            exp = row.get('expected_throughput_txn_per_sec', '')
+            if exp not in (None, '') and expected_total_tp is None:
+                expected_total_tp = float(exp)
+            continue
+
+        abort_raw = row.get('abort_rate', '')
+        if abort_raw in (None, ''):
+            continue
+        cat_idx = int(cat)
         categories_data.setdefault(cat_idx, {'ts': [], 'abort_rates': []})
         categories_data[cat_idx]['ts'].append(ts)
-        categories_data[cat_idx]['abort_rates'].append(abort_rate)
+        categories_data[cat_idx]['abort_rates'].append(float(abort_raw))
 
     m = read_milestones(rows)
     t_start, t_end = m['t_start'], m['t_end']
 
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11, 10), sharex=True)
 
+    # --- abort rates (unchanged) ---
     for cat_idx, data in sorted(categories_data.items()):
         color = color_for(cat_idx)
         t = np.array(data['ts'])
         y_abort = np.array(data['abort_rates']) * 100.0
-
         if len(t) == 0:
             continue
 
-        # Plot 100ms bucket abort rates (%)
-        ax.plot(t, y_abort, color=color, alpha=0.8, linewidth=1.5, marker='s', markersize=3,
-                label=f'Cat #{cat_idx} 100ms Abort Rate (%)')
+        ax1.plot(t, y_abort, color=color, alpha=0.8, linewidth=1.5, marker='s', markersize=3,
+                 label=f'Cat #{cat_idx} 100ms Abort Rate (%)')
 
-        # Fit trendlines only between t_start and t_end if available
         if t_start is not None and t_end is not None:
             valid_mask = (t >= t_start) & (t <= t_end)
             t_valid = t[valid_mask]
@@ -214,21 +293,57 @@ def plot_family_b(rows, output_png, workload_name, protocol):
         if len(t_valid) >= 2:
             slope_ab, int_ab = np.polyfit(t_valid, y_abort_valid, 1)
             t_trend = np.linspace(t_valid[0], t_valid[-1], 100)
-            ax.plot(t_trend, slope_ab * t_trend + int_ab, color=color, linestyle='--', linewidth=2.0,
-                    label=f'Cat #{cat_idx} Abort Rate Trend (slope={slope_ab:.4f})')
+            ax1.plot(t_trend, slope_ab * t_trend + int_ab, color=color, linestyle='--', linewidth=2.0,
+                     label=f'Cat #{cat_idx} Abort Rate Trend (slope={slope_ab:.4f})')
 
-    # Vertical lines for t_start and t_end
-    if t_start is not None:
-        ax.axvline(x=t_start, color='red', linestyle='--', linewidth=1.5, label=f'T_start ({t_start:.1f} ms)')
-    if t_end is not None:
-        ax.axvline(x=t_end, color='purple', linestyle='--', linewidth=1.5, label=f'T_end ({t_end:.1f} ms)')
+    # --- committed throughput, per category and total, plus the shortfall against target ---
+    for cat in sorted(throughput_data.keys(), key=lambda c: (c == 'total', c)):
+        data = throughput_data[cat]
+        t = np.array(data['ts'])
+        y_tp = np.array(data['tp'])
+        if len(t) == 0:
+            continue
+        if cat == 'total':
+            ax2.plot(t, y_tp, color='black', linewidth=2.0, label='Total committed (txn/s)')
+        else:
+            ax2.plot(t, y_tp, color=color_for(int(cat)), alpha=0.8, linewidth=1.2,
+                     label=f'Cat #{cat} committed (txn/s)')
 
-    ax.set_title(f'{protocol} Simulation: 1st Attempt Abort Rates (%) - {workload_name}',
-                 fontsize=12, fontweight='bold')
-    ax.set_xlabel('Timestamp (ms)', fontsize=11)
-    ax.set_ylabel('1st Attempt Abort Rate (%)', fontsize=11)
-    ax.grid(True, linestyle='--', alpha=0.7)
-    ax.legend(fontsize=9, loc='upper left')
+    if expected_total_tp is not None and expected_total_tp > 0:
+        ax2.axhline(y=expected_total_tp, color='gray', linestyle=':', linewidth=1.5,
+                    label=f'Target ({expected_total_tp:.1f} txn/s)')
+    draw_settled_line(ax2, rows, t_start, t_end, expected_total_tp)
+
+    ax2_pct = ax2.twinx()
+    if 'total' in throughput_data:
+        d = throughput_data['total']
+        ax2_pct.plot(np.array(d['ts']), np.array(d['shortfall']), color='crimson', alpha=0.7,
+                     linewidth=1.2, linestyle='-.', label='Total shortfall vs target (%)')
+    ax2_pct.set_ylabel('Shortfall vs target (%)', fontsize=11, color='crimson')
+    ax2_pct.tick_params(axis='y', labelcolor='crimson')
+    ax2_pct.axhline(y=0.0, color='crimson', linestyle=':', linewidth=0.8, alpha=0.5)
+
+    for ax in (ax1, ax2):
+        if t_start is not None:
+            ax.axvline(x=t_start, color='red', linestyle='--', linewidth=1.5,
+                       label=f'T_start ({t_start:.1f} ms)')
+        if t_end is not None:
+            ax.axvline(x=t_end, color='purple', linestyle='--', linewidth=1.5,
+                       label=f'T_end ({t_end:.1f} ms)')
+
+    ax1.set_title(f'{protocol} Simulation: 1st Attempt Abort Rates (%) - {workload_name}',
+                  fontsize=12, fontweight='bold')
+    ax1.set_ylabel('1st Attempt Abort Rate (%)', fontsize=11)
+    ax1.grid(True, linestyle='--', alpha=0.7)
+    ax1.legend(fontsize=8, loc='upper left')
+
+    ax2.set_title('Committed Throughput per 100ms Bucket', fontsize=12, fontweight='bold')
+    ax2.set_xlabel('Timestamp (ms)', fontsize=11)
+    ax2.set_ylabel('Committed (txn/s)', fontsize=11)
+    ax2.grid(True, linestyle='--', alpha=0.7)
+    h1, l1 = ax2.get_legend_handles_labels()
+    h2, l2 = ax2_pct.get_legend_handles_labels()
+    ax2.legend(h1 + h2, l1 + l2, fontsize=8, loc='upper left')
 
     plt.tight_layout()
     ensure_parent_dir(output_png)
