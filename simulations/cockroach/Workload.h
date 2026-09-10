@@ -15,8 +15,8 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
-#include "simulations/core/workload/ClockSampleTrace.h"
-#include "simulations/core/workload/Environment.h"
+#include "simulations/core/clocks/ClockSampleTrace.h"
+#include "simulations/core/clocks/Environment.h"
 #include "simulations/core/workload/HomeRegion.h"
 
 class Workload {
@@ -294,7 +294,7 @@ public:
     /// @param now_ms Current simulation time. Must not precede this region's previous sample.
     double SampleClockError(uint32_t region_id, double now_ms) const {
         // A usable clock is an invariant established by init_distribution().
-        double error = environment.clock_error_ms_epsilon.Sample(region_id, now_ms, rng_);
+        double error = environment.clock_error_ms_epsilon.GetValueAtTime(region_id, now_ms, rng_);
         if (clock_trace_) clock_trace_->Record(region_id, now_ms, error);
         return error;
     }
@@ -362,7 +362,7 @@ private:
                 "Workload '" + name + "' has no clock_error_ms_epsilon: the environment is "
                 "mandatory for Cockroach and must not be defaulted");
         }
-        if (environment.clock_error_ms_epsilon.kind() == sim_core::ClockError::Kind::kDistribution) {
+        if (environment.clock_error_ms_epsilon.kind() == sim_core::ClockFunction::Kind::kDistribution) {
             double prob_sum = 0.0;
             for (const auto& ep : environment.clock_error_ms_epsilon.distribution()) {
                 prob_sum += ep.prob;

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <fstream>
 #include <json/json.h>
+#include <optional>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/clocks/SyncedClock.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -29,6 +31,8 @@ public:
     double kWRTTMs;
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
+    /// Per-region clock from the --environment file; empty when the run was given none.
+    std::optional<sim_core::SyncedClock> clock;
 
     Workload(double txn_per_second,
                  std::vector<std::pair<TxnCategory, double>> categories,
@@ -218,6 +222,21 @@ public:
             throw std::runtime_error("Failed to parse workload JSON file '" + filepath + "': " + errs);
         }
         return FromJson(root, seed);
+    }
+
+    /// @throws std::invalid_argument if @p env is given but is not a pair of sawtooths.
+    static Workload LoadFromJsonFile(const std::string& filepath,
+                                     const std::optional<sim_core::Environment>& env,
+                                     uint32_t seed = kDefaultWorkloadSeed) {
+        if (env && (env->clock_uncertainty_ms_epsilon.kind() !=
+                        sim_core::ClockFunction::Kind::kSawtooth ||
+                    env->clock_error_ms_epsilon.kind() != sim_core::ClockFunction::Kind::kSawtooth)) {
+            throw std::invalid_argument("DSQL needs a 'sawtooth' clock_uncertainty_ms_epsilon and "
+                                        "a 'sawtooth' clock_error_ms_epsilon");
+        }
+        Workload wl = LoadFromJsonFile(filepath, seed);
+        if (env) wl.clock.emplace(*env, seed);
+        return wl;
     }
 
     Transaction GetNextTxn(double start_time = 0.0) const {

@@ -10,6 +10,11 @@ int main(int argc, char* argv[]) {
         /*status_results_csv=*/"status_results.csv",
         /*latency_results_csv=*/"latency_results.csv",
         /*plot_data_suffix=*/"_plot_data.csv",
+        /*requires_environment=*/false,
     };
-    return sim_core::RunFamilyBBatch<Workload, Simulator>(argc, argv, naming);
+    return sim_core::RunFamilyBBatch<Workload, Simulator>(
+        argc, argv, naming,
+        [](const std::filesystem::path& p, const std::optional<sim_core::Environment>& env) {
+            return Workload::LoadFromJsonFile(p.string(), env);
+        });
 }

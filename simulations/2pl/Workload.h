@@ -15,8 +15,8 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
-#include "simulations/core/workload/ClockSampleTrace.h"
-#include "simulations/core/workload/Environment.h"
+#include "simulations/core/clocks/ClockSampleTrace.h"
+#include "simulations/core/clocks/Environment.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -308,8 +308,8 @@ private:
         if (environment.clock_uncertainty_ms_epsilon.empty()) {
             throw std::runtime_error("Workload '" + name + "' has no clock uncertainty distribution");
         }
-        double epsilon = environment.clock_uncertainty_ms_epsilon.EpsilonAt(region_id, now_ms,
-                                                                            clock_uncertainty_rng_);
+        double epsilon = environment.clock_uncertainty_ms_epsilon.GetValueAtTime(
+            region_id, now_ms, clock_uncertainty_rng_);
         if (clock_trace_) clock_trace_->Record(region_id, now_ms, epsilon);
         return epsilon;
     }
