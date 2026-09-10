@@ -23,7 +23,7 @@ Notation: region `r`'s clock reads `C_r(t) = t + e_r(t)` at true time `t` and ad
 
 1. **`T_read = latest_q(t_start)`.** This is the smallest timestamp guaranteed not to be in the past, so a transaction that starts after another one was acknowledged still sees it. It follows from the §5.6 failure modes. The paper doesn't state it outright.
 2. **The read waits** until storage is complete up to `T_read`. Storage learns how far it is complete from the Journals' stream of updates and heartbeats (§3.1).
-3. **[Assumption] `T_commit = latest_a(t_decide) + Δ`, with `Δ = 1 WRTT`.** `Δ` is chosen so that by the time `T_commit` arrives, the write is durable in every region. That lets readers at the present time avoid waiting for cross-region replication. This agrees with the paper's measured in-region SELECT latency in multi-region clusters (Fig. 6/7). Two refinements from the paper:
+3. **[Assumption] `T_commit = latest_a(t_decide) + Δ`, with `Δ = 1 WRTT`.** `Δ` is chosen so that by the time `T_commit` arrives, every region's storage has the write and knows it is committed. 1 WRTT is enough if the Journal's cross-region replication sends each region's acceptance to all regions, not just to the leader. The entry reaches every region after 0.5 WRTT, and every acceptance reaches every region by 1 WRTT. This lets readers at the present time avoid waiting for cross-region replication. This agrees with the paper's measured in-region SELECT latency in multi-region clusters (Fig. 6/7). Two refinements from the paper:
    - with several adjudicators, take the max of the involved adjudicators' `latest + Δ`;
    - clamp it to be monotone: `T_commit ≥ previous T_commit` on the same adjudicator, or at least on the same keys.
 4. **Commit wait**, required by strong SI. Once the adjudicator's confirmation reaches the QP, the QP acknowledges the client only when `earliest_q(t) ≥ T_commit` (§3.2). The wait runs on the QP because it is the node closest to the client, so its clock decides when the commit is actually observable.
@@ -114,7 +114,3 @@ The two `Environment` fields are specified independently today. For example, the
 - **Read wait.** Delay `PreCommitDecideDone` by the read wait. WO transactions have no reads, so they don't wait.
 - **Commit wait.** It holds nothing under OCC, so it does not feed back into contention.
 - **Sampling.** Use a dedicated RNG stream, as in Spanner, so zero-clock environments stay byte-identical to the current results.
-
-### 4.3 Open questions
-
-- **Whether `Δ` should be larger than 1 WRTT.** The paper measures commit latency at *"approximately 2x the round-trip time between the nearest pair of regions"* (§2.5, Fig. 6: ≈30 ms against an 11.5–14.4 ms RTT). With `Δ = 1 WRTT`, a commit whose adjudicator is in the QP's region takes about `1 WRTT + 2ε`. A `Δ` that covers delivery to *every* region's storage, not just the quorum, would move the commit wait towards the paper's figure. This concerns the latency baseline, not the clocks, but it fixes `Δ`.
