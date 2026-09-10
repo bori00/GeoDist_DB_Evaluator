@@ -9,9 +9,12 @@
 // A per-region clock read as (error, uncertainty) at a given true time.
 //
 // The error is a sawtooth (sim_core::functions::Sawtooth), a pure function of region and time. The
-// uncertainty is a sawtooth or a distribution (sim_core::ClockFunction): a sawtooth is also a pure function of
-// region and time, a distribution is drawn per reading from this clock's own RNG stream.
-// ValidateClockErrorWithinUncertainty guarantees |error| <= uncertainty in both cases.
+// uncertainty is a sawtooth or a distribution (sim_core::ClockFunction): a sawtooth is also a pure
+// function of region and time, a distribution is drawn per reading from this clock's own RNG
+// stream. ValidateClockErrorWithinUncertainty guarantees |error| <= uncertainty in both cases.
+//
+// Nothing here is monotone: a sync resets both, so Now() and Latest() can step back, as a real
+// clock's can. Whoever needs timestamps that never go backwards enforces it itself.
 
 namespace sim_core {
 
@@ -24,6 +27,8 @@ struct ClockReading {
     double Now() const { return true_time_ms + error_ms; }
     /// How far Latest() runs ahead of true time.
     double LatestAheadMs() const { return error_ms + uncertainty_ms; }
+    /// How far Earliest() runs ahead of true time (negative when it lags).
+    double EarliestAheadMs() const { return error_ms - uncertainty_ms; }
     double Latest() const { return Now() + uncertainty_ms; }
     double Earliest() const { return Now() - uncertainty_ms; }
 };

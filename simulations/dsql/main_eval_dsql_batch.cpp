@@ -10,11 +10,12 @@ int main(int argc, char* argv[]) {
         /*status_results_csv=*/"status_results.csv",
         /*latency_results_csv=*/"latency_results.csv",
         /*plot_data_suffix=*/"_plot_data.csv",
-        /*requires_environment=*/false,
+        /*requires_environment=*/true,
     };
     return sim_core::RunFamilyBBatch<Workload, Simulator>(
         argc, argv, naming,
+        // The runner has already rejected a run without --environment.
         [](const std::filesystem::path& p, const std::optional<sim_core::Environment>& env) {
-            return Workload::LoadFromJsonFile(p.string(), env);
+            return Workload::LoadFromJsonFile(p.string(), *env);
         });
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -27,21 +28,23 @@ public:
     explicit AdjudicatorSystem(const Workload& wl)
         : kTCommitFutureDelta(kTCommitFutureDeltaWRTTMultiplier * wl.kWRTTMs),
           clock_(wl.clock),
-          num_regions_(wl.db.kNumRegions) {
+          num_regions_(wl.db.kNumRegions),
+          last_t_commit_by_region_(wl.db.kNumRegions,
+                                   -std::numeric_limits<double>::infinity()) {
         init_access_data(wl.db);
     }
 
     /**
-     * @brief How long reads at @p read_timestamp_ms, issued at @p now_ms, wait for storage to be
+     * @brief How long reads at @p t_read, issued at @p now_ms, wait for storage to be
      *        complete up to it (PR_dsql_clocks.md §3.1).
      *
      * Storage serves the read once every region's journal has promised past it. The promise it
      * holds from region a was issued Delta ago, and reads latest_a(now - Delta) + Delta.
      */
-    double ReadStallMs(double read_timestamp_ms, double now_ms) const {
+    double ReadStallMs(double t_read, double now_ms) const {
         // T_read - (latest_a(now - Delta) + Delta), written as leads over true time so a perfect
         // clock stalls exactly 0.
-        const double read_ahead_ms = read_timestamp_ms - now_ms;
+        const double read_ahead_ms = t_read - now_ms;
         double stall_ms = 0.0;
         for (uint32_t region = 0; region < num_regions_; ++region) {
             sim_core::ClockReading promise = clock_->At(region, now_ms - kTCommitFutureDelta);
@@ -54,6 +57,8 @@ private:
     /// Shared with the Workload.
     std::shared_ptr<const sim_core::SyncedClock> clock_;
     uint32_t num_regions_{0};
+    /// The last T_commit used in each region, the floor for any later transaction involving it.
+    std::vector<double> last_t_commit_by_region_;
 
     void init_access_data(const Database& db) {
         for (const auto& [table_name, table] : db.kTables) {
@@ -94,18 +99,57 @@ public:
         return table_it->second[key.region][key.key_id];
     }
 
-    bool AttemptCommit(const Transaction& txn, double T_now) {
-        double t_commit = T_now + kTCommitFutureDelta;
+    /// Commits @p txn, deciding at @p now_ms, unless a key it writes was committed after its
+    /// snapshot. A committed writer gets its commit timestamp in txn.t_commit.
+    bool AttemptCommit(const Transaction& txn, double now_ms) {
         for (const auto& key : txn.write_keys) {
             const auto& access = GetAccessDataOfKey(key);
-            if (access.last_commit_timestamp_ > txn.start_timestamp) {
+            if (access.last_commit_timestamp_ > txn.t_read) {
                 return false;
             }
         }
+        if (txn.write_keys.empty()) return true;
+        double t_commit = CommitTimestampMs(txn, now_ms);
         for (const auto& key : txn.write_keys) {
             auto& access = GetAccessDataOfKey(key);
             access.last_commit_timestamp_ = t_commit;
         }
+        last_t_commit_by_region_[txn.home_region_id] = t_commit;
+        for (const auto& key : txn.write_keys) {
+            last_t_commit_by_region_[key.region] = t_commit;
+        }
+        txn.t_commit = t_commit;
         return true;
+    }
+
+    /// T_commit of @p txn deciding at @p now_ms (PR_dsql_clocks.md §2, point 3): the adjudicator
+    /// clock's latest plus Delta, and never below a timestamp already used in a region the
+    /// transaction involves -- its home region and those of the keys it writes.
+    ///
+    /// The clock can step back at a sync, so the adjudicator enforces that it never moves time
+    /// backwards itself ("can't move time backwards", paper §5.6).
+    double CommitTimestampMs(const Transaction& txn, double now_ms) const {
+        // The transaction is assumed to be adjudicated in its home region, so that region's clock
+        // stamps it (PR_dsql_clocks.md §3.2).
+        double t_commit =
+            std::max(clock_->At(txn.home_region_id, now_ms).Latest() + kTCommitFutureDelta,
+                     last_t_commit_by_region_[txn.home_region_id]);
+        for (const auto& key : txn.write_keys) {
+            t_commit = std::max(t_commit, last_t_commit_by_region_[key.region]);
+        }
+        return t_commit;
+    }
+
+    /**
+     * @brief How long the QP in @p qp_region_id holds the acknowledgement of a commit at
+     *        @p t_commit, whose confirmation reaches it at @p confirmation_ms: until
+     *        its earliest has passed T_commit (PR_dsql_clocks.md §3.2).
+     */
+    double CommitWaitMs(double t_commit, uint32_t qp_region_id,
+                        double confirmation_ms) const {
+        // T_commit - earliest_q(confirmation), with earliest as a lead over true time, so a
+        // perfect clock waits exactly max(0, Delta - confirmation delay).
+        sim_core::ClockReading qp = clock_->At(qp_region_id, confirmation_ms);
+        return std::max(0.0, (t_commit - confirmation_ms) - qp.EarliestAheadMs());
     }
 };

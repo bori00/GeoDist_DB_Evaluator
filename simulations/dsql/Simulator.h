@@ -263,8 +263,7 @@ public:
 
                     // Reads stall until storage is complete up to the read timestamp, then the
                     // transaction executes for pre_commit_decide_latency_ms.
-                    double read_stall_ms =
-                        adjudicator.ReadStallMs(txn->read_timestamp_ms, current_time_);
+                    double read_stall_ms = ReadStallMs(*txn);
                     events_.push(Event{
                         current_time_ + read_stall_ms + txn->category.pre_commit_decide_latency_ms,
                         EventType::PreCommitDecideDone,
@@ -278,7 +277,16 @@ public:
 
                     bool success = adjudicator.AttemptCommit(*txn, current_time_);
                     if (success) {
-                        txn->end_timestamp = current_time_ + txn->category.post_commit_latency_ms;
+                        // The confirmation reaches the QP post_commit_latency_ms after the
+                        // decision; a writer's QP then waits for its commit timestamp to pass.
+                        double confirmation_ms =
+                            current_time_ + txn->category.post_commit_latency_ms;
+                        double commit_wait_ms =
+                            txn->t_commit
+                                ? adjudicator.CommitWaitMs(*txn->t_commit,
+                                                           txn->home_region_id, confirmation_ms)
+                                : 0.0;
+                        txn->end_timestamp = confirmation_ms + commit_wait_ms;
                         txn->is_aborted = false;
                     } else {
                         txn->is_aborted = true;
@@ -321,8 +329,7 @@ public:
                         transactions_.push_back(new_txn);
                     }
 
-                    double read_stall_ms =
-                        adjudicator.ReadStallMs(new_txn->read_timestamp_ms, current_time_);
+                    double read_stall_ms = ReadStallMs(*new_txn);
                     events_.push(Event{
                         current_time_ + read_stall_ms +
                             new_txn->category.pre_commit_decide_latency_ms,
@@ -380,6 +387,12 @@ public:
     }
 
 private:
+    /// A transaction without reads has nothing to wait for.
+    double ReadStallMs(const Transaction& txn) const {
+        if (txn.read_keys.empty()) return 0.0;
+        return adjudicator.ReadStallMs(txn.t_read, current_time_);
+    }
+
     std::vector<std::shared_ptr<Transaction>> transactions_;
     std::vector<std::shared_ptr<Transaction>> initial_txns_;
     std::unordered_set<TxnId> attempt1_finished_txn_ids_;

@@ -15,6 +15,8 @@ struct Transaction {
     const double start_timestamp{0.0};
     const double original_start_time_ms{0.0};
     mutable std::optional<double> end_timestamp;
+    /// Set by the adjudicators when a transaction with writes commits.
+    mutable std::optional<double> t_commit;
     mutable bool is_aborted{false};
 
     TxnCategory category;
@@ -24,7 +26,7 @@ struct Transaction {
     /// Region of the query processor running the transaction, whose clock stamps it.
     uint32_t home_region_id{0};
     /// The snapshot its reads are served at (PR_dsql_clocks.md §3.1).
-    double read_timestamp_ms{0.0};
+    double t_read{0.0};
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
@@ -50,7 +52,7 @@ struct Transaction {
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),
           home_region_id(home_region),
-          read_timestamp_ms(read_timestamp),
+          t_read(read_timestamp),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
           attempt_count(attempt) {}
