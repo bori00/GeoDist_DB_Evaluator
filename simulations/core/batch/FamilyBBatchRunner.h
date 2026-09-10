@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -12,6 +13,7 @@
 #include "simulations/core/utils/PlotScript.h"
 #include "simulations/core/utils/SimulationStatus.h"
 #include "simulations/core/batch/BatchCommon.h"
+#include "simulations/core/clocks/Environment.h"
 
 // Shared batch runner for the attempt-record simulators (DSQL, SSI, Sunstorm).
 // Their three main_eval_*.cpp files were near-identical: parameter parsing from
@@ -31,6 +33,8 @@ struct BatchNaming {
     std::string status_results_csv; ///< "status_results.csv"
     std::string latency_results_csv;///< "latency_results.csv"
     std::string plot_data_suffix;   ///< "_plot_data.csv"
+    /// Whether --environment is mandatory. Only DSQL reads the clock.
+    bool requires_environment{false};
 };
 
 
@@ -96,10 +100,11 @@ void ExportPrunedResults(const WorkloadT& wl, const fs::path& json_path, const f
     }
 }
 
-template <typename WorkloadT, typename SimulatorT>
-SimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path, const BatchNaming& naming) {
+/// @param load Callable (const fs::path&) -> WorkloadT.
+template <typename WorkloadT, typename SimulatorT, typename LoadFn>
+SimulationStatus ProcessSingleWorkload(const fs::path& json_path, const fs::path& out_csv_path, const BatchNaming& naming, const LoadFn& load) {
     try {
-        WorkloadT wl = WorkloadT::LoadFromJsonFile(json_path.string());
+        WorkloadT wl = load(json_path);
         std::cout << std::string("Running ") + naming.label + " workload: " << wl.name
                   << " (" << wl.categories.size() << " categories)..." << std::endl;
         SimulatorT simulator(wl);
@@ -201,6 +206,7 @@ struct FamilyBCliArgs {
     fs::path results_dir;  ///< Empty unless --results-dir was given.
     /// Status CSV of the same workloads under an easier setting, typically a lower WRTT.
     fs::path lower_difficulty_status;
+    fs::path environment_file;  ///< Empty unless --environment was given.
     bool valid{false};
 };
 
@@ -221,6 +227,12 @@ inline FamilyBCliArgs ParseFamilyBCli(int argc, char* argv[], const std::string&
                 return args;
             }
             args.lower_difficulty_status = fs::path(argv[++i]);
+        } else if (arg == "--environment" || arg == "--env") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --environment needs a file.\n";
+                return args;
+            }
+            args.environment_file = fs::path(argv[++i]);
         } else if (!arg.empty() && arg[0] == '-') {
             // Rejected rather than ignored: a silently swallowed flag is what caused the bug this
             // parser exists to fix.
@@ -239,16 +251,40 @@ inline FamilyBCliArgs ParseFamilyBCli(int argc, char* argv[], const std::string&
     return args;
 }
 
-template <typename WorkloadT, typename SimulatorT>
-int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
+/**
+ * @param load_workload Callable (const fs::path&, const std::optional<Environment>&) -> WorkloadT.
+ *                      The environment is empty when --environment was not given.
+ */
+template <typename WorkloadT, typename SimulatorT, typename LoadWorkloadFn>
+int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming, LoadWorkloadFn load_workload) {
     std::cout << naming.label << " Batch Evaluator Initialized." << std::endl;
     FamilyBCliArgs cli = ParseFamilyBCli(argc, argv, naming.abort_results_csv);
     if (!cli.valid) {
         std::cout << "Usage: " << argv[0]
                   << " <workload_json_path_or_dir> [output_csv_path] [--results-dir <dir>]"
-                  << " [--lower-difficulty-status <file>]" << std::endl;
+                  << " [--lower-difficulty-status <file>] [--environment <file>]" << std::endl;
         return 1;
     }
+    if (naming.requires_environment && cli.environment_file.empty()) {
+        std::cerr << "Error: --environment <file> is required." << std::endl;
+        return 1;
+    }
+
+    std::optional<Environment> environment;
+    if (!cli.environment_file.empty()) {
+        try {
+            environment = Environment::LoadFromFile(cli.environment_file.string());
+        } catch (const std::exception& ex) {
+            std::cerr << "Error: " << ex.what() << std::endl;
+            return 1;
+        }
+        std::cout << "Environment file: " << fs::absolute(cli.environment_file) << "\n"
+                  << "  clock_uncertainty_ms_epsilon: "
+                  << environment->clock_uncertainty_ms_epsilon.Describe() << "\n"
+                  << "  clock_error_ms_epsilon: "
+                  << environment->clock_error_ms_epsilon.Describe() << std::endl;
+    }
+    auto load = [&](const fs::path& json_path) { return load_workload(json_path, environment); };
 
     fs::path input_path = cli.input_path;
     if (!fs::exists(input_path)) {
@@ -301,7 +337,8 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
 
         std::vector<WorkloadParams> workload_list;
         for (const auto& entry : fs::directory_iterator(input_path)) {
-            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            if (entry.is_regular_file() && entry.path().extension() == ".json" &&
+                IsWorkloadFile(entry.path(), cli.environment_file)) {
                 workload_list.push_back(ParseWorkloadParams<WorkloadT>(entry.path()));
             }
         }
@@ -338,14 +375,14 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
                           << ", MR: " << cause.mr_pct
                           << "%, HOT: " << cause.hot_keys << ")." << std::endl;
                 try {
-                    WorkloadT wl = WorkloadT::LoadFromJsonFile(params.file_path.string());
+                    WorkloadT wl = load(params.file_path);
                     ExportPrunedResults<WorkloadT>(wl, params.file_path, out_csv, out_status_csv, out_latency_csv, naming);
                 } catch (...) {}
                 saturated_workloads.push_back(params);
                 evaluated_workloads.insert(params.name);
                 evaluated_workloads.insert(params.file_path.stem().string());
             } else {
-                SimulationStatus status = ProcessSingleWorkload<WorkloadT, SimulatorT>(params.file_path, out_csv, naming);
+                SimulationStatus status = ProcessSingleWorkload<WorkloadT, SimulatorT>(params.file_path, out_csv, naming, load);
                 evaluated_workloads.insert(params.name);
                 evaluated_workloads.insert(params.file_path.stem().string());
                 if (status == SimulationStatus::ABORT_SATURATED) {
@@ -363,7 +400,7 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
         bool is_evaluated = IsWorkloadEvaluated(params, existing_info.evaluated_workloads);
         if (!is_evaluated) {
             try {
-                WorkloadT wl = WorkloadT::LoadFromJsonFile(input_path.string());
+                WorkloadT wl = load(input_path);
                 if (!wl.name.empty() && (existing_info.evaluated_workloads.count(wl.name) > 0 ||
                                          existing_info.evaluated_workloads.count(wl.name + ".json") > 0)) {
                     is_evaluated = true;
@@ -379,11 +416,21 @@ int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
                 TryGeneratePlot(input_path, plot_csv_path, naming);
             }
         } else {
-            ProcessSingleWorkload<WorkloadT, SimulatorT>(input_path, out_csv, naming);
+            ProcessSingleWorkload<WorkloadT, SimulatorT>(input_path, out_csv, naming, load);
         }
     }
 
     return 0;
+}
+
+/// For the simulators that ignore the clock (SSI, Sunstorm).
+template <typename WorkloadT, typename SimulatorT>
+int RunFamilyBBatch(int argc, char* argv[], const BatchNaming& naming) {
+    return RunFamilyBBatch<WorkloadT, SimulatorT>(
+        argc, argv, naming,
+        [](const fs::path& json_path, const std::optional<Environment>&) {
+            return WorkloadT::LoadFromJsonFile(json_path.string());
+        });
 }
 
 }  // namespace sim_core

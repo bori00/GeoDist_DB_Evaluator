@@ -8,7 +8,7 @@
 
 #include "simulations/core/batch/BatchCommon.h"
 #include "simulations/core/utils/PlotScript.h"
-#include "simulations/core/workload/Environment.h"
+#include "simulations/core/clocks/Environment.h"
 
 // Shared batch runner for the transaction-list simulators (2PL, Cockroach).
 //
