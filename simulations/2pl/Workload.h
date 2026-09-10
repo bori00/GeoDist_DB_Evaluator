@@ -17,6 +17,7 @@
 #include "simulations/core/workload/KeyGenerator.h"
 #include "simulations/core/clocks/ClockSampleTrace.h"
 #include "simulations/core/clocks/Environment.h"
+#include "simulations/core/workload/HomeRegion.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -262,8 +263,8 @@ public:
 
         // Its own stream, like the clock uncertainty one: homing a transaction must not shift the
         // key and category draws of every transaction after it.
-        uint32_t home_region = Transaction::DeriveHomeRegion(keys.read_keys, keys.write_keys,
-                                                             db.kNumRegions, home_region_rng_);
+        uint32_t home_region = sim_core::DeriveHomeRegion(keys.read_keys, keys.write_keys,
+                                                          db.kNumRegions, home_region_rng_);
 
         Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
                         std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely,

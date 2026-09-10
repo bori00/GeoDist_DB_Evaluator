@@ -261,9 +261,12 @@ public:
                         events_.push(Event{next_arrival, EventType::TxnArrival, nullptr});
                     }
 
-                    // Put transaction into execution state for pre_commit_decide_latency_ms
+                    // Reads stall until storage is complete up to the read timestamp, then the
+                    // transaction executes for pre_commit_decide_latency_ms.
+                    double read_stall_ms =
+                        adjudicator.ReadStallMs(txn->read_timestamp_ms, current_time_);
                     events_.push(Event{
-                        current_time_ + txn->category.pre_commit_decide_latency_ms,
+                        current_time_ + read_stall_ms + txn->category.pre_commit_decide_latency_ms,
                         EventType::PreCommitDecideDone,
                         txn
                     });
@@ -308,16 +311,8 @@ public:
                     auto ab = event.txn;
 
                     // Reschedule transaction from the beginning
-                    auto new_txn = std::make_shared<Transaction>(
-                        ab->txn_id,
-                        ab->category,
-                        ab->read_keys,
-                        ab->write_keys,
-                        current_time_,
-                        ab->category_index,
-                        ab->original_start_time_ms
-                    );
-                    new_txn->attempt_count = ab->attempt_count + 1;
+                    auto new_txn =
+                        std::make_shared<Transaction>(workload.CreateRetryTxn(*ab, current_time_));
 
                     auto it = std::find(transactions_.begin(), transactions_.end(), ab);
                     if (it != transactions_.end()) {
@@ -326,8 +321,11 @@ public:
                         transactions_.push_back(new_txn);
                     }
 
+                    double read_stall_ms =
+                        adjudicator.ReadStallMs(new_txn->read_timestamp_ms, current_time_);
                     events_.push(Event{
-                        current_time_ + new_txn->category.pre_commit_decide_latency_ms,
+                        current_time_ + read_stall_ms +
+                            new_txn->category.pre_commit_decide_latency_ms,
                         EventType::PreCommitDecideDone,
                         new_txn
                     });

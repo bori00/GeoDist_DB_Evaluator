@@ -2,8 +2,12 @@
 
 #include <cstdint>
 #include <json/json.h>
+#include <random>
 #include <stdexcept>
 #include <string>
+#include <vector>
+
+#include "simulations/core/workload/Key.h"
 
 namespace sim_core {
 
@@ -59,6 +63,31 @@ inline HomeRegion ParseHomeRegion(const Json::Value& cat_val) {
             "Invalid type for 'home_region_id'. Expected an integer or the string 'random'");
     }
     return home_region;
+}
+
+/**
+ * @brief Region a transaction over @p r_keys and @p w_keys is homed in, for workloads that do not
+ *        name one: the region of its keys, or a random one if they span several.
+ *
+ * Draws from @p rng only when the transaction spans more than one region, so single-region
+ * workloads consume the stream exactly as they did before home regions existed.
+ */
+inline uint32_t DeriveHomeRegion(const std::vector<Key>& r_keys, const std::vector<Key>& w_keys,
+                                 uint32_t num_regions, std::mt19937& rng) {
+    bool seen = false;
+    uint32_t only_region = 0;
+    for (const auto* keys : {&r_keys, &w_keys}) {
+        for (const auto& k : *keys) {
+            if (!seen) {
+                seen = true;
+                only_region = k.region;
+            } else if (k.region != only_region) {
+                if (num_regions == 0) return 0;
+                return std::uniform_int_distribution<uint32_t>(0, num_regions - 1)(rng);
+            }
+        }
+    }
+    return seen ? only_region : 0;
 }
 
 }  // namespace sim_core

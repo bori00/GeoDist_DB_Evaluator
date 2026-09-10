@@ -22,6 +22,8 @@ struct ClockReading {
     double uncertainty_ms{0.0};  ///< advertised bound: |error_ms| <= uncertainty_ms
 
     double Now() const { return true_time_ms + error_ms; }
+    /// How far Latest() runs ahead of true time.
+    double LatestAheadMs() const { return error_ms + uncertainty_ms; }
     double Latest() const { return Now() + uncertainty_ms; }
     double Earliest() const { return Now() - uncertainty_ms; }
 };

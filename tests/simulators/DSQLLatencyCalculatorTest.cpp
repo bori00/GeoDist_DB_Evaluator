@@ -10,6 +10,12 @@
 
 namespace fs = std::filesystem;
 
+namespace {
+const sim_core::Environment kPerfectClock(sim_core::functions::Sawtooth(1000.0, 0.0, 0.0, 0.0, 0.0),
+                                          sim_core::functions::Sawtooth(1000.0, 0.0, 0.0, 0.0, 0.0),
+                                          0.0);
+}  // namespace
+
 class DSQLLatencyCalculatorTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -36,6 +42,7 @@ protected:
             test_db_,
             100.0,
             1000.0,
+            kPerfectClock,
             42,
             true
         );
@@ -247,7 +254,7 @@ TEST_F(DSQLLatencyCalculatorTest, TotalAbortLatencyCalculationTest) {
 
     // total_abort_latency is calculated as pre_commit_decide (12.0) + post_abort (5.0) = 17.0
     EXPECT_NO_THROW({
-        Workload wl = Workload::FromJson(root);
+        Workload wl = Workload::FromJson(root, kPerfectClock);
         EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency, 17.0);
     });
 }
