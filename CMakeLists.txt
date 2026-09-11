@@ -188,7 +188,7 @@ add_executable(dsql_eval_batch
         simulations/dsql/Workload.h
         simulations/dsql/AccessDataOfKey.h
         simulations/dsql/AdjudicatorSystem.h
-        simulations/dsql/LatencyCalculator.h
+        simulations/dsql/SimulationResult.h
         simulations/dsql/Simulator.h)
 
 target_link_libraries(dsql_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
@@ -333,14 +333,14 @@ target_link_libraries(cockroach_sim_tests
         GTest::gtest_main)
 
 add_executable(dsql_sim_tests
-        tests/simulators/DSQLLatencyCalculatorTest.cpp
+        tests/simulators/DSQLSimulatorTest.cpp
         tests/simulators/DSQLWorkloadClockTest.cpp
         simulations/dsql/TxnCategory.h
         simulations/dsql/Transaction.h
         simulations/dsql/Workload.h
         simulations/dsql/AccessDataOfKey.h
         simulations/dsql/AdjudicatorSystem.h
-        simulations/dsql/LatencyCalculator.h
+        simulations/dsql/SimulationResult.h
         simulations/dsql/Simulator.h)
 
 target_link_libraries(dsql_sim_tests

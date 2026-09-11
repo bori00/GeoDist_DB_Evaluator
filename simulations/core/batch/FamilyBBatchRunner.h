@@ -15,7 +15,7 @@
 #include "simulations/core/batch/BatchCommon.h"
 #include "simulations/core/clocks/Environment.h"
 
-// Shared batch runner for the attempt-record simulators (DSQL, SSI, Sunstorm).
+// Shared batch runner for the attempt-record simulators (SSI, Sunstorm).
 // Their three main_eval_*.cpp files were near-identical: parameter parsing from
 // the filename, monotonic pruning, resume-skip, CSV appending and plot
 // invocation. Only the types, the output filenames and a few log strings
@@ -25,7 +25,7 @@ namespace sim_core {
 
 namespace fs = std::filesystem;
 
-/// Per-protocol names. Sunstorm writes different filenames from DSQL/SSI.
+/// Per-protocol names. Sunstorm writes different filenames from SSI.
 struct BatchNaming {
     std::string label;              ///< "SSI"      -- log lines
     std::string protocol;           ///< "SunStorm" -- plot_simulation.py --protocol
@@ -33,7 +33,7 @@ struct BatchNaming {
     std::string status_results_csv; ///< "status_results.csv"
     std::string latency_results_csv;///< "latency_results.csv"
     std::string plot_data_suffix;   ///< "_plot_data.csv"
-    /// Whether --environment is mandatory. Only DSQL reads the clock.
+    /// Whether --environment is mandatory. Neither SSI nor Sunstorm reads a clock yet.
     bool requires_environment{false};
 };
 

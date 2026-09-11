@@ -18,9 +18,8 @@
 
 #include <memory>
 
-// Shared result model for the transaction-list simulators (2PL, Cockroach).
-// Templated on the protocol's TxnCategory -- the only type the two simulators
-// do not share. Everything else here was identical between them.
+// Shared result model for the transaction-list simulators (2PL, Cockroach, DSQL).
+// Templated on the protocol's TxnCategory -- the only type they do not share.
 
 #include "simulations/core/lock/WaitingQueueStats.h"
 

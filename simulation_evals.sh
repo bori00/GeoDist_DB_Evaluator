@@ -156,9 +156,9 @@ clean_eval_dir() {
 # ExtraArgs is optional and word-split, so it carries plain flags only -- no paths with spaces.
 # It exists for diagnostics a normal run should not pay for, such as --plot-clock-samples.
 #
-# Spanner and Cockroach keep their workloads in the set's root folder and put one subfolder per
-# clock pattern beneath it. That subfolder holds the environment file and receives the results, so
-# the same workloads can be evaluated under several clock settings side by side. The other
+# Spanner, Cockroach and DSQL keep their workloads in the set's root folder and put one subfolder
+# per clock pattern beneath it. That subfolder holds the environment file and receives the results,
+# so the same workloads can be evaluated under several clock settings side by side. The other
 # simulators are not clock-sensitive: they take no environment file and write into their workload
 # directory.
 #
@@ -455,6 +455,7 @@ run_one_eval() {
         echo "============================================================"
         echo "Running: $eval_name"
         echo "Workload directory: $eval_dir"
+        echo "Environment file: ${eval_env:-none}"
         echo "Results directory: $eval_results_dir"
         echo "============================================================"
         set +e
@@ -481,6 +482,7 @@ run_one_eval() {
     {
         echo "Completed: $eval_name"
         echo "Workload Directory: $eval_dir"
+        echo "Environment File: ${eval_env:-none}"
         echo "Results Directory: $eval_results_dir"
         echo "NOT_CONVERGED workloads count: $not_converged_count"
         echo "------------------------------------------------------------"

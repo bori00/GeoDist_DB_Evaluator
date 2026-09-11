@@ -10,12 +10,12 @@
 #include "simulations/core/utils/PlotScript.h"
 #include "simulations/core/clocks/Environment.h"
 
-// Shared batch runner for the transaction-list simulators (2PL, Cockroach).
+// Shared batch runner for the transaction-list simulators (2PL, Cockroach, DSQL).
 //
-// Both evaluate a directory of workloads easiest-first, prune harder ones once
+// They evaluate a directory of workloads easiest-first, prune harder ones once
 // an easier one saturates, and export the same six aggregate CSVs plus a
 // per-workload stats file and plot. The protocol differences are the naming
-// below and the workload loader -- both thread a sim_core::Environment (read from the
+// below and the workload loader -- all thread a sim_core::Environment (read from the
 // --environment file) into every Workload construction, which is why the loader is a
 // callable rather than a fixed call. The runner owns the whole command line: it parses,
 // validates and loads the environment once, so a main() is just a naming literal and the
