@@ -18,6 +18,7 @@
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/HomeRegion.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/clocks/ClockSampleTrace.h"
 #include "simulations/core/clocks/SyncedClock.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
@@ -270,10 +271,23 @@ public:
     /// T_read of a transaction starting in @p home_region_id at @p start_ms: that region's
     /// latest (PR_dsql_clocks.md §2, point 1).
     double ReadTimestampMs(uint32_t home_region_id, double start_ms) const {
-        return clock->At(home_region_id, start_ms).Latest();
+        sim_core::ClockReading reading = clock->At(home_region_id, start_ms);
+        if (clock_trace_) clock_trace_->Record(home_region_id, start_ms, reading.LatestAheadMs());
+        return reading.Latest();
     }
 
+    /// Starts logging how far each read timestamp is ahead of true time, for the clock-sample plot.
+    /// Call before the simulator is constructed: it takes the workload by value, and that copy
+    /// shares the log.
+    void EnableClockSampleTrace() { clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>(); }
+
+    /// Null unless EnableClockSampleTrace() was called.
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
+
 private:
+    /// Shared with every copy of this workload, so the simulator's copy logs into it too.
+    sim_core::ClockSampleTracePtr clock_trace_;
+
     static std::shared_ptr<const sim_core::SyncedClock> MakeClock(const sim_core::Environment& env,
                                                                   uint32_t seed) {
         if (env.clock_uncertainty_ms_epsilon.kind() != sim_core::ClockFunction::Kind::kSawtooth ||
