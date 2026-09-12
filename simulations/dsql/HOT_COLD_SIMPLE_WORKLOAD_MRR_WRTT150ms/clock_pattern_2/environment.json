@@ -9,7 +9,7 @@
     "type": "sawtooth",
     "sync_interim_time_ms": 1000.0,
     "sync_error_ms": 0.0,
-    "per_region_jitter_ms": 5.6,
+    "drift_ms": 5.6,
     "per_interval_jitter_ms": 1.4
   },
   "clock_max_offset_ms": 500.0
