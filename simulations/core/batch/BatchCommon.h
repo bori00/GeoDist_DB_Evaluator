@@ -22,7 +22,7 @@ namespace sim_core {
 namespace fs = std::filesystem;
 
 /// Whether a workload is identified by "name.json" or by the bare stem.
-/// 2PL, DSQL, SSI and Sunstorm use the filename; Cockroach uses the stem.
+/// 2PL, SSI and Sunstorm use the filename; Cockroach and DSQL use the stem.
 enum class WorkloadNameStyle { kFilename, kStem };
 
 /// Defined below; ParseBatchCli needs it.

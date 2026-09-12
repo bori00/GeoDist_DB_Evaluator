@@ -7,9 +7,9 @@
 #include "simulations/core/utils/DataPoint.h"
 #include "simulations/core/utils/TrendAnalysis.h"
 
-// Stopping-criteria engine for the transaction-list simulators (2PL, Cockroach).
+// Stopping-criteria engine for the transaction-list simulators (2PL, Cockroach, DSQL).
 //
-// Both derive convergence from the same six routines over their live transaction
+// All derive convergence from the same six routines over their live transaction
 // list. They differ only in three accessors -- the clock member, which timestamp
 // latency is measured from, and how "aborted" is spelled -- and in the constants
 // below, which are supplied as a preset rather than hardcoded.

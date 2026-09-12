@@ -15,16 +15,15 @@
 #include "simulations/core/utils/SimulationStatus.h"
 #include "simulations/core/utils/TrendAnalysis.h"
 
-// Shared core for the attempt-record simulators (DSQL, SSI, Sunstorm).
+// Shared core for the attempt-record simulators (SSI, Sunstorm).
 //
-// These three record per-attempt outcomes and derive convergence from them,
+// These record per-attempt outcomes and derive convergence from them,
 // using identical logic. What differs is the protocol: the event enum and loop,
 // the concurrency controller, the latency calculator and the CSV column sets --
 // all of which stay in the derived classes.
 //
 // CRTP rather than virtuals: GetTimespanEnd() needs the protocol's
-// derived().GetUnfinishedAttempt1TimespanEnd(), whose implementation differs (DSQL tracks
-// transaction pointers, SSI and Sunstorm a deque of ids).
+// derived().GetUnfinishedAttempt1TimespanEnd(), whose implementation is the protocol's.
 
 namespace sim_core {
 
@@ -49,8 +48,8 @@ struct AttemptStat {
 template <typename Derived, typename WorkloadT>
 class FamilyBSimulatorBase {
 public:
-    // Identical in all three simulators. kMaxSimulationTimeMs is NOT here: it is
-    // 80000 for SSI and 50000 for DSQL/Sunstorm, and only feeds the derived
+    // Identical in both simulators. kMaxSimulationTimeMs is NOT here: it is
+    // 80000 for SSI and 50000 for Sunstorm, and only feeds the derived
     // class's max_simulation_time_ms.
     static constexpr double kBucketSizeMs = 100.0;
     static constexpr double kAbortRateSaturationIntervalMs = 1000.0;

@@ -45,9 +45,15 @@ target_sources(sim_core INTERFACE
         simulations/core/workload/Database.h
         simulations/core/workload/KeyGenerator.h
         simulations/core/workload/ValueAndProb.h
-        simulations/core/workload/ClockSampleTrace.h
         simulations/core/workload/HomeRegion.h
-        simulations/core/workload/Environment.h)
+        simulations/core/clocks/functions/MarginalDistribution.h
+        simulations/core/clocks/functions/OrnsteinUhlenbeck.h
+        simulations/core/clocks/functions/Sawtooth.h
+        simulations/core/clocks/functions/TimeFunction.h
+        simulations/core/clocks/ClockFunction.h
+        simulations/core/clocks/ClockSampleTrace.h
+        simulations/core/clocks/Environment.h
+        simulations/core/clocks/SyncedClock.h)
 
 # ValueAndProb.h parses workload JSON, so sim_core consumers need jsoncpp.
 target_link_libraries(sim_core INTERFACE PkgConfig::JSONCPP)
@@ -182,7 +188,7 @@ add_executable(dsql_eval_batch
         simulations/dsql/Workload.h
         simulations/dsql/AccessDataOfKey.h
         simulations/dsql/AdjudicatorSystem.h
-        simulations/dsql/LatencyCalculator.h
+        simulations/dsql/SimulationResult.h
         simulations/dsql/Simulator.h)
 
 target_link_libraries(dsql_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
@@ -327,13 +333,14 @@ target_link_libraries(cockroach_sim_tests
         GTest::gtest_main)
 
 add_executable(dsql_sim_tests
-        tests/simulators/DSQLLatencyCalculatorTest.cpp
+        tests/simulators/DSQLSimulatorTest.cpp
+        tests/simulators/DSQLWorkloadClockTest.cpp
         simulations/dsql/TxnCategory.h
         simulations/dsql/Transaction.h
         simulations/dsql/Workload.h
         simulations/dsql/AccessDataOfKey.h
         simulations/dsql/AdjudicatorSystem.h
-        simulations/dsql/LatencyCalculator.h
+        simulations/dsql/SimulationResult.h
         simulations/dsql/Simulator.h)
 
 target_link_libraries(dsql_sim_tests
@@ -361,6 +368,7 @@ add_executable(sim_core_tests
         tests/sim_core/EnvironmentTest.cpp
         tests/sim_core/ClockErrorTest.cpp
         tests/sim_core/ClockUncertaintyTest.cpp
+        tests/sim_core/SyncedClockTest.cpp
         tests/sim_core/ClockSampleTraceTest.cpp
         tests/sim_core/HomeRegionTest.cpp
         tests/sim_core/WaitingQueueStatsTest.cpp)

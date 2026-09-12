@@ -5,7 +5,7 @@
 #include "Simulator.h"
 #include "Workload.h"
 #include "simulations/core/batch/FamilyABatchRunner.h"
-#include "simulations/core/workload/Environment.h"
+#include "simulations/core/clocks/Environment.h"
 
 int main(int argc, char* argv[]) {
     const sim_core::FamilyANaming naming{

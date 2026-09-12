@@ -136,4 +136,13 @@ public:
     }
 };
 
+/// For protocols that hold no locks, such as DSQL's optimistic concurrency control: nothing to
+/// estimate, so the batch runner never prunes a workload for lock over-subscription.
+template <typename WorkloadT>
+class NoLockUtilisationCalculator {
+public:
+    explicit NoLockUtilisationCalculator(const WorkloadT&) {}
+    LockUtilisationResult Calculate() const { return {}; }
+};
+
 }  // namespace sim_core

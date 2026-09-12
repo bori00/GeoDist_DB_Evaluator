@@ -14,14 +14,15 @@
 #include <vector>
 
 // Shared analytical retry-latency model for the attempt-record simulators
-// (DSQL, SSI, Sunstorm), plus the CSV writer for its results.
+// (SSI, Sunstorm), plus the CSV writer for its results. DSQL used it too until
+// it became a transaction-list simulator that measures latency directly.
 //
 // A transaction retries until it commits, so its overall latency is a geometric
 // mixture over the attempt number: the failed attempts plus the successful one.
 //
 // SSI is the general form -- it retries up to M times inside the DB before
 // returning a rejection to the client, and a client in a remote region pays a
-// WAN round-trip per client attempt. DSQL and Sunstorm are the M=1, R=1,
+// WAN round-trip per client attempt. Sunstorm is the M=1, R=1,
 // wrtt=0 case, where the nested loop collapses to a plain geometric mixture.
 // Verified bit-exact against the former DSQL implementation.
 
@@ -45,7 +46,7 @@ public:
     };
 
     /// Retry-model inputs for one category. Every field must be given
-    /// explicitly: DSQL and Sunstorm pass the degenerate values (1, 1, 0.0)
+    /// explicitly: Sunstorm passes the degenerate values (1, 1, 0.0)
     /// rather than relying on defaults, so each call states the whole model.
     class Params {
     public:

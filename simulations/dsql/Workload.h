@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <algorithm>
 #include <fstream>
 #include <json/json.h>
+#include <memory>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -14,7 +16,10 @@
 #include "Transaction.h"
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
+#include "simulations/core/workload/HomeRegion.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/clocks/ClockSampleTrace.h"
+#include "simulations/core/clocks/SyncedClock.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -29,12 +34,18 @@ public:
     double kWRTTMs;
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
+    /// Per-region clock from the environment; never null. Shared with the AdjudicatorSystem,
+    /// which reads it for the read stall.
+    std::shared_ptr<const sim_core::SyncedClock> clock;
 
+    /// @throws std::invalid_argument unless @p env is a pair of sawtooths with, if any, one sync
+    ///         offset per region.
     Workload(double txn_per_second,
                  std::vector<std::pair<TxnCategory, double>> categories,
                  Database database,
                  double wrtt_ms,
                  double min_duration_ms,
+                 const sim_core::Environment& env,
                  uint32_t seed = kDefaultWorkloadSeed,
                  std::string wl_name = "",
                  bool restart_aborted = false)
@@ -45,7 +56,9 @@ public:
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          clock(MakeClock(env, seed, db.kNumRegions)),
+          rng_(seed),
+          home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
     }
 
@@ -55,6 +68,7 @@ public:
                  Database database,
                  double wrtt_ms,
                  double min_duration_ms,
+                 const sim_core::Environment& env,
                  uint32_t seed = kDefaultWorkloadSeed,
                  bool restart_aborted = false)
         : name(std::move(wl_name)),
@@ -64,11 +78,14 @@ public:
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          clock(MakeClock(env, seed, db.kNumRegions)),
+          rng_(seed),
+          home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
     }
 
-    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed) {
+    static Workload FromJson(const Json::Value& root, const sim_core::Environment& env,
+                             uint32_t seed = kDefaultWorkloadSeed) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -203,10 +220,14 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, min_duration_ms, seed, name, restart_aborted);
+        return Workload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms,
+                        min_duration_ms, env, seed, name, restart_aborted);
     }
 
-    static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
+    /// @throws std::invalid_argument unless @p env is a pair of sawtooths with, if any, one sync
+    ///         offset per region.
+    static Workload LoadFromJsonFile(const std::string& filepath, const sim_core::Environment& env,
+                                     uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);
@@ -217,7 +238,7 @@ public:
         if (!Json::parseFromStream(builder, file, &root, &errs)) {
             throw std::runtime_error("Failed to parse workload JSON file '" + filepath + "': " + errs);
         }
-        return FromJson(root, seed);
+        return FromJson(root, env, seed);
     }
 
     Transaction GetNextTxn(double start_time = 0.0) const {
@@ -230,14 +251,73 @@ public:
 
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
 
-        Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
-                            std::move(keys.write_keys), start_time, cat_idx);
+        // Its own stream: homing a transaction must not shift the key and category draws of every
+        // transaction after it.
+        uint32_t home_region = sim_core::DeriveHomeRegion(keys.read_keys, keys.write_keys,
+                                                          db.kNumRegions, home_region_rng_);
 
-        return txn;
+        return Transaction(next_txn_id_++, category, std::move(keys.read_keys),
+                           std::move(keys.write_keys), start_time, cat_idx, start_time,
+                           home_region, ReadTimestampMs(home_region, start_time), /*attempt=*/1);
     }
 
+    /// The next attempt of @p aborted, starting at @p now_ms from the same home region at a fresh
+    /// read timestamp.
+    Transaction CreateRetryTxn(const Transaction& aborted, double now_ms) const {
+        return Transaction(aborted.txn_id, aborted.category, aborted.read_keys, aborted.write_keys,
+                           now_ms, aborted.category_index, aborted.original_start_time_ms,
+                           aborted.home_region_id, ReadTimestampMs(aborted.home_region_id, now_ms),
+                           aborted.attempt_count + 1);
+    }
+
+    /// T_read of a transaction starting in @p home_region_id at @p start_ms: that region's
+    /// latest (PR_dsql_clocks.md §2, point 1).
+    double ReadTimestampMs(uint32_t home_region_id, double start_ms) const {
+        sim_core::ClockReading reading = clock->At(home_region_id, start_ms);
+        if (clock_trace_) {
+            clock_trace_->Record(uncertainty_series_, home_region_id, start_ms, reading.uncertainty_ms);
+            clock_trace_->Record(error_series_, home_region_id, start_ms, reading.error_ms);
+        }
+        return reading.Latest();
+    }
+
+    /// Starts logging the clock's uncertainty and error at each read timestamp, for the
+    /// clock-sample plot. Call before the simulator is constructed: it takes the workload by
+    /// value, and that copy shares the log.
+    void EnableClockSampleTrace() {
+        clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>();
+        uncertainty_series_ = clock_trace_->AddSeries("Clock uncertainty (ms)");
+        error_series_ = clock_trace_->AddSeries("Clock error (ms)");
+    }
+
+    /// Null unless EnableClockSampleTrace() was called.
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
+
 private:
+    /// Shared with every copy of this workload, so the simulator's copy logs into it too.
+    sim_core::ClockSampleTracePtr clock_trace_;
+    uint32_t uncertainty_series_{0};
+    uint32_t error_series_{0};
+
+    static std::shared_ptr<const sim_core::SyncedClock> MakeClock(const sim_core::Environment& env,
+                                                                  uint32_t seed,
+                                                                  uint32_t num_regions) {
+        if (env.clock_uncertainty_ms_epsilon.kind() != sim_core::ClockFunction::Kind::kSawtooth ||
+            env.clock_error_ms_epsilon.kind() != sim_core::ClockFunction::Kind::kSawtooth) {
+            throw std::invalid_argument("DSQL needs a 'sawtooth' clock_uncertainty_ms_epsilon and "
+                                        "a 'sawtooth' clock_error_ms_epsilon");
+        }
+        const auto& offsets = env.clock_uncertainty_ms_epsilon.sawtooth().sync_offsets_ms();
+        if (!offsets.empty() && offsets.size() != num_regions) {
+            throw std::invalid_argument("'sync_offsets_ms' needs one entry per region (" +
+                                        std::to_string(num_regions) + ")");
+        }
+        return std::make_shared<const sim_core::SyncedClock>(env, seed);
+    }
+
     mutable std::mt19937 rng_;
+    /// Independent of rng_, so homing a transaction cannot perturb key generation.
+    mutable std::mt19937 home_region_rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
 
