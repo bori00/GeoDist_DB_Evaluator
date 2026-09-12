@@ -38,13 +38,13 @@
 //
 // clock_error_ms_epsilon -- a distribution, an Ornstein-Uhlenbeck walk or a sawtooth. The sawtooth
 // restarts at sync_error_ms at every sync and drifts linearly; the drift gained over one interval is
-// a value per region in [-per_region_jitter_ms, +per_region_jitter_ms], varied by up to
-// +-per_interval_jitter_ms per interval (start = sync_error, gain = 0).
+// drift_ms in every region, varied by up to +-per_interval_jitter_ms per interval
+// (start = sync_error, gain = drift).
 //
 //   [ { "value": -5.0, "prob": 0.5 }, { "value": 5.0, "prob": 0.5 } ]
 //   { "type": "ornstein_uhlenbeck", "sigma_ms": 20.0, "correlation_time_ms": 1000.0 }
 //   { "type": "sawtooth", "sync_interim_time_ms": 1000.0, "sync_error_ms": 0.1,
-//     "per_region_jitter_ms": 4.8, "per_interval_jitter_ms": 0.6 }
+//     "drift_ms": 4.8, "per_interval_jitter_ms": 0.6 }
 
 namespace sim_core {
 
@@ -84,7 +84,7 @@ public:
             double max = RequiredNumber(value, "max_epsilon_ms", type, field_name, context);
             return functions::Sawtooth(
                 RequiredNumber(value, "sync_interim_time_ms", type, field_name, context), base,
-                max - base, 0.0, 0.0);
+                max - base, 0.0);
         }
         ThrowUnknownType(type, field_name, context, "\"distribution\" or \"sawtooth\"");
     }
@@ -104,8 +104,8 @@ public:
         if (type == "sawtooth") {
             return functions::Sawtooth(
                 RequiredNumber(value, "sync_interim_time_ms", type, field_name, context),
-                RequiredNumber(value, "sync_error_ms", type, field_name, context), 0.0,
-                RequiredNumber(value, "per_region_jitter_ms", type, field_name, context),
+                RequiredNumber(value, "sync_error_ms", type, field_name, context),
+                RequiredNumber(value, "drift_ms", type, field_name, context),
                 RequiredNumber(value, "per_interval_jitter_ms", type, field_name, context));
         }
         ThrowUnknownType(type, field_name, context,

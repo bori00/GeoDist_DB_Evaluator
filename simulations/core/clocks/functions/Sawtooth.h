@@ -16,12 +16,11 @@
 //
 //   value(tau) = start + gain * tau / T
 //
-// where gain, the rise over that interval, is gain_ms plus a per-region offset in
-// [-per_region_jitter_ms, +per_region_jitter_ms] plus a per-interval offset in
-// [-per_interval_jitter_ms, +per_interval_jitter_ms].
+// where gain, the rise over that interval, is gain_ms plus a per-interval offset in
+// [-per_interval_jitter_ms, +per_interval_jitter_ms]. Every region has the same gain_ms.
 //
 //   clock uncertainty:  start = base_epsilon, gain = max_epsilon - base_epsilon, no jitter
-//   clock error:        start = sync_error,   gain = 0, both jitters as configured
+//   clock error:        start = sync_error,   gain = drift, jitter as configured
 //
 // A pure function of region and time: readable at any time, in any order, drawing from no RNG stream.
 
@@ -31,19 +30,17 @@ class Sawtooth : public TimeFunction {
 public:
     Sawtooth() = default;
 
-    /// @throws std::runtime_error if the interval is not positive, or a jitter negative.
-    Sawtooth(double interval_ms, double start_ms, double gain_ms, double per_region_jitter_ms,
-             double per_interval_jitter_ms)
+    /// @throws std::runtime_error if the interval is not positive, or the jitter negative.
+    Sawtooth(double interval_ms, double start_ms, double gain_ms, double per_interval_jitter_ms)
         : interval_ms_(interval_ms),
           start_ms_(start_ms),
           gain_ms_(gain_ms),
-          per_region_jitter_ms_(per_region_jitter_ms),
           per_interval_jitter_ms_(per_interval_jitter_ms) {
         if (interval_ms <= 0.0) {
             throw std::runtime_error("'sync_interim_time_ms' must be positive");
         }
-        if (per_region_jitter_ms < 0.0 || per_interval_jitter_ms < 0.0) {
-            throw std::runtime_error("A sawtooth's jitters must not be negative");
+        if (per_interval_jitter_ms < 0.0) {
+            throw std::runtime_error("A sawtooth's jitter must not be negative");
         }
     }
 
@@ -60,9 +57,6 @@ public:
     /// Rise of @p region_id's sawtooth over sync interval @p sync_index.
     double GainMs(uint32_t region_id, int64_t sync_index) const {
         double gain = gain_ms_;
-        if (per_region_jitter_ms_ != 0.0) {
-            gain += per_region_jitter_ms_ * SignedUniform(region_id, kRegionStream, 0);
-        }
         if (per_interval_jitter_ms_ != 0.0) {
             gain += per_interval_jitter_ms_ * SignedUniform(region_id, kIntervalStream,
                                                         static_cast<uint64_t>(sync_index));
@@ -71,12 +65,11 @@ public:
     }
 
     /// Smallest rise over any region's interval.
-    double MinGainMs() const { return gain_ms_ - per_region_jitter_ms_ - per_interval_jitter_ms_; }
+    double MinGainMs() const { return gain_ms_ - per_interval_jitter_ms_; }
 
     /// Largest |value| reachable: at the end of an interval, rising at full speed.
     double MaxAbsValueMs() const {
-        return std::abs(start_ms_) + std::abs(gain_ms_) + per_region_jitter_ms_ +
-               per_interval_jitter_ms_;
+        return std::abs(start_ms_) + std::abs(gain_ms_) + per_interval_jitter_ms_;
     }
 
     /// Time since @p region_id last synchronised, in [0, interval).
@@ -95,7 +88,6 @@ public:
     double interval_ms() const { return interval_ms_; }
     double start_ms() const { return start_ms_; }
     double gain_ms() const { return gain_ms_; }
-    double per_region_jitter_ms() const { return per_region_jitter_ms_; }
     double per_interval_jitter_ms() const { return per_interval_jitter_ms_; }
 
     std::unique_ptr<TimeFunction> Clone() const override {
@@ -104,15 +96,13 @@ public:
 
     std::string Describe() const override {
         return "sawtooth from " + std::to_string(start_ms_) + " ms, gain " +
-               std::to_string(gain_ms_) + " +- " + std::to_string(per_region_jitter_ms_) +
-               " (per region) +- " + std::to_string(per_interval_jitter_ms_) +
+               std::to_string(gain_ms_) + " +- " + std::to_string(per_interval_jitter_ms_) +
                " (per interval) ms over " + std::to_string(interval_ms_) + " ms";
     }
 
 private:
     /// Fixed, like the regions' phases, so a run is reproducible without carrying a seed.
     static constexpr uint64_t kSeed = 42;
-    static constexpr uint64_t kRegionStream = 1;
     static constexpr uint64_t kIntervalStream = 2;
 
     double PhaseOf(uint32_t region_id) const {
@@ -138,7 +128,6 @@ private:
     double interval_ms_{0.0};
     double start_ms_{0.0};
     double gain_ms_{0.0};
-    double per_region_jitter_ms_{0.0};
     double per_interval_jitter_ms_{0.0};
 };
 

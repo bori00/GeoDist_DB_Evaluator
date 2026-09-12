@@ -62,7 +62,7 @@ inline void ValidateClockErrorWithinUncertainty(const ClockFunction& uncertainty
     const functions::Sawtooth& e = error.sawtooth();
     const double worst = e.MaxAbsValueMs();
     const std::string worst_fields =
-        "|'sync_error_ms'| + 'per_region_jitter_ms' + 'per_interval_jitter_ms'";
+        "|'sync_error_ms'| + |'drift_ms'| + 'per_interval_jitter_ms'";
 
     if (uncertainty.kind() == ClockFunction::Kind::kSawtooth) {
         // Both restart at the same syncs, so |error| - uncertainty is convex over an interval and
