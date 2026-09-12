@@ -1,6 +1,6 @@
 # Clock uncertainty and clock error in the DSQL simulator
 
-Design notes, written before implementation. They pin down where DSQL's protocol depends on physical time, so the DSQL simulator can take the same `Environment` as the Spanner (2PL) and Cockroach simulators (introduced in [#29](https://github.com/bori00/GeoDist_DB_Evaluator/pull/29)).
+Design notes for the DSQL simulator's clock model, now implemented. They pin down where DSQL's protocol depends on physical time, so the DSQL simulator takes the same `Environment` as the Spanner (2PL) and Cockroach simulators (introduced in [#29](https://github.com/bori00/GeoDist_DB_Evaluator/pull/29)).
 
 Source: Brooker et al., *Aurora DSQL: Scalable, Multi-Region OLTP* (`DSQL (2).pdf`). The paper spends one section on clocks (§5.6), so parts of the model below are our assumptions. Each one is marked as such.
 
@@ -25,10 +25,10 @@ Notation: region `r`'s clock reads `C_r(t) = t + e_r(t)` at true time `t` and ad
 2. **The read waits** until storage is complete up to `T_read`. Storage learns how far it is complete from the Journals' stream of updates and heartbeats (§3.1).
 3. **[Assumption] `T_commit = latest_a(t_decide) + Δ`, with `Δ = 1 WRTT`.** `Δ` is chosen so that by the time `T_commit` arrives, every region's storage has the write and knows it is committed. 1 WRTT is enough if the Journal's cross-region replication sends each region's acceptance to all regions, not just to the leader. The entry reaches every region after 0.5 WRTT, and every acceptance reaches every region by 1 WRTT. This lets readers at the present time avoid waiting for cross-region replication. This agrees with the paper's measured in-region SELECT latency in multi-region clusters (Fig. 6/7). Two refinements from the paper:
    - with several adjudicators, take the max of the involved adjudicators' `latest + Δ`;
-   - clamp it to be monotone: `T_commit ≥ previous T_commit` on the same adjudicator, or at least on the same keys.
+   - clamp it to be monotone: `T_commit` is never below a commit timestamp already used in any region the transaction involves (§3.2).
 4. **Commit wait**, required by strong SI. Once the adjudicator's confirmation reaches the QP, the QP acknowledges the client only when `earliest_q(t) ≥ T_commit` (§3.2). The wait runs on the QP because it is the node closest to the client, so its clock decides when the commit is actually observable.
 
-The simulator's `AdjudicatorSystem::kTCommitFutureDelta` is already 1 WRTT, but it stamps `T_now + Δ` on true time.
+In the simulator, `Δ` is `AdjudicatorSystem::kTCommitFutureDeltaWRTTMultiplier` WRTTs (1.0), and `T_commit` is stamped from the clock of the transaction's home region (§3.2), no longer from true time.
 
 ---
 
@@ -38,16 +38,22 @@ The simulator's `AdjudicatorSystem::kTCommitFutureDelta` is already 1 WRTT, but 
 
 Storage is complete up to the point that the stream of updates and heartbeats from the Journals has reached (§4, §5, §2.3). That point is set by the adjudicators' clocks, not by true time.
 
-Under assumption 3, each adjudicator promises "nothing further below `latest_a(now) + Δ`", and that promise reaches storage through the Journal within `Δ`. Every storage node consumes all journals, so it is complete up to `≈ min_a latest_a(t)` over all adjudicators `a`:
+Under assumption 3, each adjudicator promises "nothing further below `latest_a(now) + Δ`", and that promise reaches storage through the Journal after 1 WRTT. So at `t_start`, the promise storage holds from region `a` is the one issued 1 WRTT earlier, `latest_a(t_start − 1 WRTT) + Δ`. Every storage node consumes all journals, so the read waits for the most lagging region, the home region included. Both sides are compared on their `latest` edge:
 
 ```
-read_wait = max(0, latest_q(t_start) − min_a latest_a(t_start))
-          = max(0, (e_q + ε_q) − min_a (e_a + ε_a))
+read_wait = max(0, max_a [ latest_q(t_start) − (latest_a(t_start − 1 WRTT) + Δ) ])
+          = max(0, max_a [ (e_q + ε_q)(t_start) − (e_a + ε_a)(t_start − 1 WRTT) ])      (Δ = 1 WRTT)
 ```
 
-Reads wait only when the reader's latest edge is ahead of some writer's. With a shared, error-free clock the wait is 0. This is consistent with the in-AZ read latencies in Fig. 6.
+The second form is what the simulator evaluates (`AdjudicatorSystem::ReadStallMs`), so a perfect clock gives exactly 0. The transaction's `PreCommitDecideDone` is delayed by `read_wait`, and a retry reads afresh at its own start time. A transaction without reads does not wait. A transaction's home region, the QP's region, is where its keys are, or a random region if they span several (as for Spanner).
 
-The consequence is significant: **under pure uncertainty with one shared clock, DSQL reads never wait.** Clock uncertainty then affects only the commit wait (§3.2). A read wait comes only from differences between regions' clocks.
+> **_NOTE:_** This is an approximation. The question the read really asks is when region `a`'s data for timestamp `T_read` arrives. That is set by the true time `t*` at which `a`'s clock handed out `T_commit = T_read`, i.e. `latest_a(t*) + Δ = T_read`. The data then arrives `Δ` after `t*`. We instead look at `a`'s clock at a fixed point, 1 WRTT before the read, and ask whether its promise from then already covers `T_read`. The two coincide only while `latest_a` advances at exactly the rate of true time. A ramping uncertainty, a drifting error, or a sync between `t*` and the read makes them differ slightly. We accept that to keep the computation cheap. The exact version has to invert every region's clock on every read, solving `latest_a(t*) + Δ = T_read` for `t*`. `latest_a` is a sawtooth that jumps back at each sync and drifts differently in every interval, so that means searching over its sync intervals, and the solution need not be unique. The approximation costs one clock reading per region per read.
+
+Reads wait when the reader's latest edge now is ahead of some region's latest edge 1 WRTT earlier. Two things produce that:
+- **Growth of a clock's latest edge over the last WRTT.** Even a region's own clock does this, as its uncertainty ramps or its error drifts: `(ε + e)(t) − (ε + e)(t − 1 WRTT)`. For the uncertainty alone that is `(max_epsilon − base_epsilon) · WRTT / sync_interim_time`, e.g. 0.6 ms for 1 → 7 ms over 1000 ms at 100 ms WRTT. A sync in the last WRTT drops the older edge's lead instead, and removes that region's stall.
+- **Differences between regions' clocks**, through their errors and their sawtooths' phases.
+
+With a perfect clock the wait is exactly 0, and with microsecond-accurate clocks it stays tiny. That is consistent with the in-AZ read latencies in Fig. 6.
 
 ### 3.2 How long the commit waits (Commit Wait Penalty)
 
@@ -93,6 +99,11 @@ With a shared, error-free clock (`e_a = e_q = 0`, `ε_a = ε_q = ε`), this redu
 
 Unlike the read wait, the commit wait does not vanish when the clocks agree. The uncertainty itself is paid, as in Spanner.
 
+In the simulator:
+- **Commit timestamp** (`AdjudicatorSystem::CommitTimestampMs`). `T_commit` is the adjudicator clock's `latest` at the decision, plus `Δ`. It is clamped so that it is never below the last `T_commit` used in any region the transaction involves: its home region and the regions of the keys it writes (point 3's second refinement). Committing raises each of those regions' floor to the new `T_commit`, so every later writer of a key starts at or above the key's last commit, whichever region it is homed in. The clock can step back at a sync (§4.1), so the adjudicator has to enforce this itself: it *"can't move time backwards"* (§5.6). **[Assumption]** The transaction is adjudicated in its home region, so that region's clock stamps it. In the paper, the adjudicators owning the written keys stamp it with the max of their clocks. The floors above bring those regions' past commit timestamps in, but not their current clock readings, so `T_commit` can differ from the paper's by the clock difference between regions.
+- **Conflicts.** A transaction aborts if one of its write keys was committed after its `T_read`.
+- **Commit wait** (`AdjudicatorSystem::CommitWaitMs`). The confirmation reaches the QP the category's `post_commit_latency_ms` after the decision; that is `t_confirm`. The commit wait is added after it, so the transaction ends at `t_decide + t_confirm + commit_wait`. Read-only transactions have no `T_commit` and do not wait.
+
 ---
 
 ## 4. Comments
@@ -104,13 +115,79 @@ Spanner depends only on `ε`, and Cockroach only on `e` ([#29](https://github.co
 - **The uncertainty** sets the commit wait (latency). It also sets the read wait through regions' `ε` differences.
 - **The error** moves `T_read` against other regions' `T_commit`s. That changes the conflict window, which is what the simulator measures. A slow QP clock reads an older snapshot and aborts more. A fast one waits for its reads instead, and the wait lengthens its execution. The asymmetry mirrors Cockroach's.
 
-The two `Environment` fields are specified independently today. For example, the OU error is Gaussian and unbounded, so nothing enforces `|e| ≤ ε`. The paper's guarantees assume the bounds hold, and the simulator can't model a linearizability violation. **Suggested staging:**
-1. Uncertainty only (`e = 0`), mirroring Spanner.
-2. Add error once the two fields are made consistent, either by clamping `e` to `±ε` or by rejecting environments that violate the bound.
+The paper's guarantees assume the bounds hold, and the simulator can't model a linearizability violation. So DSQL reads its clock through `sim_core::SyncedClock`, and loading the environment rejects any error that could exceed the uncertainty:
+- **Error.** A sawtooth. Every `sync_interim_time_ms` (1000 ms) it restarts at `sync_error_ms`, then drifts linearly. Over one interval each region drifts by a fixed amount of its own, with a magnitude in `[min_drift_ms, max_drift_ms]`: positive (a fast clock) for an odd region id, negative (a slow clock) for an even one. It varies by up to `±per_interval_jitter_ms` in each interval. The magnitude is drawn once, from a fixed seed, so a run is reproducible. Regions also differ through their sync times. Region `r` syncs at `sync_offsets_ms[r] + k · sync_interim_time_ms`; without `sync_offsets_ms`, each region gets a fixed pseudo-random offset, which is what Spanner's sawtooth uncertainty still uses. The error and the uncertainty must give the same offsets, and DSQL requires one per region.
+- **Uncertainty.** DSQL requires a sawtooth. It must share the error's sync interval. It is then enough to check the two ends of an interval: `|sync_error_ms| ≤ base_epsilon_ms`, and `|sync_error_ms| + max_drift_ms + per_interval_jitter_ms ≤ max_epsilon_ms`.
+
+The environment itself also accepts a sawtooth error over a distribution uncertainty, provided the worst-case `|error|` does not exceed the distribution's smallest value. DSQL rejects that pairing. The clock can be read for any region at any time, in any order.
+
+The clock is not monotone: a sync resets both sawtooths, so `Now()` and `latest` can step back, as a real clock's can. Anything that must never go backwards, such as the adjudicators' commit timestamps, enforces that itself.
 
 ### 4.2 What changes in the simulator
 
-- **Timestamps.** Stamp `start_timestamp = T_read` and `t_commit = latest_a + Δ` (clamped as in point 3). With a shared clock and `e = 0`, the `ε` shifts on `T_read` and `T_commit` cancel. The conflict window then changes only through the read wait and through clock differences between regions.
-- **Read wait.** Delay `PreCommitDecideDone` by the read wait. WO transactions have no reads, so they don't wait.
-- **Commit wait.** It holds nothing under OCC, so it does not feed back into contention.
-- **Sampling.** Use a dedicated RNG stream, as in Spanner, so zero-clock environments stay byte-identical to the current results.
+- **Timestamps.** Conflicts compare `T_read` with `T_commit = latest_a + Δ` (clamped as in point 3). With a shared clock and `e = 0`, the `ε` shifts on `T_read` and `T_commit` cancel. The conflict window then changes only through the read wait and through clock differences between regions.
+- **Read wait.** Delays `PreCommitDecideDone`. WO transactions have no reads, so they don't wait.
+- **Commit wait.** Delays the transaction's end. It holds nothing under OCC, so it does not feed back into contention.
+- **Latency.** DSQL is a transaction-list simulator, like 2PL and Cockroach. Latency is measured per transaction, from the first attempt's start to the end of the last, so it includes both waits and every retry. Runs stop on the same convergence criteria, including latency stability.
+- **Sampling.** The clock is two sawtooths, pure functions of region and time, so reading it draws no random numbers. The home region of a multi-region transaction comes from its own RNG stream, as in Spanner. Before the move to Family A (§5), a zero-clock environment reproduced the earlier results byte for byte.
+
+---
+
+## 5. Moving DSQL to Family A
+
+DSQL used to be a Family B simulator, like SSI and Sunstorm: it measured abort rates and computed the latency percentiles analytically from the phase latencies. It is now a Family A simulator, like Spanner and Cockroach: every transaction's latency is measured, and runs stop on the same convergence criteria, latency stability included. The clock stalls of §3 made this necessary, since they vary per transaction and per attempt.
+
+### 5.1 What changed
+
+- **Measured latency.** Each transaction's latency runs from its first attempt's start to the end of its last attempt, so it includes the read waits, the commit wait and every retry. DSQL writes the same result CSVs as Spanner and Cockroach.
+- **Convergence.** The simulator runs on `sim_core::ConvergenceDriver`: abort-rate saturation, then latency stability and throughput, then the time cutoff. Its timing follows Spanner's, scaled with the request rate so that low-rate workloads still fill their windows. The stability window is `max(5 s, time for 100 transactions)`, and the saturation window and the check interval are a fifth of it. The cutoff is `max(100 s, time for 3 · min_txns_stability transactions of the rarest category)`. Spanner's floor is 1000 s; this only matters for runs that neither converge nor saturate.
+- **Retries.** An aborted attempt is retried `post_abort_latency_ms` later, from the same home region, with a fresh `T_read`. The retry replaces the aborted attempt in the transaction list, so the list holds each transaction's latest attempt.
+- **Aborts without restarts.** When the workload does not restart aborted transactions, an abort ends the transaction at the decision, as in Cockroach, so the convergence checks do not treat it as still in flight.
+- **Simultaneous events.** Events at the same timestamp are processed in the order they were scheduled. Ties are common (whole-millisecond latencies, a fixed arrival grid), and their order decides which of two simultaneous commits on a key wins.
+- **No locks.** DSQL holds no locks, so it is never pruned for lock over-subscription and records no waiting queues. A workload is only pruned when the run at the next lower WRTT saturated.
+- **Clock stalls.** DSQL also writes `clock_stall_results.csv`: per category, the read wait and the commit wait of the transactions whose latency is measured (completed, started in the steady-state window), with the same statistics as `latency_results.csv`. Both are those of the transaction's last attempt, the one that commits; earlier, aborted attempts are not counted. Read-only transactions have no commit wait.
+- **Removed.** DSQL's analytical latency calculator and its test.
+
+### 5.2 Impact on the latency
+
+Compared on the `no_clock_error` environment, at every WRTT, against the old Family B results (kept in `model_B_old_results/`, §6). Each workload's latency is averaged over its transaction mix: the single-region transactions weighted by `1 − MR_pct`, the multi-region ones by `MR_pct`. Workloads are compared where both runs converged.
+
+- **Uncontended workloads are unchanged.** Every workload with little contention has exactly the same latency in both models, so the median change is 0 at every WRTT and for every metric.
+- **The average barely moves.** The mean change of the average latency is +0.7% to +2.4% depending on WRTT, and the p50 moves by less than 1% on average.
+- **The tail grows, more so at longer round trips.** The p99:
+
+  | WRTT | workloads | mean change | 90th percentile of the change | changed by > 5% | largest |
+  |---|---|---|---|---|---|
+  | 10 ms | 168 | +5.5% | +28% | 20% | +68% |
+  | 50 ms | 157 | +12.2% | +47% | 29% | +271% |
+  | 100 ms | 153 | +14.7% | +57% | 34% | +117% |
+  | 150 ms | 150 | +19.3% | +62% | 36% | +206% |
+  | 200 ms | 144 | +21.3% | +68% | 39% | +268% |
+
+  The largest increases are single-region workloads at 1000-10000 tps with at most 5000 hot keys. The worst group is WRTT 200 ms at 0% multi-region, with a mean p99 increase of +40%.
+- **Why.** The abort rates agree attempt by attempt between the two models, so conflict detection is unchanged. The difference is how retries were modelled. The analytical model applied the first-attempt abort rate to every retry, but a retry aborts much more often. A commit's `T_commit` lies `Δ = 1 WRTT` in the future, and these workloads retry immediately, so a retry that starts within that window reads below the winner's `T_commit` and fails the conflict check again. For `1000tps_100hot_0MR` at WRTT 50 ms, the first attempt aborts 62% of the time and later attempts about 90%. The analytical p99 was 176 ms (10 attempts); the measured one is 653 ms. The window grows with `Δ`, which is why the increase grows with WRTT. Where retries abort less often than first attempts, the analytical model overestimated instead: the p99 falls by up to 18%.
+- **Tails the analytical model could not bound.** 5 workloads had an infinite old average or p100, from the capped retry tail. Their measured values are finite.
+- **Convergence status.** 10 of the 875 workloads changed status. 5 converged before and saturate now, and 3 at WRTT 150 ms went the other way; at WRTT 200 ms, one no longer converges and one saturates instead of falling short of its throughput. The 3 at WRTT 150 ms are borderline: saturation is decided per transaction category, and their small multi-region category aborts 90-94% of its first attempts in the new runs, close to the 99% threshold. In both models, no workload saturates at one WRTT and converges at a higher one.
+
+The size of the tail increase depends directly on two assumptions: `Δ = 1 WRTT` (§2, point 3) and retrying without backoff.
+
+---
+
+## 6. Environments
+
+DSQL reads its clock from the same environment files as Spanner and Cockroach. It requires both the error and the uncertainty to be sawtooths, synchronising every 1000 ms (§4.1).
+
+- **`no_clock_error`.** Both sawtooths are zero, so the clock is perfect: no read waits, and a commit waits only if its `T_commit` is ahead of the confirmation.
+- **`clock_pattern_1`, `clock_pattern_2`, `clock_pattern_3`**, each in two sync schedules: `_shifted_sync`, with the regions syncing at 0, 333 and 666 ms into each interval (`"sync_offsets_ms": [0, 333, 666]`), and `_in_sync`, with all of them syncing together (`[0, 0, 0]`). Syncing together removes the differences between regions' sync times, so a read waits only for its own clock's growth over the last WRTT and for the regions' differing drifts. The uncertainty is the sawtooth of Spanner's `clock_pattern_1_2`, `2_2` and `3_2`: from 0.2 to 0.8 ms, from 1 to 7 ms and from 10 to 70 ms over each interval. The error restarts at 0 at every sync. Over an interval each region drifts by 60% to 80% of `max_epsilon_ms`, fast or slow (`min_drift_ms`, `max_drift_ms`), varied by up to 20% of it per interval (`per_interval_jitter_ms`). So the error can reach the full uncertainty just before a sync, but never exceed it. Regions 0 and 2 run slow and region 1 fast: −0.55, +0.51 and −0.52 ms per interval for pattern 1, −4.80, +4.48 and −4.53 ms for pattern 2, and −48.0, +44.8 and −45.3 ms for pattern 3.
+
+| pattern | uncertainty (ms) | min_drift_ms – max_drift_ms | per_interval_jitter_ms |
+|---|---|---|---|
+| 1 | 0.2 → 0.8 | 0.48 – 0.64 | 0.16 |
+| 2 | 1 → 7 | 4.2 – 5.6 | 1.4 |
+| 3 | 10 → 70 | 42 – 56 | 14 |
+
+`clock_max_offset_ms` is set to 500 ms, as in the other environments; DSQL does not read it.
+
+Each DSQL workload set keeps its workloads in its root folder, and one subfolder per environment holds that environment's `environment.json` and receives its results. The old Family B results are in `model_B_old_results/`. The WRTT sweep (`eval_sets/wrtt_sweep.sh`) runs DSQL under `no_clock_error` at every WRTT, and under the six clock patterns (`_shifted_sync` and `_in_sync`) at WRTT 100 ms only, without pruning, as there are no lower-WRTT results for them. The clock-pattern folders exist only in the WRTT 100 ms set.
+
+`simulations/dsql/CLOCK_SAMPLE_PLOTS/` holds one self-contained folder per environment (all seven), with two low-contention workloads (10 and 1000 tps), for `eval_sets/clock_sample_plots.sh`. Under `--plot-clock-samples`, DSQL logs the home region's uncertainty and error at every read timestamp, and the plot stacks the two over a shared time axis.
