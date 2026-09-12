@@ -28,6 +28,11 @@ struct Transaction {
     /// The snapshot its reads are served at (PR_dsql_clocks.md §3.1).
     double t_read{0.0};
 
+    /// Read wait of this attempt (PR_dsql_clocks.md §3.1).
+    mutable double read_stall_ms{0.0};
+    /// Commit wait of the committing attempt (PR_dsql_clocks.md §3.2); 0 until it commits.
+    mutable double commit_wait_ms{0.0};
+
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};

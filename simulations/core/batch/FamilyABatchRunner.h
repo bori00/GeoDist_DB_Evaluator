@@ -14,7 +14,7 @@
 //
 // They evaluate a directory of workloads easiest-first, prune harder ones once
 // an easier one saturates, and export the same six aggregate CSVs plus a
-// per-workload stats file and plot. The protocol differences are the naming
+// per-workload stats file and plot. DSQL adds clock_stall_results.csv. The protocol differences are the naming
 // below and the workload loader -- all thread a sim_core::Environment (read from the
 // --environment file) into every Workload construction, which is why the loader is a
 // callable rather than a fixed call. The runner owns the whole command line: it parses,
@@ -98,6 +98,12 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     const fs::path stability_txns_csv_path = results_dir / "stable_txn_counts.csv";
     const fs::path deadlock_csv_path = results_dir / "deadlock_results.csv";
 
+    using ResultT = decltype(std::declval<SimulatorT&>().Run());
+    // Results that also report clock stalls (DSQL) get a CSV of their own.
+    constexpr bool kExportsClockStalls = requires(const ResultT& r, const std::string& s) {
+        r.ExportClockStallsCsv(s, s);
+    };
+
     std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(workload_dir)) {
         if (!entry.is_regular_file()) continue;
@@ -124,6 +130,10 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     FilterCSVToValidWorkloads(status_csv_path, keep, "workload,status");
     FilterCSVToValidWorkloads(stability_txns_csv_path, keep, "workload,txn_index,total_txns,completed_txns");
     FilterCSVToValidWorkloads(deadlock_csv_path, keep, "workload,total_aborts,deadlock_aborts,deadlock_abort_percentage");
+    if constexpr (kExportsClockStalls) {
+        FilterCSVToValidWorkloads(results_dir / ResultT::kClockStallsCsvName, keep,
+                                  ResultT::kClockStallsCsvHeader);
+    }
 
     std::set<std::string> existing_workloads = keep;
     std::vector<WorkloadParams> saturated_workloads =
@@ -279,8 +289,6 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                 std::cout << "\n[RUN] Evaluating workload: " << workload_key << "\n";
             }
 
-            // A pruned workload is recorded as saturated without simulating it.
-            using ResultT = decltype(std::declval<SimulatorT&>().Run());
             // A pruned workload is recorded as saturated without simulating it, so it never gets
             // a simulator -- and therefore never a waiting-queue series either.
             auto run_simulation = [&]() {
@@ -305,6 +313,10 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             result.ExportStatusCsv(status_csv_path.string(), workload_key);
             result.ExportStabilityTxnCountsCsv(stability_txns_csv_path.string(), workload_key);
             result.ExportDeadlockAbortsCsv(deadlock_csv_path.string(), workload_key);
+            if constexpr (kExportsClockStalls) {
+                result.ExportClockStallsCsv((results_dir / ResultT::kClockStallsCsvName).string(),
+                                            workload_key);
+            }
 
             if (create_plots) {
                 result.ExportCsvForPlotting(plot_csv_path.string());

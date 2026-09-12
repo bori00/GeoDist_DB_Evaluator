@@ -215,6 +215,7 @@ private:
     void StartAttempt(const TxnPtr& txn) {
         double read_stall_ms =
             txn->read_keys.empty() ? 0.0 : adjudicator_.ReadStallMs(txn->t_read, current_time_);
+        txn->read_stall_ms = read_stall_ms;
         Schedule(current_time_ + read_stall_ms + txn->category.pre_commit_decide_latency_ms,
                  EventType::PreCommitDecideDone, txn);
     }
@@ -228,6 +229,7 @@ private:
                 txn->t_commit ? adjudicator_.CommitWaitMs(*txn->t_commit, txn->home_region_id,
                                                           confirmation_ms)
                               : 0.0;
+            txn->commit_wait_ms = commit_wait_ms;
             txn->end_timestamp = confirmation_ms + commit_wait_ms;
             txn->is_aborted = false;
             return;
@@ -258,6 +260,7 @@ private:
                                 /*deadlock_aborts_count=*/0);
         for (const auto& txn : transactions_) {
             result.Record(txn, txn->original_start_time_ms);
+            result.RecordClockStalls(*txn, txn->original_start_time_ms);
         }
         result.FinalizeAnalysis();
         return result;
