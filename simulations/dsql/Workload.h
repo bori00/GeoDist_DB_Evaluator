@@ -38,7 +38,8 @@ public:
     /// which reads it for the read stall.
     std::shared_ptr<const sim_core::SyncedClock> clock;
 
-    /// @throws std::invalid_argument unless @p env is a pair of sawtooths.
+    /// @throws std::invalid_argument unless @p env is a pair of sawtooths with, if any, one sync
+    ///         offset per region.
     Workload(double txn_per_second,
                  std::vector<std::pair<TxnCategory, double>> categories,
                  Database database,
@@ -55,7 +56,7 @@ public:
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
-          clock(MakeClock(env, seed)),
+          clock(MakeClock(env, seed, db.kNumRegions)),
           rng_(seed),
           home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
@@ -77,7 +78,7 @@ public:
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
-          clock(MakeClock(env, seed)),
+          clock(MakeClock(env, seed, db.kNumRegions)),
           rng_(seed),
           home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
@@ -223,7 +224,8 @@ public:
                         min_duration_ms, env, seed, name, restart_aborted);
     }
 
-    /// @throws std::invalid_argument unless @p env is a pair of sawtooths.
+    /// @throws std::invalid_argument unless @p env is a pair of sawtooths with, if any, one sync
+    ///         offset per region.
     static Workload LoadFromJsonFile(const std::string& filepath, const sim_core::Environment& env,
                                      uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
@@ -298,11 +300,17 @@ private:
     uint32_t error_series_{0};
 
     static std::shared_ptr<const sim_core::SyncedClock> MakeClock(const sim_core::Environment& env,
-                                                                  uint32_t seed) {
+                                                                  uint32_t seed,
+                                                                  uint32_t num_regions) {
         if (env.clock_uncertainty_ms_epsilon.kind() != sim_core::ClockFunction::Kind::kSawtooth ||
             env.clock_error_ms_epsilon.kind() != sim_core::ClockFunction::Kind::kSawtooth) {
             throw std::invalid_argument("DSQL needs a 'sawtooth' clock_uncertainty_ms_epsilon and "
                                         "a 'sawtooth' clock_error_ms_epsilon");
+        }
+        const auto& offsets = env.clock_uncertainty_ms_epsilon.sawtooth().sync_offsets_ms();
+        if (!offsets.empty() && offsets.size() != num_regions) {
+            throw std::invalid_argument("'sync_offsets_ms' needs one entry per region (" +
+                                        std::to_string(num_regions) + ")");
         }
         return std::make_shared<const sim_core::SyncedClock>(env, seed);
     }

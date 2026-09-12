@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "simulations/core/clocks/functions/MarginalDistribution.h"
 #include "simulations/core/clocks/functions/OrnsteinUhlenbeck.h"
@@ -35,6 +36,10 @@
 //   { "type": "distribution", "values": [ ... ] }
 //   { "type": "sawtooth", "base_epsilon_ms": 1.0, "max_epsilon_ms": 7.0,
 //     "sync_interim_time_ms": 1000.0 }
+//
+// Either sawtooth may give "sync_offsets_ms", each region's first sync in [0, sync_interim_time_ms),
+// one entry per region: region r syncs at sync_offsets_ms[r] + k * sync_interim_time_ms. Without
+// it, each region gets a fixed pseudo-random offset. An error and an uncertainty must agree on it.
 //
 // clock_error_ms_epsilon -- a distribution, an Ornstein-Uhlenbeck walk or a sawtooth. The sawtooth
 // restarts at sync_error_ms at every sync and drifts linearly; the drift gained over one interval is
@@ -84,7 +89,7 @@ public:
             double max = RequiredNumber(value, "max_epsilon_ms", type, field_name, context);
             return functions::Sawtooth(
                 RequiredNumber(value, "sync_interim_time_ms", type, field_name, context), base,
-                max - base, 0.0);
+                max - base, 0.0, SyncOffsets(value, field_name, context));
         }
         ThrowUnknownType(type, field_name, context, "\"distribution\" or \"sawtooth\"");
     }
@@ -106,7 +111,8 @@ public:
                 RequiredNumber(value, "sync_interim_time_ms", type, field_name, context),
                 RequiredNumber(value, "sync_error_ms", type, field_name, context),
                 RequiredNumber(value, "drift_ms", type, field_name, context),
-                RequiredNumber(value, "per_interval_jitter_ms", type, field_name, context));
+                RequiredNumber(value, "per_interval_jitter_ms", type, field_name, context),
+                SyncOffsets(value, field_name, context));
         }
         ThrowUnknownType(type, field_name, context,
                          "\"distribution\", \"ornstein_uhlenbeck\" or \"sawtooth\"");
@@ -202,6 +208,26 @@ private:
                                      " must be numeric in " + context);
         }
         return value[key].asDouble();
+    }
+
+    /// The optional "sync_offsets_ms" array of a sawtooth; empty when absent.
+    static std::vector<double> SyncOffsets(const Json::Value& value, const std::string& field_name,
+                                           const std::string& context) {
+        std::vector<double> offsets;
+        if (!value.isMember("sync_offsets_ms")) return offsets;
+        const Json::Value& array = value["sync_offsets_ms"];
+        if (!array.isArray() || array.empty()) {
+            throw std::runtime_error("Field 'sync_offsets_ms' of " + field_name +
+                                     " must be a non-empty array in " + context);
+        }
+        for (const auto& entry : array) {
+            if (!entry.isNumeric()) {
+                throw std::runtime_error("Field 'sync_offsets_ms' of " + field_name +
+                                         " must hold numbers in " + context);
+            }
+            offsets.push_back(entry.asDouble());
+        }
+        return offsets;
     }
 
     [[noreturn]] static void ThrowUnknownType(const std::string& type, const std::string& field_name,

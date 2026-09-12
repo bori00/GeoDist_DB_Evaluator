@@ -15,7 +15,9 @@
 # six patterns are swept: no_clock_error as the baseline and clock_pattern_3_2 as the largest
 # time-correlated one, which brackets the effect without multiplying the run count by six. DSQL
 # needs sawtooth clocks, so it has its own patterns: no_clock_error and clock_pattern_1..3, whose
-# uncertainty matches Spanner's clock_pattern_<x>_2.
+# uncertainty matches Spanner's clock_pattern_<x>_2. Each comes in two sync schedules:
+# _shifted_sync (regions sync 333 ms apart), swept at every WRTT, and _in_sync (all regions sync
+# together), run at WRTT 100 ms only and therefore without pruning.
 #
 # The Spanner and Cockroach rows also pass --export-waiting-queue-stats, so each writes the
 # per-lock wait depth over time to <results dir>/plots/<workload>_waiting_queue.{csv,png}. WRTT
@@ -48,7 +50,7 @@ Spanner SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLO
 Spanner SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
 Cockroach MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
 Cockroach SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
-DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|no_clock_error clock_pattern_1 clock_pattern_2 clock_pattern_3|
+DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|no_clock_error clock_pattern_1_shifted_sync clock_pattern_2_shifted_sync clock_pattern_3_shifted_sync|
 "
 
 # The simulators that take no environment file: their results land in the set directory itself.
@@ -60,18 +62,25 @@ SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE
 Sunstorm SRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR|sunstorm_simulation_status.csv
 "
 
+# "clock_pattern_3_2" reads as "clock pattern 3.2" in the name, matching the other sets, and
+# "clock_pattern_1_shifted_sync" as "clock pattern 1 shifted sync".
+pattern_label() {
+    case "$1" in
+        no_clock_error) echo "no clock error" ;;
+        *_sync)         local p="${1#clock_pattern_}"
+                        echo "clock pattern ${p%%_*} ${p#*_}" | tr '_' ' ' ;;
+        *)              local p="${1#clock_pattern_}"
+                        echo "clock pattern ${p//_/.}" ;;
+    esac
+}
+
 _prev_wrtt=""
 for _wrtt in $_WRTT_VALUES; do
     while IFS="|" read -r _label _bin _set _patterns _set_extra; do
         [ -n "$_label" ] || continue
         _dir="$SCRIPT_DIR/${_set}_WRTT${_wrtt}ms"
         for _pattern in $_patterns; do
-            # "clock_pattern_3_2" reads as "clock pattern 3.2" in the name, matching the other sets.
-            case "$_pattern" in
-                no_clock_error) _pattern_label="no clock error" ;;
-                *)              _pattern_label="clock pattern ${_pattern#clock_pattern_}"
-                                _pattern_label="${_pattern_label//_/.}" ;;
-            esac
+            _pattern_label="$(pattern_label "$_pattern")"
             _extra="$_set_extra"
             if [ -n "$_prev_wrtt" ]; then
                 _extra="${_extra:+$_extra }--lower-difficulty-status $SCRIPT_DIR/${_set}_WRTT${_prev_wrtt}ms/$_pattern/status_results.csv"
@@ -95,6 +104,15 @@ for _wrtt in $_WRTT_VALUES; do
     _prev_wrtt="$_wrtt"
 done
 
+# DSQL's in-sync clocks, at WRTT 100 ms only: there are no lower-WRTT results to prune from.
+_dir="$SCRIPT_DIR/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WRTT100ms"
+for _pattern in clock_pattern_1_in_sync clock_pattern_2_in_sync clock_pattern_3_in_sync; do
+    EVALUATIONS+=(
+        "DSQL MRR WRTT100ms $(pattern_label "$_pattern")|$DSQL_BIN|$_dir|$_dir/$_pattern/environment.json|$_dir/$_pattern|"
+    )
+done
+
+unset -f pattern_label
 unset _wrtt _prev_wrtt _label _bin _set _status_csv _dir _pattern _pattern_label _extra
 unset _patterns _set_extra
 unset _WRTT_VALUES _WRTT_CLOCK_PATTERNS _WRTT_QUEUE_STATS _WRTT_CLOCK_SETS _WRTT_PLAIN_SETS

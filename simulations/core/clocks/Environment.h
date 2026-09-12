@@ -72,6 +72,10 @@ inline void ValidateClockErrorWithinUncertainty(const ClockFunction& uncertainty
             throw std::runtime_error("A sawtooth clock error and a sawtooth clock uncertainty must "
                                      "share 'sync_interim_time_ms' in " + context);
         }
+        if (u.sync_offsets_ms() != e.sync_offsets_ms()) {
+            throw std::runtime_error("A sawtooth clock error and a sawtooth clock uncertainty must "
+                                     "share 'sync_offsets_ms' in " + context);
+        }
         if (std::abs(e.start_ms()) > u.start_ms()) {
             throw std::runtime_error("'sync_error_ms' exceeds 'base_epsilon_ms' in " + context);
         }
