@@ -18,15 +18,17 @@
 class AdjudicatorSystem {
 public:
     /// How far ahead of the adjudicator's latest a commit is stamped: the time for a commit, and
-    /// the promise that follows it, to reach every region's storage through the Journal.
+    /// the promise that follows it, to reach every region's storage through the Journal and be
+    /// saved to disk there (PR_dsql_clocks.md §2, point 3).
     static constexpr double kTCommitFutureDeltaWRTTMultiplier = 1.0;
+    static constexpr double kDiskWriteMs = 6.0;
     const double kTCommitFutureDelta{50.0};
 
     // access_data[table_name][region_id][key_id] -> AccessDataOfKey
     std::map<std::string, std::vector<std::vector<AccessDataOfKey>>> access_data;
 
     explicit AdjudicatorSystem(const Workload& wl)
-        : kTCommitFutureDelta(kTCommitFutureDeltaWRTTMultiplier * wl.kWRTTMs),
+        : kTCommitFutureDelta(kTCommitFutureDeltaWRTTMultiplier * wl.kWRTTMs + kDiskWriteMs),
           clock_(wl.clock),
           num_regions_(wl.db.kNumRegions),
           last_t_commit_by_region_(wl.db.kNumRegions,
