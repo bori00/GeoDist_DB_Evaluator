@@ -23,12 +23,12 @@ Notation: region `r`'s clock reads `C_r(t) = t + e_r(t)` at true time `t` and ad
 
 1. **`T_read = latest_q(t_start)`.** This is the smallest timestamp guaranteed not to be in the past, so a transaction that starts after another one was acknowledged still sees it. It follows from the §5.6 failure modes. The paper doesn't state it outright.
 2. **The read waits** until storage is complete up to `T_read`. Storage learns how far it is complete from the Journals' stream of updates and heartbeats (§3.1).
-3. **[Assumption] `T_commit = latest_a(t_decide) + Δ`, with `Δ = 1 WRTT`.** `Δ` is chosen so that by the time `T_commit` arrives, every region's storage has the write and knows it is committed. 1 WRTT is enough if the Journal's cross-region replication sends each region's acceptance to all regions, not just to the leader. The entry reaches every region after 0.5 WRTT, and every acceptance reaches every region by 1 WRTT. This lets readers at the present time avoid waiting for cross-region replication. This agrees with the paper's measured in-region SELECT latency in multi-region clusters (Fig. 6/7). Two refinements from the paper:
+3. **[Assumption] `T_commit = latest_a(t_decide) + Δ`, with `Δ = 1 WRTT + 6 ms`.** `Δ` is chosen so that by the time `T_commit` arrives, every region's storage has the write, has saved it to disk, and knows it is committed. The 6 ms is the time to save the data on disk. 1 WRTT covers the replication if the Journal's cross-region replication sends each region's acceptance to all regions, not just to the leader. The entry reaches every region after 0.5 WRTT, and every acceptance reaches every region by 1 WRTT. This lets readers at the present time avoid waiting for cross-region replication. This agrees with the paper's measured in-region SELECT latency in multi-region clusters (Fig. 6/7). Two refinements from the paper:
    - with several adjudicators, take the max of the involved adjudicators' `latest + Δ`;
    - clamp it to be monotone: `T_commit` is never below a commit timestamp already used in any region the transaction involves (§3.2).
 4. **Commit wait**, required by strong SI. Once the adjudicator's confirmation reaches the QP, the QP acknowledges the client only when `earliest_q(t) ≥ T_commit` (§3.2). The wait runs on the QP because it is the node closest to the client, so its clock decides when the commit is actually observable.
 
-In the simulator, `Δ` is `AdjudicatorSystem::kTCommitFutureDeltaWRTTMultiplier` WRTTs (1.0), and `T_commit` is stamped from the clock of the transaction's home region (§3.2), no longer from true time.
+In the simulator, `Δ` is `AdjudicatorSystem::kTCommitFutureDeltaWRTTMultiplier` WRTTs (1.0) plus `kDiskWriteMs` (6 ms), and `T_commit` is stamped from the clock of the transaction's home region (§3.2), no longer from true time.
 
 ---
 
@@ -38,19 +38,19 @@ In the simulator, `Δ` is `AdjudicatorSystem::kTCommitFutureDeltaWRTTMultiplier`
 
 Storage is complete up to the point that the stream of updates and heartbeats from the Journals has reached (§4, §5, §2.3). That point is set by the adjudicators' clocks, not by true time.
 
-Under assumption 3, each adjudicator promises "nothing further below `latest_a(now) + Δ`", and that promise reaches storage through the Journal after 1 WRTT. So at `t_start`, the promise storage holds from region `a` is the one issued 1 WRTT earlier, `latest_a(t_start − 1 WRTT) + Δ`. Every storage node consumes all journals, so the read waits for the most lagging region, the home region included. Both sides are compared on their `latest` edge:
+Under assumption 3, each adjudicator promises "nothing further below `latest_a(now) + Δ`", and that promise reaches storage, and is saved there, after `Δ`. So at `t_start`, the promise storage holds from region `a` is the one issued `Δ` earlier, `latest_a(t_start − Δ) + Δ`. Every storage node consumes all journals, so the read waits for the most lagging region, the home region included. Both sides are compared on their `latest` edge:
 
 ```
-read_wait = max(0, max_a [ latest_q(t_start) − (latest_a(t_start − 1 WRTT) + Δ) ])
-          = max(0, max_a [ (e_q + ε_q)(t_start) − (e_a + ε_a)(t_start − 1 WRTT) ])      (Δ = 1 WRTT)
+read_wait = max(0, max_a [ latest_q(t_start) − (latest_a(t_start − Δ) + Δ) ])
+          = max(0, max_a [ (e_q + ε_q)(t_start) − (e_a + ε_a)(t_start − Δ) ])
 ```
 
 The second form is what the simulator evaluates (`AdjudicatorSystem::ReadStallMs`), so a perfect clock gives exactly 0. The transaction's `PreCommitDecideDone` is delayed by `read_wait`, and a retry reads afresh at its own start time. A transaction without reads does not wait. A transaction's home region, the QP's region, is where its keys are, or a random region if they span several (as for Spanner).
 
-> **_NOTE:_** This is an approximation. The question the read really asks is when region `a`'s data for timestamp `T_read` arrives. That is set by the true time `t*` at which `a`'s clock handed out `T_commit = T_read`, i.e. `latest_a(t*) + Δ = T_read`. The data then arrives `Δ` after `t*`. We instead look at `a`'s clock at a fixed point, 1 WRTT before the read, and ask whether its promise from then already covers `T_read`. The two coincide only while `latest_a` advances at exactly the rate of true time. A ramping uncertainty, a drifting error, or a sync between `t*` and the read makes them differ slightly. We accept that to keep the computation cheap. The exact version has to invert every region's clock on every read, solving `latest_a(t*) + Δ = T_read` for `t*`. `latest_a` is a sawtooth that jumps back at each sync and drifts differently in every interval, so that means searching over its sync intervals, and the solution need not be unique. The approximation costs one clock reading per region per read.
+> **_NOTE:_** This is an approximation. The question the read really asks is when region `a`'s data for timestamp `T_read` arrives. That is set by the true time `t*` at which `a`'s clock handed out `T_commit = T_read`, i.e. `latest_a(t*) + Δ = T_read`. The data then arrives `Δ` after `t*`. We instead look at `a`'s clock at a fixed point, `Δ` before the read, and ask whether its promise from then already covers `T_read`. The two coincide only while `latest_a` advances at exactly the rate of true time. A ramping uncertainty, a drifting error, or a sync between `t*` and the read makes them differ slightly. We accept that to keep the computation cheap. The exact version has to invert every region's clock on every read, solving `latest_a(t*) + Δ = T_read` for `t*`. `latest_a` is a sawtooth that jumps back at each sync and drifts differently in every interval, so that means searching over its sync intervals, and the solution need not be unique. The approximation costs one clock reading per region per read.
 
-Reads wait when the reader's latest edge now is ahead of some region's latest edge 1 WRTT earlier. Two things produce that:
-- **Growth of a clock's latest edge over the last WRTT.** Even a region's own clock does this, as its uncertainty ramps or its error drifts: `(ε + e)(t) − (ε + e)(t − 1 WRTT)`. For the uncertainty alone that is `(max_epsilon − base_epsilon) · WRTT / sync_interim_time`, e.g. 0.6 ms for 1 → 7 ms over 1000 ms at 100 ms WRTT. A sync in the last WRTT drops the older edge's lead instead, and removes that region's stall.
+Reads wait when the reader's latest edge now is ahead of some region's latest edge `Δ` earlier. Two things produce that:
+- **Growth of a clock's latest edge over the last `Δ`.** Even a region's own clock does this, as its uncertainty ramps or its error drifts: `(ε + e)(t) − (ε + e)(t − Δ)`. For the uncertainty alone that is `(max_epsilon − base_epsilon) · Δ / sync_interim_time`, e.g. 0.64 ms for 1 → 7 ms over 1000 ms at 100 ms WRTT (`Δ` = 106 ms). A sync within the last `Δ` drops the older edge's lead instead, and removes that region's stall.
 - **Differences between regions' clocks**, through their errors and their sawtooths' phases.
 
 With a perfect clock the wait is exactly 0, and with microsecond-accurate clocks it stays tiny. That is consistent with the in-AZ read latencies in Fig. 6.
@@ -59,9 +59,9 @@ With a perfect clock the wait is exactly 0, and with microsecond-accurate clocks
 
 The adjudicator decides at `t_decide` and stamps `T_commit = latest_a(t_decide) + Δ`. Its confirmation reaches the QP `t_confirm` later. That delay is the time to make the write durable, plus the trip back to the QP if the adjudicator is in another region.
 
-**[Assumption]** Durability takes 1 WRTT, the round trip of the 2-of-3 Journal quorum to the nearest other region (§2.5). So:
-- `t_confirm = 1 WRTT` when the adjudicator is in the QP's region;
-- `t_confirm = 1.5 WRTT` when it is in another region, adding 0.5 WRTT for the trip back.
+**[Assumption]** Durability takes 1 WRTT + 6 ms: the round trip of the 2-of-3 Journal quorum to the nearest other region (§2.5), plus saving the data on disk. So:
+- `t_confirm = 1 WRTT + 6 ms` when the adjudicator is in the QP's region;
+- `t_confirm = 1.5 WRTT + 6 ms` when it is in another region, adding 0.5 WRTT for the trip back.
 
 The QP then holds the acknowledgement until `earliest_q ≥ T_commit`. Step by step:
 
@@ -94,7 +94,7 @@ The QP then holds the acknowledgement until `earliest_q ≥ T_commit`. Step by s
    Equivalently, `commit_wait = max(0, T_commit − earliest_q(t_c))`. This is how far the QP's earliest edge still has to advance when the confirmation arrives.
 
 With a shared, error-free clock (`e_a = e_q = 0`, `ε_a = ε_q = ε`), this reduces to `max(0, 2ε + Δ − t_confirm)`:
-- **Adjudicator in the QP's region.** `t_confirm = Δ = 1 WRTT`, so the WAN terms cancel and the commit waits the full `2ε`.
+- **Adjudicator in the QP's region.** `t_confirm = Δ = 1 WRTT + 6 ms`, so the WAN and disk terms cancel and the commit waits the full `2ε`.
 - **Adjudicator in another region.** `t_confirm = 1.5 WRTT`, so the wait is `max(0, 2ε − 0.5 WRTT)`. The trip back hides up to 0.5 WRTT of the `2ε`.
 
 Unlike the read wait, the commit wait does not vanish when the clocks agree. The uncertainty itself is paid, as in Spanner.
@@ -150,7 +150,7 @@ DSQL used to be a Family B simulator, like SSI and Sunstorm: it measured abort r
 
 ### 5.2 Impact on the latency
 
-Compared on the `no_clock_error` environment, at every WRTT, against the old Family B results (kept in `model_B_old_results/`, §6). Each workload's latency is averaged over its transaction mix: the single-region transactions weighted by `1 − MR_pct`, the multi-region ones by `MR_pct`. Workloads are compared where both runs converged.
+Compared on the `no_clock_error` environment, at every WRTT, against the old Family B results (kept in `model_B_old_results/`, §6). These runs used `Δ = 1 WRTT`, before the 6 ms disk write was added to it. Each workload's latency is averaged over its transaction mix: the single-region transactions weighted by `1 − MR_pct`, the multi-region ones by `MR_pct`. Workloads are compared where both runs converged.
 
 - **Uncontended workloads are unchanged.** Every workload with little contention has exactly the same latency in both models, so the median change is 0 at every WRTT and for every metric.
 - **The average barely moves.** The mean change of the average latency is +0.7% to +2.4% depending on WRTT, and the p50 moves by less than 1% on average.
@@ -165,11 +165,11 @@ Compared on the `no_clock_error` environment, at every WRTT, against the old Fam
   | 200 ms | 144 | +21.3% | +68% | 39% | +268% |
 
   The largest increases are single-region workloads at 1000-10000 tps with at most 5000 hot keys. The worst group is WRTT 200 ms at 0% multi-region, with a mean p99 increase of +40%.
-- **Why.** The abort rates agree attempt by attempt between the two models, so conflict detection is unchanged. The difference is how retries were modelled. The analytical model applied the first-attempt abort rate to every retry, but a retry aborts much more often. A commit's `T_commit` lies `Δ = 1 WRTT` in the future, and these workloads retry immediately, so a retry that starts within that window reads below the winner's `T_commit` and fails the conflict check again. For `1000tps_100hot_0MR` at WRTT 50 ms, the first attempt aborts 62% of the time and later attempts about 90%. The analytical p99 was 176 ms (10 attempts); the measured one is 653 ms. The window grows with `Δ`, which is why the increase grows with WRTT. Where retries abort less often than first attempts, the analytical model overestimated instead: the p99 falls by up to 18%.
+- **Why.** The abort rates agree attempt by attempt between the two models, so conflict detection is unchanged. The difference is how retries were modelled. The analytical model applied the first-attempt abort rate to every retry, but a retry aborts much more often. A commit's `T_commit` lies `Δ` in the future, and these workloads retry immediately, so a retry that starts within that window reads below the winner's `T_commit` and fails the conflict check again. For `1000tps_100hot_0MR` at WRTT 50 ms, the first attempt aborts 62% of the time and later attempts about 90%. The analytical p99 was 176 ms (10 attempts); the measured one is 653 ms. The window grows with `Δ`, which is why the increase grows with WRTT. Where retries abort less often than first attempts, the analytical model overestimated instead: the p99 falls by up to 18%.
 - **Tails the analytical model could not bound.** 5 workloads had an infinite old average or p100, from the capped retry tail. Their measured values are finite.
 - **Convergence status.** 10 of the 875 workloads changed status. 5 converged before and saturate now, and 3 at WRTT 150 ms went the other way; at WRTT 200 ms, one no longer converges and one saturates instead of falling short of its throughput. The 3 at WRTT 150 ms are borderline: saturation is decided per transaction category, and their small multi-region category aborts 90-94% of its first attempts in the new runs, close to the 99% threshold. In both models, no workload saturates at one WRTT and converges at a higher one.
 
-The size of the tail increase depends directly on two assumptions: `Δ = 1 WRTT` (§2, point 3) and retrying without backoff.
+The size of the tail increase depends directly on two assumptions: `Δ` (§2, point 3) and retrying without backoff.
 
 ---
 
