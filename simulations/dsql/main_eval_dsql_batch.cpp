@@ -15,7 +15,8 @@ int main(int argc, char* argv[]) {
         /*default_workload_dir=*/"",
         // DSQL stamps and waits on its clock, so every run needs one.
         /*requires_environment=*/true,
-        /*clock_sample_label=*/"Read timestamp ahead of true time (ms)",
+        // Unused: DSQL's trace names its two series, and each panel takes its series' label.
+        /*clock_sample_label=*/"Clock sample (ms)",
     };
     return sim_core::RunFamilyABatch<Workload, Simulator,
                                      sim_core::NoLockUtilisationCalculator<Workload>>(

@@ -272,14 +272,21 @@ public:
     /// latest (PR_dsql_clocks.md §2, point 1).
     double ReadTimestampMs(uint32_t home_region_id, double start_ms) const {
         sim_core::ClockReading reading = clock->At(home_region_id, start_ms);
-        if (clock_trace_) clock_trace_->Record(home_region_id, start_ms, reading.LatestAheadMs());
+        if (clock_trace_) {
+            clock_trace_->Record(uncertainty_series_, home_region_id, start_ms, reading.uncertainty_ms);
+            clock_trace_->Record(error_series_, home_region_id, start_ms, reading.error_ms);
+        }
         return reading.Latest();
     }
 
-    /// Starts logging how far each read timestamp is ahead of true time, for the clock-sample plot.
-    /// Call before the simulator is constructed: it takes the workload by value, and that copy
-    /// shares the log.
-    void EnableClockSampleTrace() { clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>(); }
+    /// Starts logging the clock's uncertainty and error at each read timestamp, for the
+    /// clock-sample plot. Call before the simulator is constructed: it takes the workload by
+    /// value, and that copy shares the log.
+    void EnableClockSampleTrace() {
+        clock_trace_ = std::make_shared<sim_core::ClockSampleTrace>();
+        uncertainty_series_ = clock_trace_->AddSeries("Clock uncertainty (ms)");
+        error_series_ = clock_trace_->AddSeries("Clock error (ms)");
+    }
 
     /// Null unless EnableClockSampleTrace() was called.
     const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
@@ -287,6 +294,8 @@ public:
 private:
     /// Shared with every copy of this workload, so the simulator's copy logs into it too.
     sim_core::ClockSampleTracePtr clock_trace_;
+    uint32_t uncertainty_series_{0};
+    uint32_t error_series_{0};
 
     static std::shared_ptr<const sim_core::SyncedClock> MakeClock(const sim_core::Environment& env,
                                                                   uint32_t seed) {
