@@ -42,7 +42,8 @@ def wrtt_of_directory(phase_latencies_dir):
     sys.exit(1)
 
 
-def resolve_from_phase_latencies(argv, csv_basename, output_parent, output_name, usage_hint):
+def resolve_from_phase_latencies(argv, csv_basename, output_parent, output_name, usage_hint,
+                                 extra_usage=""):
     """Resolves one translator's inputs and output from its command line.
 
     @param argv sys.argv.
@@ -50,11 +51,12 @@ def resolve_from_phase_latencies(argv, csv_basename, output_parent, output_name,
     @param output_parent Absolute path of the simulator's directory, e.g. <root>/simulations/2pl.
     @param output_name Base name of the output set, which gains the _WRTT<value>ms suffix.
     @param usage_hint Example invocation, shown when the argument is missing.
+    @param extra_usage Any further arguments the caller takes, for the usage line.
 
     @return (csv_filepath, wrtt_ms, output_dir)
     """
     if len(argv) < 2:
-        print(f"Usage: {os.path.basename(argv[0])} <phase_latencies_directory>")
+        print(f"Usage: {os.path.basename(argv[0])} <phase_latencies_directory>{extra_usage}")
         print(f"  e.g. {usage_hint}")
         sys.exit(1)
 
