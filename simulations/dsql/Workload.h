@@ -31,6 +31,9 @@ public:
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms;
     bool restart_aborted_txns{false};
+    /// Every read is SELECT ... FOR UPDATE: the adjudicators also abort a transaction whose read
+    /// keys were committed after its snapshot (DSQL paper §5.5).
+    bool select_all_for_update{false};
     double kWRTTMs;
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
@@ -48,11 +51,13 @@ public:
                  const sim_core::Environment& env,
                  uint32_t seed = kDefaultWorkloadSeed,
                  std::string wl_name = "",
-                 bool restart_aborted = false)
+                 bool restart_aborted = false,
+                 bool select_all_for_update_reads = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          select_all_for_update(select_all_for_update_reads),
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
@@ -70,11 +75,13 @@ public:
                  double min_duration_ms,
                  const sim_core::Environment& env,
                  uint32_t seed = kDefaultWorkloadSeed,
-                 bool restart_aborted = false)
+                 bool restart_aborted = false,
+                 bool select_all_for_update_reads = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
+          select_all_for_update(select_all_for_update_reads),
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
@@ -118,6 +125,7 @@ public:
         double txn_per_second = root["txn_per_second"].asDouble();
         uint32_t num_regions = root["num_regions"].asUInt();
         bool restart_aborted = root["restart_aborted_txns"].asBool();
+        bool select_all_for_update = root.get("select_all_for_update", false).asBool();
         double wrtt_ms = 0.0;
         if (root.isMember("kWRTTMs")) {
             wrtt_ms = root["kWRTTMs"].asDouble();
@@ -221,7 +229,8 @@ public:
         }
 
         return Workload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms,
-                        min_duration_ms, env, seed, name, restart_aborted);
+                        min_duration_ms, env, seed, name, restart_aborted,
+                        select_all_for_update);
     }
 
     /// @throws std::invalid_argument unless @p env is a pair of sawtooths with, if any, one sync
