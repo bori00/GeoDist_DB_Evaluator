@@ -54,11 +54,11 @@ simple_workload_1000tps_100hot_1MR,5100,1000098,2,2,1.9998e-06,0,0,1
 simple_workload_1000tps_100hot_1MR,5200,1000098,3,4,3.99961e-06,0,0,2
 simple_workload_1000tps_100hot_1MR,5300,1000098,1,1,9.99902e-07,0,0,1
 simple_workload_1000tps_100hot_1MR,5400,1000098,0,0,0,0,0,0
-simple_workload_1000tps_100hot_1MR,5500,1000098,2,2,1.9998e-06,0,0,1
+simple_workload_1000tps_100hot_1MR,5500,1000098,1,1,9.99902e-07,0,0,1
 simple_workload_1000tps_100hot_1MR,5600,1000098,1,1,9.99902e-07,0,0,1
 simple_workload_1000tps_100hot_1MR,5700,1000098,1,1,9.99902e-07,0,0,1
 simple_workload_1000tps_100hot_1MR,5800,1000098,2,2,1.9998e-06,0,0,1
 simple_workload_1000tps_100hot_1MR,5900,1000098,1,1,9.99902e-07,0,0,1
-simple_workload_1000tps_100hot_1MR,6000,1000098,3,5,4.99951e-06,0,0,2
-simple_workload_1000tps_100hot_1MR,AVG,1.0001e+06,1.08197,1.22951,1.22939e-06,0,0,0.803279
+simple_workload_1000tps_100hot_1MR,6000,1000098,2,4,3.99961e-06,0,0,2
+simple_workload_1000tps_100hot_1MR,AVG,1.0001e+06,1.04918,1.19672,1.1966e-06,0,0,0.803279
 simple_workload_1000tps_100hot_1MR,MAX,1.0001e+06,4,5,4.99951e-06,0,0,2

@@ -320,6 +320,7 @@ target_link_libraries(2pl_sim_tests
 
 add_executable(cockroach_sim_tests
         tests/simulators/CockroachWorkloadTest.cpp
+        tests/simulators/CockroachConcurrencyControllerTest.cpp
         simulations/cockroach/DeadlockDetector.cpp
         simulations/cockroach/ConcurrencyController.cpp
         simulations/cockroach/Simulator.cpp

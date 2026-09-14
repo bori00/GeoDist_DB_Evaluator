@@ -41,6 +41,10 @@ struct TxnStatusChange {
 struct BlockedWriteInfo {
     std::weak_ptr<Transaction> txn;             ///< Weak pointer to stalled transaction.
     Key key;                                    ///< Key where write intent stall occurred.
+    /// txn's read_refresh_for_write_count at registration; a refresh re-requests every key, so older entries are stale.
+    uint32_t epoch{0};
+
+    bool IsStale(const Transaction& t) const { return epoch != t.read_refresh_for_write_count; }
 };
 
 /**
@@ -157,7 +161,8 @@ public:
         for (const auto& [blocker, blocked_list] : write_dependents_of_) {
             for (const auto& blocked : blocked_list) {
                 // Weak: a transaction that has since been destroyed is no longer waiting.
-                if (blocked.txn.expired()) continue;
+                auto blocked_txn = blocked.txn.lock();
+                if (!blocked_txn || blocked.IsStale(*blocked_txn)) continue;
                 ++waiters_per_key[blocked.key];
             }
         }
