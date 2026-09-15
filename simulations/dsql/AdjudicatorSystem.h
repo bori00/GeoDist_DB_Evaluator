@@ -31,6 +31,7 @@ public:
         : kTCommitFutureDelta(kTCommitFutureDeltaWRTTMultiplier * wl.kWRTTMs + kDiskWriteMs),
           clock_(wl.clock),
           num_regions_(wl.db.kNumRegions),
+          select_all_for_update_(wl.select_all_for_update),
           last_t_commit_by_region_(wl.db.kNumRegions,
                                    -std::numeric_limits<double>::infinity()) {
         init_access_data(wl.db);
@@ -59,6 +60,8 @@ private:
     /// Shared with the Workload.
     std::shared_ptr<const sim_core::SyncedClock> clock_;
     uint32_t num_regions_{0};
+    /// Reads are FOR UPDATE: validated like writes, and their adjudicators join the commit.
+    bool select_all_for_update_{false};
     /// The last T_commit used in each region, the floor for any later transaction involving it.
     std::vector<double> last_t_commit_by_region_;
 
@@ -101,15 +104,12 @@ public:
         return table_it->second[key.region][key.key_id];
     }
 
-    /// Commits @p txn, deciding at @p now_ms, unless a key it writes was committed after its
-    /// snapshot. A committed writer gets its commit timestamp in txn.t_commit.
+    /// Commits @p txn, deciding at @p now_ms, unless a key it writes -- or, with
+    /// select_all_for_update, reads -- was committed after its snapshot. A committed writer gets
+    /// its commit timestamp in txn.t_commit. Read keys are validated, never stamped.
     bool AttemptCommit(const Transaction& txn, double now_ms) {
-        for (const auto& key : txn.write_keys) {
-            const auto& access = GetAccessDataOfKey(key);
-            if (access.last_commit_timestamp_ > txn.t_read) {
-                return false;
-            }
-        }
+        if (CommittedAfter(txn.write_keys, txn.t_read)) return false;
+        if (select_all_for_update_ && CommittedAfter(txn.read_keys, txn.t_read)) return false;
         if (txn.write_keys.empty()) return true;
         double t_commit = CommitTimestampMs(txn, now_ms);
         for (const auto& key : txn.write_keys) {
@@ -120,13 +120,27 @@ public:
         for (const auto& key : txn.write_keys) {
             last_t_commit_by_region_[key.region] = t_commit;
         }
+        if (select_all_for_update_) {
+            for (const auto& key : txn.read_keys) {
+                last_t_commit_by_region_[key.region] = t_commit;
+            }
+        }
         txn.t_commit = t_commit;
         return true;
     }
 
+    /// Whether any of @p keys was committed after @p t_read.
+    bool CommittedAfter(const std::vector<Key>& keys, double t_read) const {
+        for (const auto& key : keys) {
+            if (GetAccessDataOfKey(key).last_commit_timestamp_ > t_read) return true;
+        }
+        return false;
+    }
+
     /// T_commit of @p txn deciding at @p now_ms (PR_dsql_clocks.md §2, point 3): the adjudicator
     /// clock's latest plus Delta, and never below a timestamp already used in a region the
-    /// transaction involves -- its home region and those of the keys it writes.
+    /// transaction involves -- its home region and those of the keys it writes, or, with
+    /// select_all_for_update, reads.
     ///
     /// The clock can step back at a sync, so the adjudicator enforces that it never moves time
     /// backwards itself ("can't move time backwards", paper §5.6).
@@ -138,6 +152,11 @@ public:
                      last_t_commit_by_region_[txn.home_region_id]);
         for (const auto& key : txn.write_keys) {
             t_commit = std::max(t_commit, last_t_commit_by_region_[key.region]);
+        }
+        if (select_all_for_update_) {
+            for (const auto& key : txn.read_keys) {
+                t_commit = std::max(t_commit, last_t_commit_by_region_[key.region]);
+            }
         }
         return t_commit;
     }

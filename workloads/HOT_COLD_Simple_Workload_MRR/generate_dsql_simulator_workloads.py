@@ -6,16 +6,30 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import translator_input
 
+SELECT_FOR_UPDATE_FLAG = "--select-for-update"
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
-    
+
+    # Every read becomes SELECT ... FOR UPDATE, written to its own set.
+    extra_args = sys.argv[2:]
+    for arg in extra_args:
+        if arg != SELECT_FOR_UPDATE_FLAG:
+            print(f"Error: unknown option '{arg}'. The only option is {SELECT_FOR_UPDATE_FLAG}.")
+            sys.exit(1)
+    select_all_for_update = SELECT_FOR_UPDATE_FLAG in extra_args
+    output_name = "HOT_COLD_SIMPLE_WORKLOAD_MRR"
+    if select_all_for_update:
+        output_name += "_SELECT_FOR_UPDATE"
+
     csv_filepath, wrtt_ms, output_dir = translator_input.resolve_from_phase_latencies(
         sys.argv,
         csv_basename="DSQL_latency_phases_results.csv",
         output_parent=os.path.join(project_root, "simulations", "dsql"),
-        output_name="HOT_COLD_SIMPLE_WORKLOAD_MRR",
-        usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms")
+        output_name=output_name,
+        usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms",
+        extra_usage=f" [{SELECT_FOR_UPDATE_FLAG}]")
 
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (pre_commit_decide_ms, post_commit_ms, post_abort_ms)
@@ -150,6 +164,9 @@ def main():
             "tables": tables,
             "categories": categories
         }
+        # Only when set, so the default sets stay byte-identical.
+        if select_all_for_update:
+            dsql_workload["select_all_for_update"] = True
 
         out_path = os.path.join(output_dir, w_file)
         with open(out_path, "w", encoding="utf-8") as f:
