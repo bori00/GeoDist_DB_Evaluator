@@ -224,7 +224,7 @@ std::vector<TxnStatusChange> ConcurrencyController::RequestWrite(const TxnPtr& t
         }
 
         // Register write dependency: txn is blocked waiting on writer for key
-        write_dependents_of_[writer].push_back(BlockedWriteInfo{txn, key});
+        write_dependents_of_[writer].push_back(BlockedWriteInfo{txn, key, txn->read_refresh_for_write_count});
         return abort_changes;
     }
 
@@ -342,7 +342,7 @@ std::vector<TxnStatusChange> ConcurrencyController::OnTxnFinalized(const TxnPtr&
 
         for (const auto& blocked_info : dependents_copy) {
             auto dep_txn = blocked_info.txn.lock();
-            if (!dep_txn || dep_txn->GetStatus() == TxnStatus::ABORTED) {
+            if (!dep_txn || dep_txn->GetStatus() == TxnStatus::ABORTED || blocked_info.IsStale(*dep_txn)) {
                 continue;
             }
 

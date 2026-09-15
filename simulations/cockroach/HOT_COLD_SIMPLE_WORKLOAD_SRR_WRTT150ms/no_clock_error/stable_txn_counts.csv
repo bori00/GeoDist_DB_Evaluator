@@ -588,10 +588,10 @@ simple_workload_10000tps_100000hot_5MR,0,15803,15803
 simple_workload_10000tps_100000hot_5MR,1,15873,15873
 simple_workload_10000tps_100000hot_5MR,2,15869,15869
 simple_workload_10000tps_100000hot_5MR,3,2455,2455
-simple_workload_10000tps_10000hot_5MR,0,15781,15781
-simple_workload_10000tps_10000hot_5MR,1,15861,15861
-simple_workload_10000tps_10000hot_5MR,2,15919,15919
-simple_workload_10000tps_10000hot_5MR,3,2439,2439
+simple_workload_10000tps_10000hot_5MR,0,15786,15786
+simple_workload_10000tps_10000hot_5MR,1,15997,15997
+simple_workload_10000tps_10000hot_5MR,2,15787,15787
+simple_workload_10000tps_10000hot_5MR,3,2430,2430
 simple_workload_10000tps_5000hot_5MR,0,-1,-1
 simple_workload_10000tps_5000hot_5MR,1,-1,-1
 simple_workload_10000tps_5000hot_5MR,2,-1,-1

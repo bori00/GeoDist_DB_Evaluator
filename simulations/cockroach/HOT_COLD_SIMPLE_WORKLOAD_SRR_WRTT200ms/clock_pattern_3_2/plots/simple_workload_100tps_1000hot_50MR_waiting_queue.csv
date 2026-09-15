@@ -11,7 +11,7 @@ simple_workload_100tps_1000hot_50MR,800,1000998,1,1,9.99003e-07,0,0,1
 simple_workload_100tps_1000hot_50MR,900,1000998,0,0,0,0,0,0
 simple_workload_100tps_1000hot_50MR,1000,1000998,1,1,9.99003e-07,0,0,1
 simple_workload_100tps_1000hot_50MR,1100,1000998,1,1,9.99003e-07,0,0,1
-simple_workload_100tps_1000hot_50MR,1200,1000998,2,3,2.99701e-06,0,0,2
+simple_workload_100tps_1000hot_50MR,1200,1000998,2,2,1.99801e-06,0,0,1
 simple_workload_100tps_1000hot_50MR,1300,1000998,3,3,2.99701e-06,0,0,1
 simple_workload_100tps_1000hot_50MR,1400,1000998,3,3,2.99701e-06,0,0,1
 simple_workload_100tps_1000hot_50MR,1500,1000998,2,2,1.99801e-06,0,0,1
@@ -51,8 +51,8 @@ simple_workload_100tps_1000hot_50MR,4800,1000998,0,0,0,0,0,0
 simple_workload_100tps_1000hot_50MR,4900,1000998,0,0,0,0,0,0
 simple_workload_100tps_1000hot_50MR,5000,1000998,1,2,1.99801e-06,0,0,2
 simple_workload_100tps_1000hot_50MR,5100,1000998,2,3,2.99701e-06,0,0,2
-simple_workload_100tps_1000hot_50MR,5200,1000998,3,4,3.99601e-06,0,0,2
-simple_workload_100tps_1000hot_50MR,5300,1000998,5,6,5.99402e-06,0,0,2
+simple_workload_100tps_1000hot_50MR,5200,1000998,3,3,2.99701e-06,0,0,1
+simple_workload_100tps_1000hot_50MR,5300,1000998,5,5,4.99501e-06,0,0,1
 simple_workload_100tps_1000hot_50MR,5400,1000998,3,4,3.99601e-06,0,0,2
 simple_workload_100tps_1000hot_50MR,5500,1000998,3,3,2.99701e-06,0,0,1
 simple_workload_100tps_1000hot_50MR,5600,1000998,3,3,2.99701e-06,0,0,1
@@ -60,5 +60,5 @@ simple_workload_100tps_1000hot_50MR,5700,1000998,2,2,1.99801e-06,0,0,1
 simple_workload_100tps_1000hot_50MR,5800,1000998,1,1,9.99003e-07,0,0,1
 simple_workload_100tps_1000hot_50MR,5900,1000998,1,1,9.99003e-07,0,0,1
 simple_workload_100tps_1000hot_50MR,6000,1000998,1,1,9.99003e-07,0,0,1
-simple_workload_100tps_1000hot_50MR,AVG,1.001e+06,1.57377,1.68852,1.68684e-06,0,0,0.901639
-simple_workload_100tps_1000hot_50MR,MAX,1.001e+06,5,6,5.99402e-06,0,0,2
+simple_workload_100tps_1000hot_50MR,AVG,1.001e+06,1.57377,1.63934,1.63771e-06,0,0,0.852459
+simple_workload_100tps_1000hot_50MR,MAX,1.001e+06,5,5,4.99501e-06,0,0,2
