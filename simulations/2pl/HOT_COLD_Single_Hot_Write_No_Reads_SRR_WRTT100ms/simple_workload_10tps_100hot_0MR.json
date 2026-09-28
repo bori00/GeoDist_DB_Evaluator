@@ -5,6 +5,7 @@
   "wrtt_ms": 100,
   "num_regions": 3,
   "restart_aborted_txns": true,
+  "allow_wound_after_prepare": true,
   "no_skip_read_refresh_on_empty_read_set": true,
   "tables": [
     {
