@@ -30,6 +30,10 @@ public:
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
     double kWRTTMs{0.0};
+    /// False: a txn holding all its write locks in a non-home region is prepared there and cannot
+    /// be wounded via keys in that region (the home-region coordinator skips prepare). True: the
+    /// old always-wound rule.
+    bool allow_wound_after_prepare{false};
     // Clock settings for the run, supplied per batch from the --environment file rather than
     // from the workload JSON. Spanner's part is environment.clock_uncertainty_ms_epsilon;
     // parsed and carried here, not consumed by the simulator yet.
@@ -228,7 +232,9 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
+        Workload wl(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
+        wl.allow_wound_after_prepare = root.get("allow_wound_after_prepare", false).asBool();
+        return wl;
     }
 
     /// @param env Clock settings for the run. Required: a Workload loaded for simulation must
