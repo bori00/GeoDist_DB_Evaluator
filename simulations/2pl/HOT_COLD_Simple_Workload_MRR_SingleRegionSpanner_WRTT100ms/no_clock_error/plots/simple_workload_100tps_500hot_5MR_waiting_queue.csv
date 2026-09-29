@@ -7,8 +7,8 @@ simple_workload_100tps_500hot_5MR.json,400,1000497,0,0,0,0,0,0
 simple_workload_100tps_500hot_5MR.json,500,1000497,2,2,1.99901e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,600,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,700,1000497,4,4,3.99801e-06,0,0,1
-simple_workload_100tps_500hot_5MR.json,800,1000497,4,4,3.99801e-06,0,0,1
-simple_workload_100tps_500hot_5MR.json,900,1000497,3,3,2.99851e-06,0,0,1
+simple_workload_100tps_500hot_5MR.json,800,1000497,5,5,4.99752e-06,0,0,1
+simple_workload_100tps_500hot_5MR.json,900,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,1000,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,1100,1000497,4,4,3.99801e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,1200,1000497,1,1,9.99503e-07,0,0,1
@@ -25,7 +25,7 @@ simple_workload_100tps_500hot_5MR.json,2200,1000497,2,2,1.99901e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,2300,1000497,5,5,4.99752e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,2400,1000497,1,1,9.99503e-07,0,0,1
 simple_workload_100tps_500hot_5MR.json,2500,1000497,2,2,1.99901e-06,0,0,1
-simple_workload_100tps_500hot_5MR.json,2600,1000497,4,4,3.99801e-06,0,0,1
+simple_workload_100tps_500hot_5MR.json,2600,1000497,3,3,2.99851e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,2700,1000497,2,2,1.99901e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,2800,1000497,2,2,1.99901e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,2900,1000497,0,0,0,0,0,0
@@ -60,5 +60,5 @@ simple_workload_100tps_500hot_5MR.json,5700,1000497,2,2,1.99901e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,5800,1000497,3,3,2.99851e-06,0,0,1
 simple_workload_100tps_500hot_5MR.json,5900,1000497,1,1,9.99503e-07,0,0,1
 simple_workload_100tps_500hot_5MR.json,6000,1000497,1,1,9.99503e-07,0,0,1
-simple_workload_100tps_500hot_5MR.json,AVG,1.0005e+06,1.90164,1.98361,1.98262e-06,0,0,0.918033
+simple_workload_100tps_500hot_5MR.json,AVG,1.0005e+06,1.91803,2,1.99901e-06,0,0,0.918033
 simple_workload_100tps_500hot_5MR.json,MAX,1.0005e+06,5,5,4.99752e-06,0,0,2

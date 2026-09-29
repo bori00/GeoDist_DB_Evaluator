@@ -33,8 +33,8 @@ simple_workload_100tps_10000hot_5MR.json,3000,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,3100,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,3200,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,3300,1009998,1,1,9.90101e-07,0,0,1
-simple_workload_100tps_10000hot_5MR.json,3400,1009998,1,1,9.90101e-07,0,0,1
-simple_workload_100tps_10000hot_5MR.json,3500,1009998,1,1,9.90101e-07,0,0,1
+simple_workload_100tps_10000hot_5MR.json,3400,1009998,0,0,0,0,0,0
+simple_workload_100tps_10000hot_5MR.json,3500,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,3600,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,3700,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,3800,1009998,0,0,0,0,0,0
@@ -43,7 +43,7 @@ simple_workload_100tps_10000hot_5MR.json,4000,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,4100,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,4200,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,4300,1009998,1,1,9.90101e-07,0,0,1
-simple_workload_100tps_10000hot_5MR.json,4400,1009998,1,1,9.90101e-07,0,0,1
+simple_workload_100tps_10000hot_5MR.json,4400,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,4500,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,4600,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_100tps_10000hot_5MR.json,4700,1009998,1,1,9.90101e-07,0,0,1
@@ -60,5 +60,5 @@ simple_workload_100tps_10000hot_5MR.json,5700,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,5800,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,5900,1009998,0,0,0,0,0,0
 simple_workload_100tps_10000hot_5MR.json,6000,1009998,0,0,0,0,0,0
-simple_workload_100tps_10000hot_5MR.json,AVG,1.01e+06,0.508197,0.508197,5.03166e-07,0,0,0.491803
+simple_workload_100tps_10000hot_5MR.json,AVG,1.01e+06,0.459016,0.459016,4.54473e-07,0,0,0.442623
 simple_workload_100tps_10000hot_5MR.json,MAX,1.01e+06,2,2,1.9802e-06,0,0,1
