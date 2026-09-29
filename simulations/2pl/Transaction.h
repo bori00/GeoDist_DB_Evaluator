@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <random>
 #include <vector>
@@ -34,10 +33,6 @@ struct Transaction {
     /// with epsilon sampled per transaction from the environment. Held before the locks are
     /// released, so it extends this transaction's lock-holding window.
     double commit_wait_penalty_ms{0.0};
-    /// Write locks not yet granted, per region; a region reaching 0 has prepared there.
-    std::map<uint32_t, int> write_keys_to_acquire_per_region_;
-    /// Has requested its write locks, i.e. the commit (and with it the prepare) has started.
-    bool write_phase_started_{false};
 
     /// Every field is explicit: a defaulted argument here silently dropped the commit wait from
     /// restarted transactions once already.
@@ -61,15 +56,12 @@ struct Transaction {
           attempt_count(1),
           is_sent_remotely(sent_remotely),
           home_region_id(home_region),
-          commit_wait_penalty_ms(commit_wait_penalty) {
-        for (const auto& k : write_keys) ++write_keys_to_acquire_per_region_[k.region];
-    }
+          commit_wait_penalty_ms(commit_wait_penalty) {}
 
-    /// Holds every write lock it has in @p region, so that participant has started replicating
-    /// the prepare. A region it only reads prepares as soon as the write phase starts.
-    bool IsPreparedIn(uint32_t region) const {
-        if (!write_phase_started_) return false;
-        auto it = write_keys_to_acquire_per_region_.find(region);
-        return it == write_keys_to_acquire_per_region_.end() || it->second == 0;
+    /// Holds every write lock, so all its participants have prepared. Counted per txn rather than
+    /// per region: a txn prepared in one region but still waiting in another stays woundable,
+    /// which keeps wound-wait deadlock-free.
+    bool IsPrepared() const {
+        return !write_keys.empty() && write_keys_to_acquire_count_ == 0;
     }
 };
