@@ -158,7 +158,7 @@ def main():
             "wrtt_ms": wrtt_ms,
             "num_regions": num_regions,
             "restart_aborted_txns": True,
-            "allow_wound_after_prepare": True,
+            "allow_wound_after_prepare": False,
             "tables": tables,
             "categories": categories
         }

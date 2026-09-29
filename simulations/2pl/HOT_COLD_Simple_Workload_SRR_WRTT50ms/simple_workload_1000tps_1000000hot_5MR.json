@@ -5,7 +5,7 @@
   "wrtt_ms": 50,
   "num_regions": 3,
   "restart_aborted_txns": true,
-  "allow_wound_after_prepare": true,
+  "allow_wound_after_prepare": false,
   "tables": [
     {
       "name": "Hot",
