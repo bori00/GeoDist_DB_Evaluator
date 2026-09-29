@@ -153,7 +153,6 @@ public:
                                              ") when granting write lock on table '" + key.table_name + "'");
                 }
                 --writer->write_keys_to_acquire_count_;
-                --writer->write_keys_to_acquire_per_region_[key.region];
                 if (writer->write_keys_to_acquire_count_ == 0) {
                     write_ready_txns.push_back(writer);
                 }
@@ -193,7 +192,6 @@ public:
     LockGrantResult RequestLock(std::shared_ptr<Transaction> txn, const Key& key, bool is_write) {
         auto& lock_of_key = GetLocksOfKey(key);
         std::vector<std::shared_ptr<Transaction>> aborted_txns;
-        if (is_write) txn->write_phase_started_ = true;
 
         // If requesting a write lock and txn currently holds a read lock on this key, drop the read lock first
         if (is_write && lock_of_key.state == LockState::Read) {
@@ -290,7 +288,7 @@ private:
     /// skips prepare, so keys there stay woundable.
     bool IsWoundable(const Transaction& holder, const Key& key) const {
         if (allow_wound_after_prepare_ || key.region == holder.home_region_id) return true;
-        return !holder.IsPreparedIn(key.region);
+        return !holder.IsPrepared();
     }
 
     void ReleaseLocksInternal(const Transaction& txn) {
