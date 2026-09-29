@@ -208,7 +208,7 @@ public:
         if (lock_of_key.state == LockState::Write) {
             if (lock_of_key.current_writer && lock_of_key.current_writer->txn_id != txn->txn_id &&
                 lock_of_key.current_writer->start_timestamp > txn->start_timestamp &&
-                IsWoundable(*lock_of_key.current_writer, key)) {
+                IsWoundable(*lock_of_key.current_writer)) {
                 auto aborted = lock_of_key.current_writer;
                 aborted->is_aborted = true;
                 aborted_txns.push_back(aborted);
@@ -218,7 +218,7 @@ public:
             std::vector<std::shared_ptr<Transaction>> readers_to_abort;
             for (const auto& reader : lock_of_key.current_readers) {
                 if (reader->txn_id != txn->txn_id && reader->start_timestamp > txn->start_timestamp &&
-                    IsWoundable(*reader, key)) {
+                    IsWoundable(*reader)) {
                     readers_to_abort.push_back(reader);
                 }
             }
@@ -284,11 +284,10 @@ private:
     size_t total_locks_{0};
     bool allow_wound_after_prepare_{false};
 
-    /// A prepared participant cannot be wounded. The home region hosts the coordinator, which
-    /// skips prepare, so keys there stay woundable.
-    bool IsWoundable(const Transaction& holder, const Key& key) const {
-        if (allow_wound_after_prepare_ || key.region == holder.home_region_id) return true;
-        return !holder.IsPrepared();
+    /// A txn holding all its locks is prepared (or, at its home region, committing) and cannot
+    /// be wounded.
+    bool IsWoundable(const Transaction& holder) const {
+        return allow_wound_after_prepare_ || !holder.IsPrepared();
     }
 
     void ReleaseLocksInternal(const Transaction& txn) {

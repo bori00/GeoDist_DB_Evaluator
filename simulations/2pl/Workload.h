@@ -30,9 +30,7 @@ public:
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
     double kWRTTMs{0.0};
-    /// False: a txn holding all its write locks is prepared and cannot be wounded via keys outside
-    /// its home region (the home-region coordinator skips prepare). True: the old always-wound
-    /// rule.
+    /// False: a txn holding all its locks cannot be wounded. True: the old always-wound rule.
     bool allow_wound_after_prepare{false};
     // Clock settings for the run, supplied per batch from the --environment file rather than
     // from the workload JSON. Spanner's part is environment.clock_uncertainty_ms_epsilon;
