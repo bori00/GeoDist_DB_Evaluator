@@ -1,0 +1,14 @@
+{
+  "clock_uncertainty_ms_epsilon": {
+    "type": "sawtooth",
+    "base_epsilon_ms": 0.2,
+    "max_epsilon_ms": 0.8,
+    "sync_interim_time_ms": 1000.0
+  },
+  "clock_error_ms_epsilon": {
+    "type": "ornstein_uhlenbeck",
+    "sigma_ms": 0.3452,
+    "correlation_time_ms": 1000.0
+  },
+  "clock_max_offset_ms": 500.0
+}
