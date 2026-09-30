@@ -24,8 +24,8 @@ public:
           is_random_home_region(random_home_region),
           total_abort_latency_ms(total_abort_latency),
           table_data_access_patterns(std::move(access_patterns)) {
-        has_reads_ = CountKeys(true) > 0;
-        has_writes_ = CountKeys(false) > 0;
+        has_reads_ = CountKeys(table_data_access_patterns, true) > 0;
+        has_writes_ = CountKeys(table_data_access_patterns, false) > 0;
     }
 
     static bool IsMultiRegion(
@@ -54,18 +54,4 @@ public:
 private:
     bool has_reads_{false};
     bool has_writes_{false};
-
-    uint64_t CountKeys(bool reads) const {
-        uint64_t n = 0;
-        for (const auto& pat : table_data_access_patterns) {
-            if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pat)) {
-                n += reads ? global->kNumKeysToRead : global->kNumKeysToWrite;
-            } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pat)) {
-                for (const auto& [r_id, access] : regional->kRegionAccessPatterns) {
-                    n += reads ? access.kNumKeysToRead : access.kNumKeysToWrite;
-                }
-            }
-        }
-        return n;
-    }
 };

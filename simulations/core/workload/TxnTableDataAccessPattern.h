@@ -2,8 +2,10 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 class TxnTableDataAccessPattern {
 public:
@@ -42,3 +44,18 @@ public:
         : TxnTableDataAccessPattern(std::move(table_name)),
           kRegionAccessPatterns(std::move(region_patterns)) {}
 };
+
+/// Total keys read (@p reads) or written across @p patterns.
+inline uint64_t CountKeys(const std::vector<std::shared_ptr<TxnTableDataAccessPattern>>& patterns, bool reads) {
+    uint64_t n = 0;
+    for (const auto& pat : patterns) {
+        if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pat)) {
+            n += reads ? global->kNumKeysToRead : global->kNumKeysToWrite;
+        } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pat)) {
+            for (const auto& [r_id, access] : regional->kRegionAccessPatterns) {
+                n += reads ? access.kNumKeysToRead : access.kNumKeysToWrite;
+            }
+        }
+    }
+    return n;
+}
