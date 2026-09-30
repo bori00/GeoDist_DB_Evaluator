@@ -239,6 +239,14 @@ public:
         return FromJson(root, seed);
     }
 
+    /// Disk read time of @p txn; 0 if it reads nothing and is single-region.
+    double ReadTimeMs(const Transaction& txn) const {
+        return ReadTimeMs(!txn.read_keys.empty(), txn.is_multi_region);
+    }
+
+    /// Disk write time of @p txn; 0 if it writes nothing.
+    double WriteTimeMs(const Transaction& txn) const { return WriteTimeMs(!txn.write_keys.empty()); }
+
     Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
@@ -264,12 +272,19 @@ private:
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
 
-    /// Disk write time only if @p cat writes; disk read time if it reads or is multi-region (to
-    /// take its snapshot in every region); plus the WRTT of remote validation if multi-region.
+    /// Disk read time, unless the txn reads nothing and is single-region: a multi-region txn still
+    /// reads to take its snapshot in every region.
+    double ReadTimeMs(bool has_reads, bool is_multi_region) const {
+        return (has_reads || is_multi_region) ? read_time_ms : 0.0;
+    }
+
+    /// Disk write time, unless the txn writes nothing.
+    double WriteTimeMs(bool has_writes) const { return has_writes ? write_time_ms : 0.0; }
+
+    /// Plus the WRTT of remote validation if @p cat is multi-region.
     double SingleAttemptLatencyMs(const TxnCategory& cat) const {
         bool is_mr = TxnCategory::IsMultiRegion(cat.table_data_access_patterns, db.kNumRegions);
-        double base = ((cat.HasReads() || is_mr) ? read_time_ms : 0.0) + compute_time_ms +
-                      (cat.HasWrites() ? write_time_ms : 0.0);
+        double base = ReadTimeMs(cat.HasReads(), is_mr) + compute_time_ms + WriteTimeMs(cat.HasWrites());
         return is_mr ? (kWRTTMs + base) : base;
     }
 

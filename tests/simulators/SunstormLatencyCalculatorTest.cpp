@@ -260,7 +260,7 @@ TEST(SunstormReadOnlyWriteOnly, SingleAttemptLatencySkipsTheMissingDiskAccess) {
     EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency_ms, 12.0);   // RO SR: read + compute
     EXPECT_DOUBLE_EQ(wl.categories[1].first.total_abort_latency_ms, 12.0);   // WO SR: compute + write
     EXPECT_DOUBLE_EQ(wl.categories[2].first.total_abort_latency_ms, 112.0);  // RO MR: + WRTT
-    EXPECT_DOUBLE_EQ(wl.categories[3].first.total_abort_latency_ms, 112.0);  // WO MR: + WRTT
+    EXPECT_DOUBLE_EQ(wl.categories[3].first.total_abort_latency_ms, 118.0);  // WO MR: still reads
     EXPECT_DOUBLE_EQ(wl.categories[4].first.total_abort_latency_ms, 18.0);   // RW SR unchanged
 }
 
@@ -296,7 +296,7 @@ TEST(SunstormReadOnlyWriteOnly, SimulatorRunsAndReportsTheShorterLatencies) {
     EXPECT_DOUBLE_EQ(latencies[0].p50, 12.0);
     EXPECT_DOUBLE_EQ(latencies[1].p50, 12.0);
     EXPECT_DOUBLE_EQ(latencies[2].p50, 112.0);
-    EXPECT_DOUBLE_EQ(latencies[3].p50, 112.0);
+    EXPECT_DOUBLE_EQ(latencies[3].p50, 118.0);
     EXPECT_DOUBLE_EQ(latencies[4].p50, 18.0);
 }
 
