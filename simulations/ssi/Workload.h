@@ -211,9 +211,8 @@ public:
                 }
             }
 
-            double in_db_succ = read_time_ms + compute_time_ms + write_time_ms;
-            double in_db_abort = read_time_ms + compute_time_ms;
-            TxnCategory category(std::move(patterns), in_db_succ, in_db_abort);
+            // In-DB latencies are filled in by init_category_latencies.
+            TxnCategory category(std::move(patterns));
             cat_list.push_back({category, weight});
         }
 
@@ -233,6 +232,12 @@ public:
         }
         return FromJson(root, seed);
     }
+
+    /// Disk read time of @p txn; 0 if it reads nothing.
+    double ReadTimeMs(const Transaction& txn) const { return ReadTimeMs(!txn.read_keys.empty()); }
+
+    /// Disk write time of @p txn; 0 if it writes nothing.
+    double WriteTimeMs(const Transaction& txn) const { return WriteTimeMs(!txn.write_keys.empty()); }
 
     Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
@@ -254,13 +259,19 @@ private:
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
 
+    /// No disk read for a write-only txn, no disk write for a read-only one.
+    double ReadTimeMs(bool has_reads) const { return has_reads ? read_time_ms : 0.0; }
+    double WriteTimeMs(bool has_writes) const { return has_writes ? write_time_ms : 0.0; }
+
     void init_category_latencies() {
         for (auto& pair : categories) {
-            if (pair.first.in_db_success_latency_ms_ == 0.0) {
-                pair.first.in_db_success_latency_ms_ = read_time_ms + compute_time_ms + write_time_ms;
+            auto& cat = pair.first;
+            double in_db_abort = ReadTimeMs(cat.HasReads()) + compute_time_ms;
+            if (cat.in_db_success_latency_ms_ == 0.0) {
+                cat.in_db_success_latency_ms_ = in_db_abort + WriteTimeMs(cat.HasWrites());
             }
-            if (pair.first.in_db_abort_latency_ms_ == 0.0) {
-                pair.first.in_db_abort_latency_ms_ = read_time_ms + compute_time_ms;
+            if (cat.in_db_abort_latency_ms_ == 0.0) {
+                cat.in_db_abort_latency_ms_ = in_db_abort;
             }
         }
     }

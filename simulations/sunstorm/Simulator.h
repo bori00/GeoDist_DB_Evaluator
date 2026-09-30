@@ -223,7 +223,8 @@ public:
                         }
                     }
 
-                    double half_read_time = workload.read_time_ms / 2.0;
+                    // 0 for a single-region write-only txn: its snapshot is taken on arrival.
+                    double half_read_time = workload.ReadTimeMs(*txn) / 2.0;
                     events_.push(Event{current_time_ + half_read_time, EventType::RequestRead_Local, txn});
                     break;
                 }
@@ -233,7 +234,8 @@ public:
                     cc.RequestRead_Local(txn, current_time_);
 
                     if (txn->status != TxnStatus::ABORTED) {
-                        double delay = (workload.read_time_ms / 2.0) + workload.compute_time_ms;
+                        // Read part is 0 for a single-region write-only txn.
+                        double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
                         events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
                     }
                     break;
@@ -258,7 +260,8 @@ public:
                     if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
                         if (!txn->is_multi_region) {
                             cc.Commit(txn, current_time_);
-                            txn->end_timestamp = current_time_ + workload.write_time_ms;
+                            // No disk write for a read-only txn.
+                            txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
                             if (txn->attempt_count == 1) {
                                 attempt1_finished_txn_ids_.insert(txn->txn_id);
                             }
@@ -299,7 +302,8 @@ public:
                     auto txn = event.txn;
                     if (txn->status == TxnStatus::PREPARED) {
                         cc.Commit(txn, current_time_);
-                        txn->end_timestamp = current_time_ + workload.write_time_ms;
+                        // No disk write for a read-only txn.
+                        txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
                         if (txn->attempt_count == 1) {
                             attempt1_finished_txn_ids_.insert(txn->txn_id);
                         }

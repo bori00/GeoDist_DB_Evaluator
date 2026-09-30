@@ -202,7 +202,8 @@ public:
                         events_.push(Event{next_arrival, EventType::TxnArrival, nullptr});
                     }
 
-                    double half_read_time = workload.read_time_ms / 2.0;
+                    // 0 for a write-only txn.
+                    double half_read_time = workload.ReadTimeMs(*txn) / 2.0;
                     events_.push(Event{current_time_ + half_read_time, EventType::ReadLocksPhase, txn});
                     break;
                 }
@@ -212,7 +213,8 @@ public:
                     ssi_manager.readRequest(txn, current_time_);
 
                     if (txn->status != TxnStatus::ABORTED) {
-                        double delay = (workload.read_time_ms / 2.0) + workload.compute_time_ms;
+                        // Read part is 0 for a write-only txn.
+                        double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
                         events_.push(Event{current_time_ + delay, EventType::WriteLocksPhase, txn});
                     }
                     break;
@@ -230,8 +232,9 @@ public:
 
                 case EventType::CommitPhase: {
                     auto txn = event.txn;
+                    // No disk write for a read-only txn.
                     auto aborted_txns = ssi_manager.commitRequest(
-                        txn, current_time_ + workload.write_time_ms);
+                        txn, current_time_ + workload.WriteTimeMs(*txn));
 
                     for (const auto& ab : aborted_txns) {
                         if (ab) {
@@ -240,7 +243,7 @@ public:
                     }
 
                     if (txn->status == TxnStatus::PREPARED) {
-                        events_.push(Event{current_time_ + workload.write_time_ms, EventType::DurableCommitDone, txn});
+                        events_.push(Event{current_time_ + workload.WriteTimeMs(*txn), EventType::DurableCommitDone, txn});
                     }
                     break;
                 }
@@ -283,7 +286,8 @@ public:
                     new_txn->attempt_count = ab->attempt_count + 1;
 
 
-                    double half_read_time = workload.read_time_ms / 2.0;
+                    // 0 for a write-only txn.
+                    double half_read_time = workload.ReadTimeMs(*new_txn) / 2.0;
                     events_.push(Event{current_time_ + half_read_time, EventType::ReadLocksPhase, new_txn});
                     break;
                 }

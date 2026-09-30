@@ -217,10 +217,8 @@ public:
                 }
             }
 
-            double base_latency = read_time_ms + compute_time_ms + write_time_ms;
-            double total_abort_latency = TxnCategory::IsMultiRegion(patterns, database.kNumRegions) ? (wrtt_ms + base_latency) : base_latency;
-
-            TxnCategory category(home_region_id, std::move(patterns), is_random_home_region, total_abort_latency);
+            // total_abort_latency_ms is filled in by init_category_latencies.
+            TxnCategory category(home_region_id, std::move(patterns), is_random_home_region);
             cat_list.push_back({category, weight});
         }
 
@@ -240,6 +238,14 @@ public:
         }
         return FromJson(root, seed);
     }
+
+    /// Disk read time of @p txn; 0 if it reads nothing and is single-region.
+    double ReadTimeMs(const Transaction& txn) const {
+        return ReadTimeMs(!txn.read_keys.empty(), txn.is_multi_region);
+    }
+
+    /// Disk write time of @p txn; 0 if it writes nothing.
+    double WriteTimeMs(const Transaction& txn) const { return WriteTimeMs(!txn.write_keys.empty()); }
 
     Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
@@ -266,11 +272,28 @@ private:
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
 
+    /// Disk read time, unless the txn reads nothing and is single-region: a multi-region txn still
+    /// reads to take its snapshot in every region.
+    double ReadTimeMs(bool has_reads, bool is_multi_region) const {
+        return (has_reads || is_multi_region) ? read_time_ms : 0.0;
+    }
+
+    /// Disk write time, unless the txn writes nothing.
+    double WriteTimeMs(bool has_writes) const { return has_writes ? write_time_ms : 0.0; }
+
+    /// Plus the WRTT of remote validation if @p cat is multi-region.
+    double SingleAttemptLatencyMs(const TxnCategory& cat) const {
+        bool is_mr = TxnCategory::IsMultiRegion(cat.table_data_access_patterns, db.kNumRegions);
+        double base = ReadTimeMs(cat.HasReads(), is_mr) + compute_time_ms + WriteTimeMs(cat.HasWrites());
+        return is_mr ? (kWRTTMs + base) : base;
+    }
+
     void init_category_latencies() {
         for (auto& pair : categories) {
-            if (pair.first.total_abort_latency_ms == 0.0) {
-                double base = read_time_ms + compute_time_ms + write_time_ms;
-                pair.first.total_abort_latency_ms = TxnCategory::IsMultiRegion(pair.first.table_data_access_patterns, db.kNumRegions) ? (kWRTTMs + base) : base;
+            auto& cat = pair.first;
+            cat.single_attempt_latency_ms = SingleAttemptLatencyMs(cat);
+            if (cat.total_abort_latency_ms == 0.0) {
+                cat.total_abort_latency_ms = cat.single_attempt_latency_ms;
             }
         }
     }

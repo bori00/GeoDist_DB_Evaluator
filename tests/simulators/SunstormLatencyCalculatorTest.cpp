@@ -214,6 +214,95 @@ TEST_F(SunstormLatencyCalculatorTest, SimulatorIntegrationTest) {
 }
 
 // ---------------------------------------------------------------------------
+// Read-only and write-only transactions: no disk time for the half they skip.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// read = compute = write = 6 ms, WRTT = 100 ms. Categories: RO SR, WO SR, RO MR, WO MR, RW SR.
+Workload RoWoWorkload() {
+    std::map<std::string, Table> tables;
+    tables.emplace("Hot", Table(10000));
+    Database db(3, std::move(tables));
+
+    auto regional = [](uint32_t reads, uint32_t writes) {
+        std::map<uint32_t, RegionAccessPattern> pats;
+        pats[0] = RegionAccessPattern{reads, writes};
+        return std::vector<std::shared_ptr<TxnTableDataAccessPattern>>{
+            std::make_shared<RegionalTxnTableDataAccessPattern>("Hot", pats)};
+    };
+    auto global = [](uint32_t reads, uint32_t writes) {
+        return std::vector<std::shared_ptr<TxnTableDataAccessPattern>>{
+            std::make_shared<GlobalTxnTableDataAccessPattern>("Hot", reads, writes)};
+    };
+    std::vector<std::pair<TxnCategory, double>> cats = {
+        {TxnCategory(0, regional(1, 0)), 0.2},
+        {TxnCategory(0, regional(0, 1)), 0.2},
+        {TxnCategory(0, global(3, 0)), 0.2},
+        {TxnCategory(0, global(0, 3)), 0.2},
+        {TxnCategory(0, regional(1, 1)), 0.2},
+    };
+    return Workload("ro_wo_test_wl", 20.0, cats, db, 100.0, 6.0, 6.0, 6.0, 1000.0, 42, true);
+}
+
+TEST(SunstormReadOnlyWriteOnly, CategoryFlags) {
+    Workload wl = RoWoWorkload();
+    EXPECT_TRUE(wl.categories[0].first.HasReads());
+    EXPECT_FALSE(wl.categories[0].first.HasWrites());
+    EXPECT_FALSE(wl.categories[1].first.HasReads());
+    EXPECT_TRUE(wl.categories[1].first.HasWrites());
+    EXPECT_TRUE(wl.categories[4].first.HasReads());
+    EXPECT_TRUE(wl.categories[4].first.HasWrites());
+}
+
+TEST(SunstormReadOnlyWriteOnly, SingleAttemptLatencySkipsTheMissingDiskAccess) {
+    Workload wl = RoWoWorkload();
+    EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency_ms, 12.0);   // RO SR: read + compute
+    EXPECT_DOUBLE_EQ(wl.categories[1].first.total_abort_latency_ms, 12.0);   // WO SR: compute + write
+    EXPECT_DOUBLE_EQ(wl.categories[2].first.total_abort_latency_ms, 112.0);  // RO MR: + WRTT
+    EXPECT_DOUBLE_EQ(wl.categories[3].first.total_abort_latency_ms, 118.0);  // WO MR: still reads
+    EXPECT_DOUBLE_EQ(wl.categories[4].first.total_abort_latency_ms, 18.0);   // RW SR unchanged
+}
+
+TEST(SunstormReadOnlyWriteOnly, JsonWorkloadGetsTheSameLatencies) {
+    Json::Value root;
+    std::stringstream ss(R"({
+        "name": "ro_wo_json_wl", "min_simulation_duration_ms": 1000.0, "txn_per_second": 10.0,
+        "WRTT_ms": 100.0, "read_time_ms": 6.0, "write_time_ms": 6.0, "compute_time_ms": 6.0,
+        "num_regions": 3, "restart_aborted_txns": true,
+        "tables": [ { "name": "Hot", "num_keys_per_region": 100 } ],
+        "categories": [
+            { "weight": 0.5, "home_region_id": 0, "access_patterns": [
+                { "type": "global", "table_name": "Hot", "num_keys_to_read": 3, "num_keys_to_write": 0 } ] },
+            { "weight": 0.5, "home_region_id": 0, "access_patterns": [
+                { "type": "global", "table_name": "Hot", "num_keys_to_read": 3, "num_keys_to_write": 3 } ] }
+        ]
+    })");
+    Json::CharReaderBuilder builder;
+    std::string errs;
+    ASSERT_TRUE(Json::parseFromStream(builder, ss, &root, &errs)) << errs;
+    Workload wl = Workload::FromJson(root);
+    EXPECT_DOUBLE_EQ(wl.categories[0].first.total_abort_latency_ms, 112.0);
+    EXPECT_DOUBLE_EQ(wl.categories[1].first.total_abort_latency_ms, 118.0);
+}
+
+TEST(SunstormReadOnlyWriteOnly, SimulatorRunsAndReportsTheShorterLatencies) {
+    Workload wl = RoWoWorkload();
+    Simulator simulator(wl);
+    simulator.Run();
+    auto latencies = simulator.ComputeOverallLatencies();
+    ASSERT_EQ(latencies.size(), 5u);
+    // Low contention: no aborts, so every percentile is the single-attempt latency.
+    EXPECT_DOUBLE_EQ(latencies[0].p50, 12.0);
+    EXPECT_DOUBLE_EQ(latencies[1].p50, 12.0);
+    EXPECT_DOUBLE_EQ(latencies[2].p50, 112.0);
+    EXPECT_DOUBLE_EQ(latencies[3].p50, 118.0);
+    EXPECT_DOUBLE_EQ(latencies[4].p50, 18.0);
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
 // Home region: Sunstorm parses the same field, through the same shared helper.
 // ---------------------------------------------------------------------------
 
