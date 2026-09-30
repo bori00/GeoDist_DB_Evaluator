@@ -58,12 +58,7 @@ public:
         for (size_t c = 0; c < workload.categories.size(); ++c) {
             const auto& cat = workload.categories[c].first;
             double abort_latency_ms = cat.total_abort_latency_ms;
-            if (abort_latency_ms <= 0.0) {
-                double base = workload.read_time_ms + workload.compute_time_ms + workload.write_time_ms;
-                abort_latency_ms = TxnCategory::IsMultiRegion(cat.table_data_access_patterns, workload.db.kNumRegions) ? (workload.kWRTTMs + base) : base;
-            }
-            // For Sunstorm, single-attempt success latency is equal to total_abort_latency_ms
-            double success_latency_ms = abort_latency_ms;
+            double success_latency_ms = cat.single_attempt_latency_ms;
             double abort_rate = (c < first_attempt_abort_rates.size()) ? first_attempt_abort_rates[c] : 0.0;
 
             results.push_back(CalculateCategoryLatency(
