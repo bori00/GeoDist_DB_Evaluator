@@ -221,6 +221,12 @@ private:
     }
 
     void Decide(const TxnPtr& txn) {
+        // Read-only: done once it has read and computed. No validation, no commit wait.
+        if (txn->write_keys.empty()) {
+            txn->end_timestamp = current_time_;
+            txn->is_aborted = false;
+            return;
+        }
         if (adjudicator_.AttemptCommit(*txn, current_time_)) {
             // The confirmation reaches the QP post_commit_latency_ms after the decision; a
             // writer's QP then waits for its commit timestamp to pass.
