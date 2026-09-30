@@ -27,6 +27,8 @@
 # swept. Every row exports the waiting-queue depth, which is the quantity a single shared write
 # key is expected to move.
 #
+# Spanner_allow_late_wound rows run the _allow_late_wound copies (allow_wound_after_prepare = true).
+#
 # Row format: EvalName|Binary|WorkloadDir
 
 _SHW_SETS="
@@ -40,6 +42,12 @@ Cockroach MRR single hot read write|$COCKROACH_BIN|simulations/cockroach/HOT_COL
 Cockroach SRR single hot read write|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SINGLE_HOT_READ_WRITE_SRR_WRTT100ms
 Spanner MRR single hot write no reads|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Write_No_Reads_MRR_WRTT100ms
 Spanner SRR single hot write no reads|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Write_No_Reads_SRR_WRTT100ms
+Spanner_allow_late_wound MRR single hot write|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Write_MRR_WRTT100ms_allow_late_wound
+Spanner_allow_late_wound SRR single hot write|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Write_SRR_WRTT100ms_allow_late_wound
+Spanner_allow_late_wound MRR single hot read write|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Read_Write_MRR_WRTT100ms_allow_late_wound
+Spanner_allow_late_wound SRR single hot read write|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Read_Write_SRR_WRTT100ms_allow_late_wound
+Spanner_allow_late_wound MRR single hot write no reads|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Write_No_Reads_MRR_WRTT100ms_allow_late_wound
+Spanner_allow_late_wound SRR single hot write no reads|$SPANNER_BIN|simulations/2pl/HOT_COLD_Single_Hot_Write_No_Reads_SRR_WRTT100ms_allow_late_wound
 Cockroach MRR single hot write no reads|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_NO_READS_MRR_WRTT100ms
 Cockroach SRR single hot write no reads|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_NO_READS_SRR_WRTT100ms
 Cockroach MRR single hot write no reads no readrefresh|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SINGLE_HOT_WRITE_NO_READS_NO_READREFRESH_MRR_WRTT100ms

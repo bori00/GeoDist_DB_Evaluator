@@ -70,7 +70,7 @@ public:
 
     Simulator(const Workload& wl)
         : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
-          workload(wl), locking_system(wl.db) {
+          workload(wl), locking_system(wl.db, wl.allow_wound_after_prepare) {
         if (workload.kTxnPerSecond > 0.0) {
             stability_interval_ms = std::max((100.0 / workload.kTxnPerSecond) * 1000.0, 5000.0);
         }

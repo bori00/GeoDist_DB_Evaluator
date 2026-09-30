@@ -2,7 +2,7 @@ workload,time_ms,total_locks,locks_with_waiters,total_waiting_txns,avg,p90,p99,p
 simple_workload_1000tps_10000hot_1MR.json,0,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,100,1009998,1,1,9.90101e-07,0,0,1
 simple_workload_1000tps_10000hot_1MR.json,200,1009998,0,0,0,0,0,0
-simple_workload_1000tps_10000hot_1MR.json,300,1009998,1,1,9.90101e-07,0,0,1
+simple_workload_1000tps_10000hot_1MR.json,300,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,400,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,500,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,600,1009998,0,0,0,0,0,0
@@ -42,7 +42,7 @@ simple_workload_1000tps_10000hot_1MR.json,3900,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,4000,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,4100,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,4200,1009998,0,0,0,0,0,0
-simple_workload_1000tps_10000hot_1MR.json,4300,1009998,1,1,9.90101e-07,0,0,1
+simple_workload_1000tps_10000hot_1MR.json,4300,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,4400,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,4500,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,4600,1009998,0,0,0,0,0,0
@@ -60,5 +60,5 @@ simple_workload_1000tps_10000hot_1MR.json,5700,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,5800,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,5900,1009998,0,0,0,0,0,0
 simple_workload_1000tps_10000hot_1MR.json,6000,1009998,0,0,0,0,0,0
-simple_workload_1000tps_10000hot_1MR.json,AVG,1.01e+06,0.0819672,0.0819672,8.11558e-08,0,0,0.0819672
+simple_workload_1000tps_10000hot_1MR.json,AVG,1.01e+06,0.0491803,0.0491803,4.86935e-08,0,0,0.0491803
 simple_workload_1000tps_10000hot_1MR.json,MAX,1.01e+06,1,1,9.90101e-07,0,0,1

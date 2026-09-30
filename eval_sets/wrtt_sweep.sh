@@ -41,14 +41,18 @@
 _WRTT_VALUES="10 50 100 150 200"
 _WRTT_CLOCK_PATTERNS="no_clock_error clock_pattern_3_2"
 
-# "<label>|<binary>|<parent>/<set base name>|<clock patterns>|<extra args>" for the
+# "<label>|<binary>|<parent>/<set base name>|<clock patterns>|<extra args>|<dir suffix>" for the
 # clock-sensitive simulators. Each gets one row per clock pattern, writing into that pattern's
-# subdirectory.
+# subdirectory. The suffix follows _WRTT<value>ms in the directory name; Spanner_allow_late_wound
+# uses it for the _allow_late_wound copies (allow_wound_after_prepare = true).
 _WRTT_QUEUE_STATS="--export-waiting-queue-stats"
 _WRTT_CLOCK_SETS="
 Spanner MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
 Spanner SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
 Spanner SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
+Spanner_allow_late_wound MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS|_allow_late_wound
+Spanner_allow_late_wound SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS|_allow_late_wound
+Spanner_allow_late_wound SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS|_allow_late_wound
 Cockroach MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
 Cockroach SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
 DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|no_clock_error|
@@ -77,14 +81,14 @@ pattern_label() {
 
 _prev_wrtt=""
 for _wrtt in $_WRTT_VALUES; do
-    while IFS="|" read -r _label _bin _set _patterns _set_extra; do
+    while IFS="|" read -r _label _bin _set _patterns _set_extra _suffix; do
         [ -n "$_label" ] || continue
-        _dir="$SCRIPT_DIR/${_set}_WRTT${_wrtt}ms"
+        _dir="$SCRIPT_DIR/${_set}_WRTT${_wrtt}ms${_suffix}"
         for _pattern in $_patterns; do
             _pattern_label="$(pattern_label "$_pattern")"
             _extra="$_set_extra"
             if [ -n "$_prev_wrtt" ]; then
-                _extra="${_extra:+$_extra }--lower-difficulty-status $SCRIPT_DIR/${_set}_WRTT${_prev_wrtt}ms/$_pattern/status_results.csv"
+                _extra="${_extra:+$_extra }--lower-difficulty-status $SCRIPT_DIR/${_set}_WRTT${_prev_wrtt}ms${_suffix}/$_pattern/status_results.csv"
             fi
             EVALUATIONS+=(
                 "${_label} WRTT${_wrtt}ms ${_pattern_label}|$_bin|$_dir|$_dir/$_pattern/environment.json|$_dir/$_pattern|$_extra"
@@ -116,5 +120,5 @@ done
 
 unset -f pattern_label
 unset _wrtt _prev_wrtt _label _bin _set _status_csv _dir _pattern _pattern_label _extra
-unset _patterns _set_extra
+unset _patterns _set_extra _suffix
 unset _WRTT_VALUES _WRTT_CLOCK_PATTERNS _WRTT_QUEUE_STATS _WRTT_CLOCK_SETS _WRTT_PLAIN_SETS

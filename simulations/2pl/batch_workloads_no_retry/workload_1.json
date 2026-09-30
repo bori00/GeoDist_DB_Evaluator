@@ -4,6 +4,7 @@
   "txn_per_second": 100.0,
   "num_regions": 2,
   "restart_aborted_txns": false,
+  "allow_wound_after_prepare": true,
   "tables": [
     {
       "name": "accounts",

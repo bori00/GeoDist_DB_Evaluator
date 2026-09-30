@@ -57,4 +57,11 @@ struct Transaction {
           is_sent_remotely(sent_remotely),
           home_region_id(home_region),
           commit_wait_penalty_ms(commit_wait_penalty) {}
+
+    /// Holds every write lock, so all its participants have prepared. Counted per txn rather than
+    /// per region: a txn prepared in one region but still waiting in another stays woundable,
+    /// which keeps wound-wait deadlock-free.
+    bool IsPrepared() const {
+        return !write_keys.empty() && write_keys_to_acquire_count_ == 0;
+    }
 };

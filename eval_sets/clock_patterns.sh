@@ -23,6 +23,8 @@
 _SP_MRR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR"
 _SP_SRR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_SRR"
 _SP_SR="$SCRIPT_DIR/simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"
+# Spanner_allow_late_wound: the _allow_late_wound copies (allow_wound_after_prepare = true).
+_LW="_allow_late_wound"
 _CR_MRR="$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR"
 _CR_SRR="$SCRIPT_DIR/simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR"
 
@@ -32,8 +34,11 @@ for _pattern in 1 2 3 1_2 2_2 3_2; do
         "Spanner MRR clock pattern ${_pattern//_/.}|$SPANNER_BIN|$_SP_MRR|$_SP_MRR/$_sub/environment.json|$_SP_MRR/$_sub"
         "Spanner SRR clock pattern ${_pattern//_/.}|$SPANNER_BIN|$_SP_SRR|$_SP_SRR/$_sub/environment.json|$_SP_SRR/$_sub"
         "Spanner SingleRegion MRR clock pattern ${_pattern//_/.}|$SPANNER_BIN|$_SP_SR|$_SP_SR/$_sub/environment.json|$_SP_SR/$_sub"
+        "Spanner_allow_late_wound MRR clock pattern ${_pattern//_/.}|$SPANNER_BIN|$_SP_MRR$_LW|$_SP_MRR$_LW/$_sub/environment.json|$_SP_MRR$_LW/$_sub"
+        "Spanner_allow_late_wound SRR clock pattern ${_pattern//_/.}|$SPANNER_BIN|$_SP_SRR$_LW|$_SP_SRR$_LW/$_sub/environment.json|$_SP_SRR$_LW/$_sub"
+        "Spanner_allow_late_wound SingleRegion MRR clock pattern ${_pattern//_/.}|$SPANNER_BIN|$_SP_SR$_LW|$_SP_SR$_LW/$_sub/environment.json|$_SP_SR$_LW/$_sub"
         "Cockroach MRR clock pattern ${_pattern//_/.}|$COCKROACH_BIN|$_CR_MRR|$_CR_MRR/$_sub/environment.json|$_CR_MRR/$_sub"
         "Cockroach SRR clock pattern ${_pattern//_/.}|$COCKROACH_BIN|$_CR_SRR|$_CR_SRR/$_sub/environment.json|$_CR_SRR/$_sub"
     )
 done
-unset _pattern _sub _SP_MRR _SP_SRR _SP_SR _CR_MRR _CR_SRR
+unset _pattern _sub _LW _SP_MRR _SP_SRR _SP_SR _CR_MRR _CR_SRR

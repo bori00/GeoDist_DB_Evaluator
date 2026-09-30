@@ -58,7 +58,7 @@ simple_workload_1000tps_1000hot_1MR.json,5500,1000998,1,1,9.99003e-07,0,0,1
 simple_workload_1000tps_1000hot_1MR.json,5600,1000998,2,2,1.99801e-06,0,0,1
 simple_workload_1000tps_1000hot_1MR.json,5700,1000998,2,2,1.99801e-06,0,0,1
 simple_workload_1000tps_1000hot_1MR.json,5800,1000998,3,3,2.99701e-06,0,0,1
-simple_workload_1000tps_1000hot_1MR.json,5900,1000998,2,2,1.99801e-06,0,0,1
+simple_workload_1000tps_1000hot_1MR.json,5900,1000998,1,1,9.99003e-07,0,0,1
 simple_workload_1000tps_1000hot_1MR.json,6000,1000998,1,1,9.99003e-07,0,0,1
-simple_workload_1000tps_1000hot_1MR.json,AVG,1.001e+06,1.2623,1.27869,1.27741e-06,0,0,0.786885
+simple_workload_1000tps_1000hot_1MR.json,AVG,1.001e+06,1.2459,1.2623,1.26104e-06,0,0,0.786885
 simple_workload_1000tps_1000hot_1MR.json,MAX,1.001e+06,4,5,4.99501e-06,0,0,2
