@@ -77,10 +77,13 @@ void Simulator::HandleStatusChange(const TxnStatusChange& change, double event_t
 
     if (change.status == TxnEventStatus::READ_SUCCESS) {
         if (change.txn->write_keys.empty()) {
-            // Read-Only Transaction completes and commits after in_region_compute_time_ms!
+            // Read-only: commits once it has read from disk, the data is back at the gateway
+            // (0.5 WRTT if any read is remote) and it has computed. No intents, no staging. Not
+            // read_timestamp_marked: that runs until the write requests reach the write leaseholders.
             change.txn->SetStatus(TxnStatus::COMMITTED);
-            double compute_delay = workload_.in_region_compute_time_ms;
-            change.txn->end_timestamp = event_time_ms + compute_delay;
+            double read_return_ms = change.txn->category.is_read_local ? 0.0 : 0.5 * workload_.wrtt_ms;
+            change.txn->end_timestamp = event_time_ms + workload_.in_region_read_time_ms +
+                                        read_return_ms + workload_.in_region_compute_time_ms;
             change.txn->is_aborted = false;
             auto resolved_changes = cc_.OnTxnFinalized(change.txn);
             for (const auto& res_change : resolved_changes) {

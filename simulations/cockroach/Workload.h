@@ -181,6 +181,8 @@ public:
                 continue;
             }
 
+            // A read-only category uses only no_contention_phase_1: the simulator times the rest
+            // itself, so read_timestamp_marked, write_intent_stored and no_contention_phase_2 can be 0.
             double no_contention_phase_1 = cat_val["no_contention_phase_1"].asDouble();
             double read_timestamp_marked = cat_val["read_timestamp_marked"].asDouble();
             double write_intent_stored = cat_val["write_intent_stored"].asDouble();
