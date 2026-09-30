@@ -264,12 +264,13 @@ private:
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
 
-    /// Disk read/write time only if @p cat reads/writes, plus the WRTT of remote validation if it
-    /// is multi-region.
+    /// Disk write time only if @p cat writes; disk read time if it reads or is multi-region (to
+    /// take its snapshot in every region); plus the WRTT of remote validation if multi-region.
     double SingleAttemptLatencyMs(const TxnCategory& cat) const {
-        double base = (cat.HasReads() ? read_time_ms : 0.0) + compute_time_ms +
+        bool is_mr = TxnCategory::IsMultiRegion(cat.table_data_access_patterns, db.kNumRegions);
+        double base = ((cat.HasReads() || is_mr) ? read_time_ms : 0.0) + compute_time_ms +
                       (cat.HasWrites() ? write_time_ms : 0.0);
-        return TxnCategory::IsMultiRegion(cat.table_data_access_patterns, db.kNumRegions) ? (kWRTTMs + base) : base;
+        return is_mr ? (kWRTTMs + base) : base;
     }
 
     void init_category_latencies() {
