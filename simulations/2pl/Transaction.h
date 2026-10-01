@@ -64,4 +64,6 @@ struct Transaction {
     bool IsPrepared() const {
         return !write_keys.empty() && write_keys_to_acquire_count_ == 0;
     }
+
+    bool IsRO() const { return category.IsRO(); }
 };

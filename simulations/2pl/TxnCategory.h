@@ -29,7 +29,8 @@ public:
           read_write_locks_latency_ms(read_write_latency),
           is_sent_remotely_pct(sent_remotely_pct),
           min_time_since_t_latest_ms(min_time_since_t_latest),
-          table_data_access_patterns(std::move(access_patterns)) {}
+          table_data_access_patterns(std::move(access_patterns)),
+          has_writes_(CountKeys(table_data_access_patterns, /*reads=*/false) > 0) {}
 
     TxnCategory(double read_only_latency,
                 double read_write_latency,
@@ -41,10 +42,17 @@ public:
           read_write_locks_latency_ms(read_write_latency),
           is_sent_remotely_pct(sent_remotely_pct),
           min_time_since_t_latest_ms(min_time_since_t_latest),
-          table_data_access_patterns(std::move(access_patterns)) {}
+          table_data_access_patterns(std::move(access_patterns)),
+          has_writes_(CountKeys(table_data_access_patterns, /*reads=*/false) > 0) {}
 
     // Under 2PL the write locks are held for the whole read-write phase.
     double GetLockHoldingPhaseLength() const {
         return read_write_locks_latency_ms;
     }
+
+    bool HasWrites() const { return has_writes_; }
+    bool IsRO() const { return !HasWrites(); }
+
+private:
+    bool has_writes_{false};
 };
