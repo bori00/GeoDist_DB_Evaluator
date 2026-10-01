@@ -33,6 +33,10 @@ struct Transaction {
     /// with epsilon sampled per transaction from the environment. Held before the locks are
     /// released, so it extends this transaction's lock-holding window.
     double commit_wait_penalty_ms{0.0};
+    /// RO only: the snapshot it reads at, TT.now().latest of its home region on reaching the DB.
+    std::optional<double> s_read;
+    /// Writers, under RO tracking: the max s_prepare over its write keys, set once it is prepared.
+    std::optional<double> s_commit;
 
     /// Every field is explicit: a defaulted argument here silently dropped the commit wait from
     /// restarted transactions once already.
