@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <random>
 #include <stdexcept>
+#include <string>
 
 #include "simulations/core/clocks/Environment.h"
 
@@ -60,5 +62,25 @@ private:
     ClockFunction error_;
     mutable std::mt19937 rng_;  ///< Draws nothing unless the uncertainty is a distribution.
 };
+
+/// A SyncedClock over @p num_regions regions, shared by the simulators that read one.
+/// @param simulator Names the caller in the error messages.
+/// @throws std::invalid_argument unless both the error and the uncertainty are sawtooths, with
+///         either no sync offsets or one per region.
+inline std::shared_ptr<const SyncedClock> MakeSawtoothClock(const Environment& env, uint64_t seed,
+                                                            uint32_t num_regions,
+                                                            const std::string& simulator) {
+    if (env.clock_uncertainty_ms_epsilon.kind() != ClockFunction::Kind::kSawtooth ||
+        env.clock_error_ms_epsilon.kind() != ClockFunction::Kind::kSawtooth) {
+        throw std::invalid_argument(simulator + " needs a 'sawtooth' clock_uncertainty_ms_epsilon and "
+                                    "a 'sawtooth' clock_error_ms_epsilon");
+    }
+    const auto& offsets = env.clock_uncertainty_ms_epsilon.sawtooth().sync_offsets_ms();
+    if (!offsets.empty() && offsets.size() != num_regions) {
+        throw std::invalid_argument("'sync_offsets_ms' needs one entry per region (" +
+                                    std::to_string(num_regions) + ")");
+    }
+    return std::make_shared<const SyncedClock>(env, seed);
+}
 
 }  // namespace sim_core
