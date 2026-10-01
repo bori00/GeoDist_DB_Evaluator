@@ -75,7 +75,7 @@ RO transactions take no locks. The `LockingSystem` keeps track of every RO trans
   - History is pruned lazily, always keeping the last snapshot from before `now − D` as the baseline.
 - **Follower readiness:**
   - when the read is requested at `t₀`, it is checked against the snapshot at `t₀ − D`;
-  - after that, only when a newer snapshot of its key becomes visible, i.e. once `now − D` passes the snapshot's time (checked on the ticks).
+  - after that, only when a newer snapshot of its key becomes visible, i.e. once `now − D` passes the snapshot's time (checked on the ticks). Snapshots recorded in `(t₀ − D, t₀]` are covered too: they are still in the visibility queue at `t₀`, so no scan over the history is needed.
   - The history is needed because a prepare in `(t₀ − D, t₀]` can still have `s_prepare ≤ s_read`, so the current state alone isn't enough.
 
 ### Waiting-read indexes
