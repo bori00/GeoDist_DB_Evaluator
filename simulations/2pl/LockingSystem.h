@@ -300,15 +300,21 @@ public:
 
     bool RoTrackingEnabled() const { return ro_enabled_; }
 
-    /// Moves RO tracking to @p now_ms: the time every later call stamps prepares and applies with,
-    /// until the next one. So the simulator calls it at the start of every event, and on its
-    /// ticks for stretches without events.
-    ///
-    /// Raises each region's min_next_ts to its TT.now().earliest and serves the leader reads that
-    /// lets through.
-    LockGrantResult AdvanceMinNextTs(double now_ms) {
-        if (!ro_enabled_) return {};
+    /// Moves RO tracking to @p now_ms: the time later calls stamp prepares and applies with. The
+    /// simulator calls it at the start of every event.
+    void AdvanceTime(double now_ms) {
+        if (!ro_enabled_) return;
         now_ms_ = now_ms;
+        if (now_ms_ >= next_follower_sweep_ms_) {
+            SweepCompletedFollowerReads();
+            next_follower_sweep_ms_ = now_ms_ + kFollowerSweepIntervalMs;
+        }
+    }
+
+    /// Raises each region's min_next_ts to its TT.now().earliest at the current time, and serves
+    /// the leader reads that lets through. The simulator calls it on a tick, every few ms.
+    LockGrantResult AdvanceMinNextTs() {
+        if (!ro_enabled_) return {};
         LockGrantResult result;
         for (uint32_t region = 0; region < num_regions_; ++region) {
             min_next_ts_[region] =
@@ -321,20 +327,7 @@ public:
                 if (!read.txn->ro_completed) PlaceLeaderRead(read.txn, read.key, result);
             }
         }
-        if (now_ms_ >= next_follower_sweep_ms_) {
-            SweepCompletedFollowerReads();
-            next_follower_sweep_ms_ = now_ms_ + kFollowerSweepIntervalMs;
-        }
         return result;
-    }
-
-    /// Whether ticks still have work: leader reads waiting on a region's clock.
-    bool NeedsTick() const {
-        if (!ro_enabled_) return false;
-        for (const auto& reads : clock_blocked_leader_reads_) {
-            if (!reads.empty()) return true;
-        }
-        return false;
     }
 
     /// RO txn reaching the DB (s_read set): every key is requested in its home region -- a local
