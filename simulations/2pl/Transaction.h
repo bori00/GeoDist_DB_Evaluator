@@ -93,4 +93,9 @@ struct Transaction {
     void MarkRoKeyArrivedFromRemoteLeader(const Key& key) { ro_unread_any.erase(key); }
     bool IsRoLocalReady() const { return ro_unread_local.empty(); }
     bool IsRoRemoteReady() const { return ro_unread_any.empty(); }
+
+    /// Once completed: the keys whose winning read came from a remote leader -- those the local
+    /// path had not read when the remote-enabled path won; none if the local path won.
+    size_t RoKeysServedRemotely() const { return ro_unread_local.size(); }
+    size_t RoKeysServedLocally() const { return read_keys.size() - RoKeysServedRemotely(); }
 };

@@ -529,6 +529,7 @@ private:
 
         for (const auto& txn : transactions_) {
             result.Record(txn, txn->start_timestamp);
+            result.RecordRoReadPaths(*txn, txn->start_timestamp);
         }
 
         result.FinalizeAnalysis();

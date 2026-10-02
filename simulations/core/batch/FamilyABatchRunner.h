@@ -103,6 +103,10 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     constexpr bool kExportsClockStalls = requires(const ResultT& r, const std::string& s) {
         r.ExportClockStallsCsv(s, s);
     };
+    // Results that can tell where RO reads were served (2PL), under --export-ro-read-paths.
+    constexpr bool kExportsRoReadPaths = requires(const ResultT& r, const std::string& s) {
+        r.ExportRoReadPathsCsv(s, s);
+    };
 
     std::vector<WorkloadParams> workload_list;
     for (const auto& entry : fs::directory_iterator(workload_dir)) {
@@ -133,6 +137,12 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     if constexpr (kExportsClockStalls) {
         FilterCSVToValidWorkloads(results_dir / ResultT::kClockStallsCsvName, keep,
                                   ResultT::kClockStallsCsvHeader);
+    }
+    if constexpr (kExportsRoReadPaths) {
+        if (cli.export_ro_read_paths) {
+            FilterCSVToValidWorkloads(results_dir / ResultT::kRoReadPathsCsvName, keep,
+                                      ResultT::kRoReadPathsCsvHeader);
+        }
     }
 
     std::set<std::string> existing_workloads = keep;
@@ -316,6 +326,12 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             if constexpr (kExportsClockStalls) {
                 result.ExportClockStallsCsv((results_dir / ResultT::kClockStallsCsvName).string(),
                                             workload_key);
+            }
+            if constexpr (kExportsRoReadPaths) {
+                if (cli.export_ro_read_paths && !should_prune) {
+                    result.ExportRoReadPathsCsv((results_dir / ResultT::kRoReadPathsCsvName).string(),
+                                                workload_key);
+                }
             }
 
             if (create_plots) {
