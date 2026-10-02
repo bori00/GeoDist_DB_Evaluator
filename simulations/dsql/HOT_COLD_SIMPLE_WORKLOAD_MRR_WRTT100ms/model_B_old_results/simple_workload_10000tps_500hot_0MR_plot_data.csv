@@ -1,4 +1,0 @@
-category_index,bucket_timestamp_ms,avg_latency_ms,abort_rate,t_start_ms,t_end_ms
-0,500.0,0.0,1.0,1000.0,1000.0
-1,500.0,0.0,1.0,1000.0,1000.0
-2,500.0,0.0,1.0,1000.0,1000.0

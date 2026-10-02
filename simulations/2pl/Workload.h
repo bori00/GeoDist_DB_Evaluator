@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <fstream>
 #include <json/json.h>
+#include <memory>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -17,6 +18,7 @@
 #include "simulations/core/workload/KeyGenerator.h"
 #include "simulations/core/clocks/ClockSampleTrace.h"
 #include "simulations/core/clocks/Environment.h"
+#include "simulations/core/clocks/SyncedClock.h"
 #include "simulations/core/workload/HomeRegion.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
@@ -37,7 +39,18 @@ public:
     // parsed and carried here, not consumed by the simulator yet.
     sim_core::Environment environment;
     std::vector<std::pair<TxnCategory, double>> categories;
+    /// Each category's position in the workload file, which results report it under. Categories
+    /// with zero weight are not loaded, so this keeps txn_index stable across workloads.
+    std::vector<size_t> category_file_indices;
     Database db;
+    /// Disk read and compute time of a read-only txn; read from the JSON only when there are RO
+    /// categories.
+    double read_time_ms{0.0};
+    double compute_time_ms{0.0};
+    /// TrueTime per region; never null. Commit wait reads only its uncertainty. RO tracking
+    /// (s_read, s_prepare, min_next_ts) reads the full clock, which needs sawtooth error and
+    /// uncertainty -- so only workloads with RO categories require that.
+    std::shared_ptr<const sim_core::SyncedClock> clock;
 
     Workload(double txn_per_second,
              std::vector<std::pair<TxnCategory, double>> categories,
@@ -57,12 +70,9 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed),
-          // Seeded off the workload seed, but offset: seeding both generators identically would
-          // make them emit the same underlying variates, correlating epsilon with category and
-          // key selection. The constant is arbitrary (golden ratio, as used in hashing).
-          clock_uncertainty_rng_(seed ^ 0x9E3779B9u),
           home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
+        init_clock(seed);
     }
 
     Workload(std::string wl_name,
@@ -83,12 +93,9 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed),
-          // Seeded off the workload seed, but offset: seeding both generators identically would
-          // make them emit the same underlying variates, correlating epsilon with category and
-          // key selection. The constant is arbitrary (golden ratio, as used in hashing).
-          clock_uncertainty_rng_(seed ^ 0x9E3779B9u),
           home_region_rng_(seed ^ 0x85EBCA6Bu) {
         init_distribution();
+        init_clock(seed);
     }
 
     static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed,
@@ -147,7 +154,10 @@ public:
         Database database(num_regions, std::move(tables_map));
 
         std::vector<std::pair<TxnCategory, double>> cat_list;
+        std::vector<size_t> file_indices;
+        size_t file_index = 0;
         for (const auto& cat_val : root["categories"]) {
+            const size_t this_file_index = file_index++;
             if (!cat_val.isObject()) {
                 throw std::runtime_error("Element in 'categories' array must be an object");
             }
@@ -228,10 +238,18 @@ public:
             TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns),
                                  is_sent_remotely_pct, min_time_since_t_latest);
             cat_list.push_back({category, weight});
+            file_indices.push_back(this_file_index);
         }
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
         wl.allow_wound_after_prepare = root.get("allow_wound_after_prepare", false).asBool();
+        wl.category_file_indices = std::move(file_indices);
+        if (wl.HasROCategories()) {
+            check_field(root, "read_time_ms", "workload root JSON with read-only categories");
+            check_field(root, "compute_time_ms", "workload root JSON with read-only categories");
+            wl.read_time_ms = root["read_time_ms"].asDouble();
+            wl.compute_time_ms = root["compute_time_ms"].asDouble();
+        }
         return wl;
     }
 
@@ -301,20 +319,26 @@ public:
     /// Null unless EnableClockSampleTrace() was called.
     const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
 
+    bool HasROCategories() const {
+        for (const auto& [cat, weight] : categories) {
+            if (cat.IsRO()) return true;
+        }
+        return false;
+    }
+
 private:
     /**
      * @brief The epsilon in force in @p region_id at @p now_ms.
      *
-     * Uses its own generator rather than rng_: drawing from the shared stream would shift every
-     * subsequent key and category draw, changing results that have nothing to do with clocks.
-     * The sawtooth form draws nothing at all.
+     * Drawn from the clock's own generator rather than rng_: drawing from the shared stream would
+     * shift every subsequent key and category draw, changing results that have nothing to do with
+     * clocks. The sawtooth form draws nothing at all.
      */
     double SampleClockUncertaintyMs(uint32_t region_id, double now_ms) const {
         if (environment.clock_uncertainty_ms_epsilon.empty()) {
             throw std::runtime_error("Workload '" + name + "' has no clock uncertainty distribution");
         }
-        double epsilon = environment.clock_uncertainty_ms_epsilon.GetValueAtTime(
-            region_id, now_ms, clock_uncertainty_rng_);
+        double epsilon = clock->UncertaintyAt(region_id, now_ms);
         if (clock_trace_) clock_trace_->Record(region_id, now_ms, epsilon);
         return epsilon;
     }
@@ -322,12 +346,25 @@ private:
     mutable std::mt19937 rng_;
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
-    /// Independent of rng_ so that sampling epsilon cannot perturb key generation. Seeded off the
-    /// workload seed, so a run stays reproducible.
-    mutable std::mt19937 clock_uncertainty_rng_;
     mutable std::mt19937 home_region_rng_;
     /// Shared with every copy of this workload, so the simulator's copy logs into it too.
     sim_core::ClockSampleTracePtr clock_trace_;
+
+    /// @throws std::invalid_argument if there are RO categories and the environment's clock error
+    ///         and uncertainty are not both sawtooths.
+    void init_clock(uint32_t seed) {
+        // Seeded off the workload seed, but offset: seeding it like rng_ would make the two emit
+        // the same underlying variates, correlating epsilon with category and key selection. The
+        // constant is arbitrary (golden ratio, as used in hashing).
+        const uint32_t clock_seed = seed ^ 0x9E3779B9u;
+        if (HasROCategories()) {
+            clock = sim_core::MakeSawtoothClock(environment, clock_seed, db.kNumRegions,
+                                                "Spanner with read-only transactions");
+        } else {
+            clock = std::make_shared<const sim_core::SyncedClock>(
+                environment, clock_seed, sim_core::SyncedClock::UncertaintyOnly{});
+        }
+    }
 
     void init_distribution() {
         std::vector<double> weights;

@@ -1,5 +1,12 @@
 #pragma once
 
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "Transaction.h"
 #include "TxnCategory.h"
 #include "simulations/core/utils/DataPoint.h"
 #include "simulations/core/utils/TrendAnalysis.h"
@@ -14,7 +21,60 @@ using sim_core::is_significantly_increasing_time_aware;
 // The result model is shared with cockroach_simulation; only the TxnCategory
 // type differs. See sim_core/result/SimulationResult.h.
 using CategoryAnalysisResult = sim_core::CategoryAnalysisResult<TxnCategory>;
-using SimulationResult = sim_core::SimulationResult<TxnCategory>;
+
+/// The shared result model, plus where RO txns' reads were served (--export-ro-read-paths).
+class SimulationResult : public sim_core::SimulationResult<TxnCategory> {
+public:
+    using sim_core::SimulationResult<TxnCategory>::SimulationResult;
+
+    static constexpr const char* kRoReadPathsCsvName = "ro_read_paths_results.csv";
+    static constexpr const char* kRoReadPathsCsvHeader =
+        "workload,txn_index,ro_txns,avg_keys_served_locally,avg_keys_served_remotely";
+
+    /// Counts @p txn's keys by where they were served, if it is an RO txn that completed and
+    /// started within the steady-state window.
+    void RecordRoReadPaths(const Transaction& txn, double ref_start_ts) {
+        if (!txn.IsRO() || !txn.ro_completed || !txn.end_timestamp.has_value()) return;
+        if (ref_start_ts < GetTStart() || ref_start_ts > GetTEnd()) return;
+        if (ro_read_paths_.empty()) ro_read_paths_.resize(GetCategoryResults().size());
+        if (txn.category_index >= ro_read_paths_.size()) return;
+        RoReadPaths& paths = ro_read_paths_[txn.category_index];
+        ++paths.txns;
+        paths.keys_local += txn.RoKeysServedLocally();
+        paths.keys_remote += txn.RoKeysServedRemotely();
+    }
+
+    /// Appends one row per RO category: how many of its keys an RO txn had served in its home
+    /// region (local leader or follower) vs at a remote leader, on average.
+    bool ExportRoReadPathsCsv(const std::string& csv_filepath, const std::string& workload_name) const {
+        bool needs_header = !std::filesystem::exists(csv_filepath) ||
+                            std::filesystem::file_size(csv_filepath) == 0;
+        std::ofstream file(csv_filepath, std::ios::app);
+        if (!file.is_open()) {
+            std::cerr << "Failed to open RO read paths CSV file for writing: " << csv_filepath << "\n";
+            return false;
+        }
+        if (needs_header) file << kRoReadPathsCsvHeader << "\n";
+        for (size_t c = 0; c < GetCategoryResults().size(); ++c) {
+            const auto& cat_res = GetCategoryResults()[c];
+            if (!cat_res.GetCategory().IsRO()) continue;
+            const RoReadPaths paths = c < ro_read_paths_.size() ? ro_read_paths_[c] : RoReadPaths{};
+            const double n = static_cast<double>(paths.txns);
+            file << workload_name << "," << cat_res.GetCategoryIndex() << "," << paths.txns << ","
+                 << (paths.txns ? paths.keys_local / n : 0.0) << ","
+                 << (paths.txns ? paths.keys_remote / n : 0.0) << "\n";
+        }
+        return true;
+    }
+
+private:
+    struct RoReadPaths {
+        size_t txns{0};
+        double keys_local{0.0};
+        double keys_remote{0.0};
+    };
+    std::vector<RoReadPaths> ro_read_paths_;
+};
 using sim_core::kPlotBucketSizeMs;
 
 // 2PL-only: prints latency-spec fields that exist on 2PL's TxnCategory alone,

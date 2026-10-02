@@ -21,7 +21,14 @@ enum class EventType {
     TxnArrival,
     NoLocksPhase1Done,
     ReadPhaseDone,
-    WritePhaseDone
+    WritePhaseDone,
+    // RO txns (PR_spanner_RO.md); none of these is scheduled unless the workload has RO categories.
+    RoDbArrival,           ///< Reaches the DB: takes s_read, requests every key in its home region.
+    RoReadRemote,          ///< The request reaches the remote leaders.
+    RoKeyReadLocally,      ///< A follower has caught up and serves `key`.
+    RoRemoteAnswer,        ///< A remote leader's answer for `key` reaches the txn.
+    RoDone,                ///< Done computing.
+    MinNextTsTick          ///< Every kMinNextTsTickMs while RO tracking is on: advances min_next_ts.
 };
 
 /**
@@ -34,6 +41,8 @@ struct Event {
     double timestamp{0.0};
     EventType type{EventType::TxnArrival};
     std::shared_ptr<Transaction> txn{nullptr};
+    /// RO key events only.
+    Key key{};
 };
 
 /**
@@ -44,6 +53,9 @@ struct EventPriorityCompare {
         return a.timestamp > b.timestamp; // min-heap by event timestamp
     }
 };
+
+/// How often min_next_ts advances while RO tracking is on.
+constexpr double kMinNextTsTickMs = 1.0;
 
 /// Maximum simulation wall-clock time limit (in ms) before forcing an early exit (1000s).
 constexpr double kMaxSimulationTimeCutoffMs = 1000000.0;
@@ -87,6 +99,9 @@ public:
             double req_cutoff = (convergence_config().min_txns_stability * 3.0) / (min_weight * workload.kTxnPerSecond) * 1000.0;
             max_simulation_time_cutoff_ms = std::max(kMaxSimulationTimeCutoffMs, req_cutoff);
         }
+        if (workload.HasROCategories()) {
+            locking_system.EnableRoTracking(workload.clock);
+        }
     }
 
     double GetCurrentTime() const { return current_time_; }
@@ -127,6 +142,9 @@ public:
 
         if (events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
+            if (locking_system.RoTrackingEnabled()) {
+                events_.push(Event{current_time_, EventType::MinNextTsTick, nullptr});
+            }
         }
 
         while (!events_.empty()) {
@@ -145,6 +163,8 @@ public:
             events_.pop();
 
             current_time_ = event.timestamp;
+            // First in every event: RO tracking stamps prepares and applies with this time.
+            locking_system.AdvanceTime(current_time_);
 
             // Before the event is applied, so the sample describes the state the queues were
             // actually in at this instant rather than the state after whatever lands on it.
@@ -223,13 +243,18 @@ public:
                     double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
                     events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
 
-                    // First phase: put transaction into NoLocks Phase 1
                     double remote_delay = (txn->is_sent_remotely ? 0.5 * workload.kWRTTMs : 0.0);
-                    events_.push(Event{
-                        current_time_ + txn->category.no_locks_1_latency_ms + remote_delay,
-                        EventType::NoLocksPhase1Done,
-                        txn
-                    });
+                    if (locking_system.RoTrackingEnabled() && txn->IsRO()) {
+                        // RO: takes no locks and skips the phases; it only reads, at s_read.
+                        events_.push(Event{current_time_ + remote_delay, EventType::RoDbArrival, txn});
+                    } else {
+                        // RW: first phase, NoLocks Phase 1.
+                        events_.push(Event{
+                            current_time_ + txn->category.no_locks_1_latency_ms + remote_delay,
+                            EventType::NoLocksPhase1Done,
+                            txn
+                        });
+                    }
                     break;
                 }
 
@@ -286,6 +311,47 @@ public:
                     txn->end_timestamp = current_time_;
                     auto res = locking_system.ReleaseLocks(txn);
                     ProcessGrantResult(res);
+                    break;
+                }
+
+                case EventType::RoDbArrival: {
+                    auto txn = event.txn;
+                    txn->s_read = workload.clock->At(txn->home_region_id, current_time_).Latest();
+                    txn->StartRoReads();
+                    ProcessGrantResult(locking_system.RequestRoReadLocal(txn));
+                    FinishRoTxnIfReady(txn);
+                    events_.push(Event{current_time_ + FollowerReplicaDelayMs(), EventType::RoReadRemote, txn});
+                    break;
+                }
+
+                case EventType::RoReadRemote: {
+                    if (event.txn->ro_completed) break;
+                    ProcessGrantResult(locking_system.RequestRoReadRemote(event.txn));
+                    break;
+                }
+
+                case EventType::RoKeyReadLocally: {
+                    if (event.txn->ro_completed) break;
+                    event.txn->MarkRoKeyReadLocally(event.key);
+                    FinishRoTxnIfReady(event.txn);
+                    break;
+                }
+
+                case EventType::RoRemoteAnswer: {
+                    if (event.txn->ro_completed) break;
+                    event.txn->MarkRoKeyArrivedFromRemoteLeader(event.key);
+                    FinishRoTxnIfReady(event.txn);
+                    break;
+                }
+
+                case EventType::RoDone: {
+                    event.txn->end_timestamp = current_time_;
+                    break;
+                }
+
+                case EventType::MinNextTsTick: {
+                    ProcessGrantResult(locking_system.AdvanceMinNextTs());
+                    events_.push(Event{current_time_ + kMinNextTsTickMs, EventType::MinNextTsTick, nullptr});
                     break;
                 }
             }
@@ -375,6 +441,45 @@ private:
                 });
             }
         }
+        for (const auto& read : result.ro_key_reads) {
+            if (read.txn->ro_completed) continue;
+            switch (read.path) {
+                case RoReadPath::LocalLeader:
+                    read.txn->MarkRoKeyReadLocally(read.key);
+                    FinishRoTxnIfReady(read.txn);
+                    break;
+                case RoReadPath::FollowerAtLeader: {
+                    // The follower serves once it has caught up with the leader at leader_time.
+                    const double available_ms = std::max(current_time_, read.leader_time_ms + FollowerReplicaDelayMs());
+                    if (available_ms <= current_time_) {
+                        read.txn->MarkRoKeyReadLocally(read.key);
+                        FinishRoTxnIfReady(read.txn);
+                    } else {
+                        events_.push(Event{available_ms, EventType::RoKeyReadLocally, read.txn, read.key});
+                    }
+                    break;
+                }
+                case RoReadPath::RemoteLeader:
+                    events_.push(Event{current_time_ + FollowerReplicaDelayMs(), EventType::RoRemoteAnswer,
+                                       read.txn, read.key});
+                    break;
+            }
+        }
+    }
+
+    /// How far a replica lags its leader, and how long a remote leader's answer travels.
+    double FollowerReplicaDelayMs() const { return 0.5 * workload.kWRTTMs; }
+
+    /// The first path to have every key wins: the txn computes, then is done. Completing it here
+    /// stops the LockingSystem from tracking its other reads.
+    ///
+    /// The disk read is added here, once: every key is read in parallel at its serving replica,
+    /// so it delays each key by the same amount.
+    void FinishRoTxnIfReady(const std::shared_ptr<Transaction>& txn) {
+        if (txn->ro_completed || !(txn->IsRoLocalReady() || txn->IsRoRemoteReady())) return;
+        txn->ro_completed = true;
+        events_.push(Event{current_time_ + workload.read_time_ms + workload.compute_time_ms,
+                           EventType::RoDone, txn});
     }
 
     /**
@@ -419,10 +524,12 @@ private:
                                  t_completed,
                                  t_resolved,
                                  total_aborts_count_,
-                                 /*deadlock_aborts_count=*/0);
+                                 /*deadlock_aborts_count=*/0,
+                                 workload.category_file_indices);
 
         for (const auto& txn : transactions_) {
             result.Record(txn, txn->start_timestamp);
+            result.RecordRoReadPaths(*txn, txn->start_timestamp);
         }
 
         result.FinalizeAnalysis();

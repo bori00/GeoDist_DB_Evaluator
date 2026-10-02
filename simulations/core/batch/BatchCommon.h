@@ -66,6 +66,9 @@ struct BatchCliArgs {
     /// Off unless --export-waiting-queue-stats is given: sampling every lock queue on a 100 ms
     /// grid is a diagnostic, and its per-workload CSV is not part of a normal batch run.
     bool export_waiting_queue_stats{false};
+    /// Off unless --export-ro-read-paths is given: where RO txns' reads were served, for the
+    /// simulators whose results support it (2PL).
+    bool export_ro_read_paths{false};
     /// Status CSV of the same workloads evaluated under an easier setting -- in practice a lower
     /// WRTT. Empty unless --lower-difficulty-status is given. See LoadSaturatedWorkloadsFromStatusCsv.
     fs::path lower_difficulty_status;
@@ -77,7 +80,7 @@ inline std::string BatchCliUsage(const std::string& program) {
     return "Usage: " + program +
            " <workload_directory> [results_directory]\n"
            "         --environment <file> [--results-dir <dir>] [--plot|-p] [--no-plot]\n"
-           "         [--plot-clock-samples] [--export-waiting-queue-stats]\n"
+           "         [--plot-clock-samples] [--export-waiting-queue-stats] [--export-ro-read-paths]\n"
            "         [--lower-difficulty-status <file>]\n"
            "\n"
            "  --results-dir <dir>   Directory for all output CSVs (plots go to <dir>/plots).\n"
@@ -88,6 +91,10 @@ inline std::string BatchCliUsage(const std::string& program) {
            "  --export-waiting-queue-stats\n"
            "                        Also sample lock waiting-queue depth every 100 ms and write\n"
            "                        <dir>/plots/<workload>_waiting_queue.{csv,png}.\n"
+           "  --export-ro-read-paths\n"
+           "                        Also write <dir>/ro_read_paths_results.csv: per RO category, how\n"
+           "                        many keys an RO txn had served locally vs remotely, on average\n"
+           "                        (Spanner only).\n"
            "  --lower-difficulty-status <file>\n"
            "                        status_results.csv of the same workloads under an easier\n"
            "                        setting, typically a lower WRTT. Anything saturated there is\n"
@@ -124,6 +131,8 @@ inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
             args.plot_clock_samples = true;
         } else if (arg == "--export-waiting-queue-stats" || arg == "--export_waiting_queue_stats") {
             args.export_waiting_queue_stats = true;
+        } else if (arg == "--export-ro-read-paths" || arg == "--export_ro_read_paths") {
+            args.export_ro_read_paths = true;
         } else if (arg == "--lower-difficulty-status" || arg == "--lower_difficulty_status") {
             if (i + 1 >= argc) return args;
             args.lower_difficulty_status = fs::path(argv[++i]);

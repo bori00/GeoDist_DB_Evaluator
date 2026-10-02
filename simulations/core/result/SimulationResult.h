@@ -225,7 +225,8 @@ public:
                      double t_completed_up_to_ms = 0.0,
                      double t_resolved_up_to_ms = 0.0,
                      size_t total_aborts_count = 0,
-                     size_t deadlock_aborts_count = 0)
+                     size_t deadlock_aborts_count = 0,
+                     const std::vector<size_t>& output_category_indices = {})
         : total_simulation_time_ms_(total_sim_time_ms),
           total_generated_txns_(total_gen_txns),
           restart_aborted_txns_(restart_aborted),
@@ -239,9 +240,12 @@ public:
           t_resolved_up_to_(t_resolved_up_to_ms),
           total_aborts_count_(total_aborts_count),
           deadlock_aborts_count_(deadlock_aborts_count) {
+        // Categories are looked up by position; @p output_category_indices, when given, is the
+        // txn_index each one is reported under (its position in the workload file).
         category_results_.reserve(categories.size());
         for (size_t i = 0; i < categories.size(); ++i) {
-            category_results_.emplace_back(i, categories[i].first, categories[i].second);
+            const size_t output_index = output_category_indices.empty() ? i : output_category_indices.at(i);
+            category_results_.emplace_back(output_index, categories[i].first, categories[i].second);
         }
     }
 

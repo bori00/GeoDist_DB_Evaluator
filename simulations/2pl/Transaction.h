@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <random>
+#include <set>
 #include <vector>
 #include "simulations/core/workload/Key.h"
 #include "TxnCategory.h"
@@ -33,6 +34,16 @@ struct Transaction {
     /// with epsilon sampled per transaction from the environment. Held before the locks are
     /// released, so it extends this transaction's lock-holding window.
     double commit_wait_penalty_ms{0.0};
+    /// RO only: the snapshot it reads at, TT.now().latest of its home region on reaching the DB.
+    std::optional<double> s_read;
+    /// Writers, under RO tracking: the max s_prepare over its write keys, set once it is prepared.
+    std::optional<double> s_commit;
+    /// RO only: set by the simulator once the txn is done; the LockingSystem then drops its reads.
+    bool ro_completed{false};
+    /// RO only: keys not yet read in the home region, at a local leader or the local follower.
+    std::set<Key> ro_unread_local;
+    /// RO only: keys whose value has not yet reached the txn by any path.
+    std::set<Key> ro_unread_any;
 
     /// Every field is explicit: a defaulted argument here silently dropped the commit wait from
     /// restarted transactions once already.
@@ -64,4 +75,27 @@ struct Transaction {
     bool IsPrepared() const {
         return !write_keys.empty() && write_keys_to_acquire_count_ == 0;
     }
+
+    bool IsRO() const { return category.IsRO(); }
+
+    // RO progress. An RO txn races two paths: local (every key read in its home region) and
+    // remote-enabled (remote keys may also arrive from their remote leader). A local read counts
+    // for both; a remote answer only for the remote-enabled one.
+
+    void StartRoReads() {
+        ro_unread_local.insert(read_keys.begin(), read_keys.end());
+        ro_unread_any.insert(read_keys.begin(), read_keys.end());
+    }
+    void MarkRoKeyReadLocally(const Key& key) {
+        ro_unread_local.erase(key);
+        ro_unread_any.erase(key);
+    }
+    void MarkRoKeyArrivedFromRemoteLeader(const Key& key) { ro_unread_any.erase(key); }
+    bool IsRoLocalReady() const { return ro_unread_local.empty(); }
+    bool IsRoRemoteReady() const { return ro_unread_any.empty(); }
+
+    /// Once completed: the keys whose winning read came from a remote leader -- those the local
+    /// path had not read when the remote-enabled path won; none if the local path won.
+    size_t RoKeysServedRemotely() const { return ro_unread_local.size(); }
+    size_t RoKeysServedLocally() const { return read_keys.size() - RoKeysServedRemotely(); }
 };
