@@ -37,6 +37,8 @@ struct Transaction {
     std::optional<double> s_read;
     /// Writers, under RO tracking: the max s_prepare over its write keys, set once it is prepared.
     std::optional<double> s_commit;
+    /// RO only: set by the simulator once the txn is done; the LockingSystem then drops its reads.
+    bool ro_completed{false};
 
     /// Every field is explicit: a defaulted argument here silently dropped the commit wait from
     /// restarted transactions once already.

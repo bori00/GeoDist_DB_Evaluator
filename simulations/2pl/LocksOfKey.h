@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -9,6 +11,7 @@
 #include <queue>
 #include <set>
 #include <vector>
+#include <assert.h>
 #include "Transaction.h"
 
 enum class LockState {
@@ -46,19 +49,13 @@ struct LockRequestPriorityCompare {
 
 /// One RO transaction's read of one key, waiting for the key's leader or follower to catch up.
 struct RoRead {
-    double s_read{0.0};
     std::shared_ptr<Transaction> txn;
+    Key key;
 };
 
-/// Min-heap by s_read; txn_id breaks ties so the pop order is deterministic.
-struct RoReadLater {
-    bool operator()(const RoRead& a, const RoRead& b) const {
-        if (a.s_read != b.s_read) return a.s_read > b.s_read;
-        return a.txn->txn_id > b.txn->txn_id;
-    }
-};
-
-using RoReadHeap = std::priority_queue<RoRead, std::vector<RoRead>, RoReadLater>;
+/// Waiting reads keyed by s_read, so the ones a new bound lets through are a prefix. Equal s_reads
+/// keep insertion order. Entries of completed txns are dropped lazily.
+using RoReadQueue = std::multimap<double, RoRead>;
 
 /// The leader's state of one key, as far as RO reads care.
 struct LeaderSnapshot {
@@ -68,41 +65,30 @@ struct LeaderSnapshot {
     double max_applied_commit{-std::numeric_limits<double>::infinity()};
 };
 
-/// The leader's snapshots of one key over time, as followers see them: a follower lags the leader
-/// by a fixed delay, so it reads the snapshot that was in force that long ago.
-class LeaderHistory {
+/// The writes applied to one key at its leader, as (leader time, s_commit), answering when a
+/// follower read arriving now could first have been served. Both columns increase:
+/// RO_MarkPreparedTxn stamps every write above the key's last applied commit.
+class AppliedCommitsAheadOfNow {
 public:
-    /// The leader's state becomes @p snapshot at @p leader_time_ms. Times must not decrease.
-    void Record(double leader_time_ms, const LeaderSnapshot& snapshot) {
-        entries_[leader_time_ms] = snapshot;
+    void Record(double leader_time_ms, double s_commit) { entries_.emplace_back(leader_time_ms, s_commit); }
+
+    /// The leader time of the first apply with s_commit > @p s_read, if any is still logged.
+    std::optional<double> FirstApplyAbove(double s_read) const {
+        auto it = std::upper_bound(entries_.begin(), entries_.end(), s_read,
+                                   [](double s, const auto& entry) { return s < entry.second; });
+        if (it == entries_.end()) return std::nullopt;
+        return it->first;
     }
 
-    /// The snapshot in force at @p leader_time_ms; the default (untouched key) before any entry.
-    LeaderSnapshot At(double leader_time_ms) const {
-        auto it = entries_.upper_bound(leader_time_ms);
-        if (it == entries_.begin()) return LeaderSnapshot{};
-        return std::prev(it)->second;
-    }
-
-    /// Drops what no follower can still read at @p now_ms: every entry older than the last one at
-    /// or before now - @p follower_delay_ms, which stays as the baseline.
-    void Cleanup(double now_ms, double follower_delay_ms) {
-        auto baseline = entries_.upper_bound(now_ms - follower_delay_ms);
-        if (baseline == entries_.begin()) return;
-        entries_.erase(entries_.begin(), std::prev(baseline));
-    }
-
-    /// Whether a replica whose state is @p snapshot can serve a read at @p s_read: a write with
-    /// s_commit > s_read has been applied (t_Paxos_safe >= s_read), and no write prepared at or
-    /// below s_read is pending (t_TM_safe >= s_read).
-    static bool CanServe(const LeaderSnapshot& snapshot, double s_read) {
-        return snapshot.max_applied_commit > s_read && snapshot.t_min_prepared > s_read;
+    /// Drops the applies with s_commit <= @p now_ms. A follower read is placed when its txn
+    /// arrives, with s_read = TT.now().latest >= now, so such an apply can never be the first
+    /// one above its s_read.
+    void Cleanup(double now_ms) {
+        while (!entries_.empty() && entries_.front().second <= now_ms) entries_.pop_front();
     }
 
 private:
-    /// Leader time -> the snapshot in force from that time until the next entry. Only changes are
-    /// recorded, so the state at any time is the last entry at or before it.
-    std::map<double, LeaderSnapshot> entries_;
+    std::deque<std::pair<double, double>> entries_;
 };
 
 /// RO tracking state of one key, at the key's leader in its home region. See PR_spanner_RO.md.
@@ -114,13 +100,29 @@ struct KeyReadState {
     };
     std::optional<PendingPrepare> pending_prepare;
 
+    bool IsPreparedBy(TxnId txn_id) const {
+        return pending_prepare && pending_prepare->txn_id == txn_id;
+    }
+
+    /// The pending prepare ends: its txn aborts (@p s_commit empty), or commits and its write is
+    /// applied at *s_commit, which RO_MarkPreparedTxn made larger than any commit applied before.
+    void ReleasePrepare(std::optional<double> s_commit) {
+        assert(pending_prepare);
+        pending_prepare.reset();
+        current.t_min_prepared = std::numeric_limits<double>::infinity();
+        if (s_commit) {
+            assert(*s_commit > current.max_applied_commit);
+            current.max_applied_commit = *s_commit;
+        }
+    }
+
     LeaderSnapshot current;
-    LeaderHistory history;
+    AppliedCommitsAheadOfNow applied_commits_ahead_of_now;
 
     /// Leader reads blocked by pending_prepare (s_read >= t_min_prepared).
-    RoReadHeap prepare_blocked_leader_reads;
-    /// Follower reads of this key, waiting for the delayed leader state to cover s_read.
-    RoReadHeap follower_reads;
+    RoReadQueue prepare_blocked_leader_reads;
+    /// Follower reads of this key, waiting for a write with s_commit > s_read to be applied.
+    RoReadQueue follower_reads;
 };
 
 class LocksOfKey {
