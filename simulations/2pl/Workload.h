@@ -39,8 +39,13 @@ public:
     // parsed and carried here, not consumed by the simulator yet.
     sim_core::Environment environment;
     std::vector<std::pair<TxnCategory, double>> categories;
+    /// Each category's position in the workload file, which results report it under. Categories
+    /// with zero weight are not loaded, so this keeps txn_index stable across workloads.
+    std::vector<size_t> category_file_indices;
     Database db;
-    /// Compute time of a read-only txn; read from the JSON only when there are RO categories.
+    /// Disk read and compute time of a read-only txn; read from the JSON only when there are RO
+    /// categories.
+    double read_time_ms{0.0};
     double compute_time_ms{0.0};
     /// TrueTime per region; never null. Commit wait reads only its uncertainty. RO tracking
     /// (s_read, s_prepare, min_next_ts) reads the full clock, which needs sawtooth error and
@@ -149,7 +154,10 @@ public:
         Database database(num_regions, std::move(tables_map));
 
         std::vector<std::pair<TxnCategory, double>> cat_list;
+        std::vector<size_t> file_indices;
+        size_t file_index = 0;
         for (const auto& cat_val : root["categories"]) {
+            const size_t this_file_index = file_index++;
             if (!cat_val.isObject()) {
                 throw std::runtime_error("Element in 'categories' array must be an object");
             }
@@ -230,12 +238,16 @@ public:
             TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns),
                                  is_sent_remotely_pct, min_time_since_t_latest);
             cat_list.push_back({category, weight});
+            file_indices.push_back(this_file_index);
         }
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
         wl.allow_wound_after_prepare = root.get("allow_wound_after_prepare", false).asBool();
+        wl.category_file_indices = std::move(file_indices);
         if (wl.HasROCategories()) {
+            check_field(root, "read_time_ms", "workload root JSON with read-only categories");
             check_field(root, "compute_time_ms", "workload root JSON with read-only categories");
+            wl.read_time_ms = root["read_time_ms"].asDouble();
             wl.compute_time_ms = root["compute_time_ms"].asDouble();
         }
         return wl;

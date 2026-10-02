@@ -472,10 +472,14 @@ private:
 
     /// The first path to have every key wins: the txn computes, then is done. Completing it here
     /// stops the LockingSystem from tracking its other reads.
+    ///
+    /// The disk read is added here, once: every key is read in parallel at its serving replica,
+    /// so it delays each key by the same amount.
     void FinishRoTxnIfReady(const std::shared_ptr<Transaction>& txn) {
         if (txn->ro_completed || !(txn->IsRoLocalReady() || txn->IsRoRemoteReady())) return;
         txn->ro_completed = true;
-        events_.push(Event{current_time_ + workload.compute_time_ms, EventType::RoDone, txn});
+        events_.push(Event{current_time_ + workload.read_time_ms + workload.compute_time_ms,
+                           EventType::RoDone, txn});
     }
 
     /**
@@ -520,7 +524,8 @@ private:
                                  t_completed,
                                  t_resolved,
                                  total_aborts_count_,
-                                 /*deadlock_aborts_count=*/0);
+                                 /*deadlock_aborts_count=*/0,
+                                 workload.category_file_indices);
 
         for (const auto& txn : transactions_) {
             result.Record(txn, txn->start_timestamp);
