@@ -22,10 +22,10 @@ _RO_PCTS="25 50 100"
 
 # "<label>|<binary>|<parent>/<set base name>|<extra args>" for the simulators with an environment.
 _RO_CLOCK_SETS="
-Spanner_WithRO<pct> MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|--export-waiting-queue-stats --export-ro-read-paths
-Spanner_WithRO<pct> SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|--export-waiting-queue-stats --export-ro-read-paths
-Cockroach_WithRO<pct> MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|--export-waiting-queue-stats
-Cockroach_WithRO<pct> SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|--export-waiting-queue-stats
+Spanner_WithRO<pct> MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|--export-ro-read-paths
+Spanner_WithRO<pct> SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|--export-ro-read-paths
+Cockroach_WithRO<pct> MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|
+Cockroach_WithRO<pct> SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|
 DSQL_WithRO<pct> MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|
 "
 

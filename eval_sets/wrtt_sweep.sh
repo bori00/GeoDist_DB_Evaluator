@@ -20,11 +20,8 @@
 # no_clock_error across WRTTs; its six clock patterns run at WRTT 100 ms alone, and therefore
 # without pruning.
 #
-# The Spanner and Cockroach rows also pass --export-waiting-queue-stats, so each writes the
-# per-lock wait depth over time to <results dir>/plots/<workload>_waiting_queue.{csv,png}. WRTT
-# changes how long a transaction holds what it holds, so queue depth is the quantity this sweep is
-# really about. DSQL holds no locks, and the remaining simulators do not take the flag -- and now
-# reject unknown options rather than ignoring them -- so their rows are left alone.
+# The per-lock wait depth over time (<results dir>/plots/<workload>_waiting_queue.{csv,png}) is off
+# by default; simulation_evals.sh --waiting-queue-stats turns it on for the Spanner and Cockroach rows.
 #
 # Every row past the lowest WRTT also points --lower-difficulty-status at the next WRTT down, for
 # the same set and the same clock pattern. A longer round trip holds every lock for longer, so it
@@ -45,16 +42,15 @@ _WRTT_CLOCK_PATTERNS="no_clock_error clock_pattern_3_2"
 # clock-sensitive simulators. Each gets one row per clock pattern, writing into that pattern's
 # subdirectory. The suffix follows _WRTT<value>ms in the directory name; Spanner_allow_late_wound
 # uses it for the _allow_late_wound copies (allow_wound_after_prepare = true).
-_WRTT_QUEUE_STATS="--export-waiting-queue-stats"
 _WRTT_CLOCK_SETS="
-Spanner MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
-Spanner SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
-Spanner SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
-Spanner_allow_late_wound MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS|_allow_late_wound
-Spanner_allow_late_wound SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS|_allow_late_wound
-Spanner_allow_late_wound SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS|_allow_late_wound
-Cockroach MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
-Cockroach SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|$_WRTT_CLOCK_PATTERNS|$_WRTT_QUEUE_STATS
+Spanner MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS|
+Spanner SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS|
+Spanner SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|
+Spanner_allow_late_wound MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS||_allow_late_wound
+Spanner_allow_late_wound SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS||_allow_late_wound
+Spanner_allow_late_wound SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS||_allow_late_wound
+Cockroach MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|$_WRTT_CLOCK_PATTERNS|
+Cockroach SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|$_WRTT_CLOCK_PATTERNS|
 DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|no_clock_error|
 "
 
@@ -121,4 +117,4 @@ done
 unset -f pattern_label
 unset _wrtt _prev_wrtt _label _bin _set _status_csv _dir _pattern _pattern_label _extra
 unset _patterns _set_extra _suffix
-unset _WRTT_VALUES _WRTT_CLOCK_PATTERNS _WRTT_QUEUE_STATS _WRTT_CLOCK_SETS _WRTT_PLAIN_SETS
+unset _WRTT_VALUES _WRTT_CLOCK_PATTERNS _WRTT_CLOCK_SETS _WRTT_PLAIN_SETS
