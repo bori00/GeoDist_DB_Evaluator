@@ -394,8 +394,8 @@ private:
     /// most one prepare. `latest` is TT.now().latest of the key's region.
     ///
     /// s_prepare(key) = max(latest, max_applied_commit(key) + kTimestampStepMs): a leader stamps a
-    /// prepare above every timestamp it has assigned (spanner.pdf §4.2.1), applied per key since
-    /// the leaders are unknown. So commit timestamps on a key only increase.
+    /// prepare above every timestamp it has assigned (Spanner, OSDI 2012, §4.2.1), applied per key
+    /// since the leaders are unknown. So commit timestamps on a key only increase.
     void RO_MarkPreparedTxn(Transaction& txn) {
         double s_commit = -std::numeric_limits<double>::infinity();
         for (const auto& key : txn.write_keys) {
