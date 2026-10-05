@@ -101,6 +101,7 @@ public:
         }
 
         txn->status = TxnStatus::COMMITTED;
+        txn->t_commit_ms = t_now_ms;
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
             txn->status_known_to_region[r] = TxnStatus::COMMITTED;
         }

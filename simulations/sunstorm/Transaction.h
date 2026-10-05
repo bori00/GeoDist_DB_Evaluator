@@ -42,6 +42,9 @@ struct Transaction {
     /// ConcurrencyController::ReadSnapshot at its home read -- on arrival for a single-region
     /// write-only txn -- and back-dated by WRTT/2 in remote regions.
     std::map<uint32_t, double> kRWSetRegionToSnapshot;
+    /// T_commit (PR_Siread.md): when this attempt became COMMITTED, everywhere at once, which is
+    /// when it stops being an active reader. Set by ConcurrencyController::Commit.
+    std::optional<double> t_commit_ms;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> in_RW_conflicts;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> out_RW_conflicts;
 
@@ -64,6 +67,12 @@ struct Transaction {
         double earliest = kRWSetRegionToSnapshot.begin()->second;
         for (const auto& [region, t] : kRWSetRegionToSnapshot) earliest = std::min(earliest, t);
         return earliest;
+    }
+
+    /// @throws std::logic_error unless the txn has committed.
+    double TCommitMs() const {
+        if (!t_commit_ms) throw std::logic_error("T_commit read before txn " + std::to_string(txn_id) + " committed");
+        return *t_commit_ms;
     }
 
     int read_keys_to_acquire_count_{0};
