@@ -19,6 +19,7 @@
 #include "SSIManager.h"
 #include "Workload.h"
 
+#include "simulations/core/core/ActiveTxnsByTStart.h"
 #include "simulations/core/core/FamilyBSimulatorBase.h"
 
 #include "simulations/core/utils/DataPoint.h"
@@ -164,6 +165,7 @@ public:
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
+        active_txns_.Clear();
 
         while (!events_.empty()) {
             events_.pop();
@@ -221,6 +223,7 @@ public:
                 case EventType::ReadLocksPhase: {
                     auto txn = event.txn;
                     ssi_manager.readRequest(txn, current_time_);
+                    active_txns_.Add(txn, txn->TStartMs());
 
                     if (txn->status != TxnStatus::ABORTED) {
                         // Read part is 0 for a write-only txn.
@@ -339,6 +342,8 @@ public:
                     break;
                 }
             }
+
+            active_txns_.PopFinished();
         }
     }
 
@@ -346,6 +351,8 @@ private:
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
+    /// Every attempt that has taken its snapshot and not finished, by T_start (PR_Siread.md).
+    sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
         txn->in_RW_conflicts.clear();
