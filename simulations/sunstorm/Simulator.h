@@ -74,7 +74,7 @@ public:
 
     Simulator(const Workload& wl)
         : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), cc(wl.db, wl.kWRTTMs),
-          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, 50000.0) : 50000.0) {}
+          max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)) {}
 
 
     double GetUnfinishedAttempt1TimespanEnd() const {
