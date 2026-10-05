@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <format>
 #include <fstream>
 #include <json/json.h>
 #include <memory>
@@ -25,10 +26,18 @@
 // identical results. Must stay in sync with the other simulators' defaults.
 constexpr uint32_t kDefaultWorkloadSeed = 42;
 
+/// RO txns of a separate RO stream get ids from here up, so RW ids match an RO-free run.
+constexpr TxnId kRoStreamTxnIdBase = TxnId{1} << 62;
+
 class Workload {
 public:
     std::string name{""};
+    /// Total request rate. With a separate RO stream: RW rate + ro_txn_per_second.
     double kTxnPerSecond{1.0};
+    /// Rate of the RW stream (every category, if there is no separate RO stream).
+    double rw_txn_per_second{1.0};
+    /// Rate of the separate RO stream; 0 if there is none.
+    double ro_txn_per_second{0.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
     double kWRTTMs{0.0};
@@ -38,6 +47,7 @@ public:
     // from the workload JSON. Spanner's part is environment.clock_uncertainty_ms_epsilon;
     // parsed and carried here, not consumed by the simulator yet.
     sim_core::Environment environment;
+    /// Weights are fractions of kTxnPerSecond.
     std::vector<std::pair<TxnCategory, double>> categories;
     /// Each category's position in the workload file, which results report it under. Categories
     /// with zero weight are not loaded, so this keeps txn_index stable across workloads.
@@ -63,6 +73,7 @@ public:
              sim_core::Environment env = {})
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
+          rw_txn_per_second(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
           kWRTTMs(wrtt_ms),
@@ -70,7 +81,9 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed),
-          home_region_rng_(seed ^ 0x85EBCA6Bu) {
+          home_region_rng_(seed ^ 0x85EBCA6Bu),
+          ro_rng_(seed ^ 0xC2B2AE35u),
+          ro_home_region_rng_(seed ^ 0x27D4EB2Fu) {
         init_distribution();
         init_clock(seed);
     }
@@ -86,6 +99,7 @@ public:
              sim_core::Environment env = {})
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
+          rw_txn_per_second(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
           kWRTTMs(wrtt_ms),
@@ -93,7 +107,9 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed),
-          home_region_rng_(seed ^ 0x85EBCA6Bu) {
+          home_region_rng_(seed ^ 0x85EBCA6Bu),
+          ro_rng_(seed ^ 0xC2B2AE35u),
+          ro_home_region_rng_(seed ^ 0x27D4EB2Fu) {
         init_distribution();
         init_clock(seed);
     }
@@ -244,6 +260,11 @@ public:
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
         wl.allow_wound_after_prepare = root.get("allow_wound_after_prepare", false).asBool();
         wl.category_file_indices = std::move(file_indices);
+        if (root.isMember("ro_txn_per_second")) {
+            wl.SeparateRoStream(txn_per_second, root["ro_txn_per_second"].asDouble());
+        } else {
+            wl.SplitFoldedRoStream();
+        }
         if (wl.HasROCategories()) {
             check_field(root, "read_time_ms", "workload root JSON with read-only categories");
             check_field(root, "compute_time_ms", "workload root JSON with read-only categories");
@@ -270,31 +291,27 @@ public:
         return FromJson(root, seed, std::move(env));
     }
 
+    /// The next txn of the RW stream: every category, unless there is a separate RO stream.
     Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
-
         size_t cat_idx = dist_(rng_);
-        const auto& category = categories[cat_idx].first;
-
-        std::uniform_real_distribution<double> remote_dist(0.0, 100.0);
-        bool is_sent_remotely = remote_dist(rng_) < category.is_sent_remotely_pct;
-
-        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
-
-        // Its own stream, like the clock uncertainty one: homing a transaction must not shift the
-        // key and category draws of every transaction after it.
-        uint32_t home_region = sim_core::DeriveHomeRegion(keys.read_keys, keys.write_keys,
-                                                          db.kNumRegions, home_region_rng_);
-
-        Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
-                        std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely,
-                        home_region,
-                        SampleCommitWaitPenaltyMs(category, home_region, start_time));
-
-        return txn;
+        if (HasSeparateRoStream()) cat_idx = rw_category_indices_[cat_idx];
+        return MakeTxn(cat_idx, start_time, next_txn_id_, rng_, home_region_rng_);
     }
+
+    /// The next txn of the separate RO stream. It draws from generators of its own, so the RW
+    /// stream is exactly what it would be without it.
+    Transaction GetNextRoTxn(double start_time) const {
+        if (!HasSeparateRoStream()) {
+            throw std::logic_error("Workload '" + name + "' has no separate RO stream");
+        }
+        size_t cat_idx = ro_category_indices_[ro_dist_(ro_rng_)];
+        return MakeTxn(cat_idx, start_time, next_ro_txn_id_, ro_rng_, ro_home_region_rng_);
+    }
+
+    bool HasSeparateRoStream() const { return ro_txn_per_second > 0.0; }
 
     /**
      * @brief Commit wait still owed at commit time, for one transaction.
@@ -327,6 +344,86 @@ public:
     }
 
 private:
+    Transaction MakeTxn(size_t cat_idx, double start_time, TxnId& next_id, std::mt19937& rng,
+                        std::mt19937& home_rng) const {
+        const auto& category = categories[cat_idx].first;
+
+        std::uniform_real_distribution<double> remote_dist(0.0, 100.0);
+        bool is_sent_remotely = remote_dist(rng) < category.is_sent_remotely_pct;
+
+        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng);
+
+        // Its own stream, like the clock uncertainty one: homing a transaction must not shift the
+        // key and category draws of every transaction after it.
+        uint32_t home_region = sim_core::DeriveHomeRegion(keys.read_keys, keys.write_keys,
+                                                          db.kNumRegions, home_rng);
+
+        // An RO txn never commits, so it owes no commit wait and draws no epsilon.
+        double commit_wait = category.IsRO() ? 0.0
+                                             : SampleCommitWaitPenaltyMs(category, home_region, start_time);
+        return Transaction(next_id++, category, std::move(keys.read_keys),
+                           std::move(keys.write_keys), start_time, cat_idx, is_sent_remotely,
+                           home_region, commit_wait);
+    }
+
+    /**
+     * Moves the RO categories into a stream of their own at @p ro_tps, the RW ones staying at
+     * @p rw_tps. Each stream's distribution is built from its weights as given, so when those are
+     * the RO-free workload's (ro_txn_per_second format) the RW draws match an RO-free run exactly.
+     * Afterwards kTxnPerSecond is the total and each weight a fraction of it.
+     * @throws std::invalid_argument unless both streams have categories.
+     */
+    void SeparateRoStream(double rw_tps, double ro_tps) {
+        if (ro_tps <= 0.0) return;
+        std::vector<double> rw_weights, ro_weights;
+        for (size_t i = 0; i < categories.size(); ++i) {
+            if (categories[i].first.IsRO()) {
+                ro_category_indices_.push_back(i);
+                ro_weights.push_back(categories[i].second);
+            } else {
+                rw_category_indices_.push_back(i);
+                rw_weights.push_back(categories[i].second);
+            }
+        }
+        if (rw_weights.empty() || ro_weights.empty()) {
+            throw std::invalid_argument("Workload '" + name + "': ro_txn_per_second needs both "
+                                        "read-only and read-write categories");
+        }
+        dist_ = std::discrete_distribution<size_t>(rw_weights.begin(), rw_weights.end());
+        ro_dist_ = std::discrete_distribution<size_t>(ro_weights.begin(), ro_weights.end());
+
+        rw_txn_per_second = rw_tps;
+        ro_txn_per_second = ro_tps;
+        kTxnPerSecond = rw_tps + ro_tps;
+        double rw_sum = 0.0, ro_sum = 0.0;
+        for (double w : rw_weights) rw_sum += w;
+        for (double w : ro_weights) ro_sum += w;
+        for (auto& [category, weight] : categories) {
+            weight *= category.IsRO() ? ro_tps / (ro_sum * kTxnPerSecond)
+                                      : rw_txn_per_second / (rw_sum * kTxnPerSecond);
+        }
+    }
+
+    /**
+     * A workload mixing RO and RW categories without ro_txn_per_second: txn_per_second is the
+     * total and the weights fractions of it. Each stream gets its share of the rate, rounded to
+     * 12 significant digits so that e.g. 150 * 2/3 gives the RO-free workload's 100 exactly
+     * rather than one ulp off, which would shift every RW arrival. The RW categories' relative
+     * weights are rescaled in the file, so draws match the RO-free run only as far as that
+     * rescaling round-trips; ro_txn_per_second makes it exact.
+     */
+    void SplitFoldedRoStream() {
+        double rw_sum = 0.0, ro_sum = 0.0;
+        for (const auto& [category, weight] : categories) {
+            (category.IsRO() ? ro_sum : rw_sum) += weight;
+        }
+        if (rw_sum <= 0.0 || ro_sum <= 0.0) return;
+        auto round12 = [](double x) { return std::stod(std::format("{:.12g}", x)); };
+        const double total = kTxnPerSecond;
+        SeparateRoStream(round12(total * rw_sum / (rw_sum + ro_sum)),
+                         round12(total * ro_sum / (rw_sum + ro_sum)));
+    }
+
     /**
      * @brief The epsilon in force in @p region_id at @p now_ms.
      *
@@ -347,6 +444,13 @@ private:
     mutable std::discrete_distribution<size_t> dist_;
     mutable TxnId next_txn_id_{1};
     mutable std::mt19937 home_region_rng_;
+    // The separate RO stream: indices into categories per stream, and the RO generators.
+    std::vector<size_t> rw_category_indices_;
+    std::vector<size_t> ro_category_indices_;
+    mutable std::discrete_distribution<size_t> ro_dist_;
+    mutable std::mt19937 ro_rng_;
+    mutable std::mt19937 ro_home_region_rng_;
+    mutable TxnId next_ro_txn_id_{kRoStreamTxnIdBase};
     /// Shared with every copy of this workload, so the simulator's copy logs into it too.
     sim_core::ClockSampleTracePtr clock_trace_;
 
