@@ -486,13 +486,16 @@ run_one_eval() {
         return "$rc"
     fi
 
+    # Sunstorm names its status file differently from every other simulator.
     status_file="$eval_results_dir/status_results.csv"
-    not_converged_count=0
-    if [ -f "$status_file" ]; then
-        not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
-    else
-        echo "Warning: status_results.csv not found in $eval_results_dir"
+    if [ "$eval_bin" = "$SUNSTORM_BIN" ]; then
+        status_file="$eval_results_dir/sunstorm_simulation_status.csv"
     fi
+    if [ ! -f "$status_file" ]; then
+        echo "  FAILED: $eval_name; status file not found: $status_file"
+        return 1
+    fi
+    not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
 
     {
         echo "Completed: $eval_name"
