@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <fstream>
 #include <json/json.h>
+#include <optional>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/workload/TxnStreams.h"
 #include "simulations/core/clocks/ClockSampleTrace.h"
 #include "simulations/core/clocks/Environment.h"
 #include "simulations/core/workload/HomeRegion.h"
@@ -22,6 +24,7 @@
 class Workload {
 public:
     std::string name{""};
+    /// Total request rate, over both streams if RO is a separate one (sim_core::TxnStreams).
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
@@ -70,7 +73,8 @@ public:
           environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(workload_seed) {
+          rng_(workload_seed),
+          ro_rng_(workload_seed ^ sim_core::kRoStreamSeedOffset) {
         init_distribution();
     }
 
@@ -98,7 +102,8 @@ public:
           environment(std::move(env)),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(workload_seed) {
+          rng_(workload_seed),
+          ro_rng_(workload_seed ^ sim_core::kRoStreamSeedOffset) {
         init_distribution();
     }
 
@@ -271,6 +276,9 @@ public:
             wl.no_skip_read_refresh_on_empty_read_set =
                 root["no_skip_read_refresh_on_empty_read_set"].asBool();
         }
+        wl.InitStreams(root.isMember("ro_txn_per_second")
+                           ? std::optional<double>(root["ro_txn_per_second"].asDouble())
+                           : std::nullopt);
         return wl;
     }
 
@@ -294,9 +302,12 @@ public:
     /// @param region_id Region whose clock is read -- the transaction's home region, since the
     ///                  gateway there assigns the timestamp.
     /// @param now_ms Current simulation time. Must not precede this region's previous sample.
-    double SampleClockError(uint32_t region_id, double now_ms) const {
+    /// @param ro_stream Whether the txn is on the separate RO stream, which draws from its own
+    ///                  generator so that the RW stream's draws match an RO-free run.
+    double SampleClockError(uint32_t region_id, double now_ms, bool ro_stream = false) const {
         // A usable clock is an invariant established by init_distribution().
-        double error = environment.clock_error_ms_epsilon.GetValueAtTime(region_id, now_ms, rng_);
+        double error = environment.clock_error_ms_epsilon.GetValueAtTime(region_id, now_ms,
+                                                                         ro_stream ? ro_rng_ : rng_);
         if (clock_trace_) clock_trace_->Record(region_id, now_ms, error);
         return error;
     }
@@ -311,25 +322,37 @@ public:
     /// Null unless EnableClockSampleTrace() was called.
     const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return clock_trace_; }
 
+    /// The next txn of the RW stream: every category, unless there is a separate RO stream.
     Transaction GetNextTxn(double start_time) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
+        return MakeTxn(streams_.NextRwCategory(rng_), start_time, next_txn_id_, /*ro_stream=*/false);
+    }
 
-        size_t cat_idx = dist_(rng_);
+    /// The next txn of the separate RO stream, drawn from a generator of its own.
+    Transaction GetNextRoTxn(double start_time) const {
+        return MakeTxn(streams_.NextRoCategory(ro_rng_), start_time, next_ro_txn_id_, /*ro_stream=*/true);
+    }
+
+    const sim_core::TxnStreams& streams() const { return streams_; }
+
+private:
+    Transaction MakeTxn(size_t cat_idx, double start_time, TxnId& next_id, bool ro_stream) const {
+        std::mt19937& rng = ro_stream ? ro_rng_ : rng_;
         auto category = categories[cat_idx].first;
 
         if (category.is_random_home_region && db.kNumRegions > 0) {
             std::uniform_int_distribution<uint32_t> home_dist(0, db.kNumRegions - 1);
-            category.home_region_id = home_dist(rng_);
+            category.home_region_id = home_dist(rng);
         }
 
-        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
+        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng);
 
-        double clock_error = SampleClockError(category.home_region_id, start_time);
+        double clock_error = SampleClockError(category.home_region_id, start_time, ro_stream);
         double initial_commit_ts = start_time + clock_error;
 
-        return Transaction(next_txn_id_++,
+        return Transaction(next_id++,
                            category,
                            start_time, // original_start_timestamp
                            start_time, // start_timestamp
@@ -342,22 +365,38 @@ public:
                            initial_commit_ts);
     }
 
-private:
+    /// Splits off the RO categories as a stream of their own when there are RW ones too, then
+    /// makes kTxnPerSecond the total and every weight a fraction of it.
+    void InitStreams(std::optional<double> ro_txn_per_second) {
+        std::vector<bool> is_ro;
+        std::vector<double> weights;
+        for (const auto& [category, weight] : categories) {
+            is_ro.push_back(CountKeys(category.table_data_access_patterns, /*reads=*/false) == 0);
+            weights.push_back(weight);
+        }
+        streams_ = sim_core::TxnStreams::FromWorkload(is_ro, weights, kTxnPerSecond,
+                                                       ro_txn_per_second, name);
+        kTxnPerSecond = streams_.TotalTxnPerSecond();
+        for (size_t i = 0; i < categories.size(); ++i) {
+            categories[i].second = streams_.TotalWeights()[i];
+        }
+    }
+
     /// Shared with every copy of this workload, so the simulator's copy logs into it too.
     sim_core::ClockSampleTracePtr clock_trace_;
     mutable std::mt19937 rng_;
-    mutable std::discrete_distribution<size_t> dist_;
+    sim_core::TxnStreams streams_;
     mutable TxnId next_txn_id_{0};
+    // The separate RO stream's generator.
+    mutable std::mt19937 ro_rng_;
+    mutable TxnId next_ro_txn_id_{sim_core::kRoStreamTxnIdBase};
 
     void init_distribution() {
         std::vector<double> weights;
         for (const auto& pair : categories) {
             weights.push_back(pair.second);
         }
-        if (weights.empty()) {
-            weights.push_back(1.0);
-        }
-        dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
+        streams_ = sim_core::TxnStreams::Single(weights, kTxnPerSecond);
 
         if (environment.clock_error_ms_epsilon.empty()) {
             throw std::invalid_argument(

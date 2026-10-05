@@ -1,6 +1,7 @@
 #pragma once
 
 #include <queue>
+#include <unordered_map>
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -23,7 +24,8 @@ enum class EventType {
     REQUEST_READ_REFRESH_WRITE,  ///< Transaction attempting read refresh after encountering write intent conflicts.
     REQUEST_COMMIT,              ///< Transaction entering commit phase / STAGING state.
     ASYNC_COMMIT_RESOLVE,        ///< Coordinator asynchronously resolving write locks (intents).
-    TXN_ABORT                    ///< Aborting transaction and cleaning up write intents / dependency graph.
+    TXN_ABORT,                   ///< Aborting transaction and cleaning up write intents / dependency graph.
+    RO_TXN_DISPATCH              ///< TXN_DISPATCH on the separate RO stream (sim_core::TxnStreams).
 };
 
 /**
@@ -69,8 +71,13 @@ private:
     uint64_t next_event_id_{1};
     double current_time_ms_{0.0};
     std::mt19937 rng_;
+    /// Draws the jitter and tie-breakers of the separate RO stream's events, so that the RW
+    /// events' draws match an RO-free run.
+    std::mt19937 ro_event_rng_{sim_core::kRoStreamSeedOffset};
 
     std::vector<TxnPtr> transactions_;
+    /// Each txn's position in transactions_, which RO-stream ids do not index directly.
+    std::unordered_map<TxnId, size_t> slot_of_txn_;
 
     double last_mvcc_gc_watermark_ts_{0.0};
 

@@ -143,7 +143,7 @@ public:
 
         if (events_.empty() && ro_events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
-            if (workload.HasSeparateRoStream()) {
+            if (workload.streams().HasSeparateRoStream()) {
                 ro_events_.push(Event{current_time_, EventType::RoTxnArrival, nullptr});
             }
             if (locking_system.RoTrackingEnabled()) {
@@ -243,7 +243,7 @@ public:
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
                     transactions_.push_back(txn);
                     // Schedule next transaction arrival based on TxnPerSecond
-                    double inter_arrival_ms = 1000.0 / workload.rw_txn_per_second;
+                    double inter_arrival_ms = 1000.0 / workload.streams().RwTxnPerSecond();
                     events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
 
                     double remote_delay = (txn->is_sent_remotely ? 0.5 * workload.kWRTTMs : 0.0);
@@ -264,7 +264,7 @@ public:
                 case EventType::RoTxnArrival: {
                     auto txn = std::make_shared<Transaction>(workload.GetNextRoTxn(current_time_));
                     transactions_.push_back(txn);
-                    ro_events_.push(Event{current_time_ + 1000.0 / workload.ro_txn_per_second,
+                    ro_events_.push(Event{current_time_ + 1000.0 / workload.streams().RoTxnPerSecond(),
                                           EventType::RoTxnArrival, nullptr});
                     double remote_delay = (txn->is_sent_remotely ? 0.5 * workload.kWRTTMs : 0.0);
                     ro_events_.push(Event{current_time_ + remote_delay, EventType::RoDbArrival, txn});

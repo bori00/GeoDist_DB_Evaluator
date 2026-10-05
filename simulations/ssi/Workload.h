@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <fstream>
 #include <json/json.h>
+#include <optional>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
+#include "simulations/core/workload/TxnStreams.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -23,6 +25,7 @@ constexpr uint32_t kDefaultWorkloadSeed = 42;
 class Workload {
 public:
     std::string name{""};
+    /// Total request rate, over both streams if RO is a separate one (sim_core::TxnStreams).
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
@@ -54,7 +57,8 @@ public:
           compute_time_ms(compute_time),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          rng_(seed),
+          ro_rng_(seed ^ sim_core::kRoStreamSeedOffset) {
         init_category_latencies();
         init_distribution();
     }
@@ -80,7 +84,8 @@ public:
           compute_time_ms(compute_time),
           categories(std::move(categories)),
           db(std::move(database)),
-          rng_(seed) {
+          rng_(seed),
+          ro_rng_(seed ^ sim_core::kRoStreamSeedOffset) {
         init_category_latencies();
         init_distribution();
     }
@@ -216,7 +221,11 @@ public:
             cat_list.push_back({category, weight});
         }
 
-        return Workload(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
+        Workload wl(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
+        wl.InitStreams(root.isMember("ro_txn_per_second")
+                           ? std::optional<double>(root["ro_txn_per_second"].asDouble())
+                           : std::nullopt);
+        return wl;
     }
 
     static Workload LoadFromJsonFile(const std::string& filepath, uint32_t seed = kDefaultWorkloadSeed) {
@@ -239,25 +248,54 @@ public:
     /// Disk write time of @p txn; 0 if it writes nothing.
     double WriteTimeMs(const Transaction& txn) const { return WriteTimeMs(!txn.write_keys.empty()); }
 
+    /// The next txn of the RW stream: every category, unless there is a separate RO stream.
     Transaction GetNextTxn(double start_time = 0.0) const {
         if (categories.empty()) {
             throw std::runtime_error("Cannot generate transaction from empty workload categories");
         }
-
-        size_t cat_idx = dist_(rng_);
-        const auto& category = categories[cat_idx].first;
-
-        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng_);
-
-        Transaction txn(next_txn_id_++, category, std::move(keys.read_keys),
-                           std::move(keys.write_keys), start_time, cat_idx);
-        return txn;
+        return MakeTxn(streams_.NextRwCategory(rng_), start_time, next_txn_id_, rng_);
     }
+
+    /// The next txn of the separate RO stream, drawn from a generator of its own.
+    Transaction GetNextRoTxn(double start_time) const {
+        return MakeTxn(streams_.NextRoCategory(ro_rng_), start_time, next_ro_txn_id_, ro_rng_);
+    }
+
+    const sim_core::TxnStreams& streams() const { return streams_; }
 
 private:
     mutable std::mt19937 rng_;
-    mutable std::discrete_distribution<size_t> dist_;
+    sim_core::TxnStreams streams_;
     mutable TxnId next_txn_id_{1};
+    // The separate RO stream's generator.
+    mutable std::mt19937 ro_rng_;
+    mutable TxnId next_ro_txn_id_{sim_core::kRoStreamTxnIdBase};
+
+    Transaction MakeTxn(size_t cat_idx, double start_time, TxnId& next_id, std::mt19937& rng) const {
+        const auto& category = categories[cat_idx].first;
+
+        auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng);
+
+        return Transaction(next_id++, category, std::move(keys.read_keys),
+                           std::move(keys.write_keys), start_time, cat_idx);
+    }
+
+    /// Splits off the RO categories as a stream of their own when there are RW ones too, then
+    /// makes kTxnPerSecond the total and every weight a fraction of it.
+    void InitStreams(std::optional<double> ro_txn_per_second) {
+        std::vector<bool> is_ro;
+        std::vector<double> weights;
+        for (const auto& [category, weight] : categories) {
+            is_ro.push_back(!category.HasWrites());
+            weights.push_back(weight);
+        }
+        streams_ = sim_core::TxnStreams::FromWorkload(is_ro, weights, kTxnPerSecond,
+                                                       ro_txn_per_second, name);
+        kTxnPerSecond = streams_.TotalTxnPerSecond();
+        for (size_t i = 0; i < categories.size(); ++i) {
+            categories[i].second = streams_.TotalWeights()[i];
+        }
+    }
 
     /// No disk read for a write-only txn, no disk write for a read-only one.
     double ReadTimeMs(bool has_reads) const { return has_reads ? read_time_ms : 0.0; }
@@ -281,9 +319,6 @@ private:
         for (const auto& pair : categories) {
             weights.push_back(pair.second);
         }
-        if (weights.empty()) {
-            weights.push_back(1.0);
-        }
-        dist_ = std::discrete_distribution<size_t>(weights.begin(), weights.end());
+        streams_ = sim_core::TxnStreams::Single(weights, kTxnPerSecond);
     }
 };

@@ -28,6 +28,7 @@
 
 enum class EventType {
     TxnArrival,           ///< A new transaction arrives and starts its first attempt.
+    RoTxnArrival,         ///< The same, on the separate RO stream (sim_core::TxnStreams).
     AttemptStart,         ///< A retry starts.
     PreCommitDecideDone,  ///< An attempt reaches the adjudicators' decision.
 };
@@ -106,6 +107,9 @@ public:
 
         if (events_.empty() && current_time_ == 0.0 && workload_.kTxnPerSecond > 0.0) {
             Schedule(0.0, EventType::TxnArrival, nullptr);
+            if (workload_.streams().HasSeparateRoStream()) {
+                Schedule(0.0, EventType::RoTxnArrival, nullptr);
+            }
         }
 
         while (!events_.empty()) {
@@ -193,12 +197,17 @@ private:
 
     void Process(const Event& event) {
         switch (event.type) {
-            case EventType::TxnArrival: {
-                auto txn = std::make_shared<Transaction>(workload_.GetNextTxn(current_time_));
+            case EventType::TxnArrival:
+            case EventType::RoTxnArrival: {
+                const bool ro_stream = event.type == EventType::RoTxnArrival;
+                auto txn = std::make_shared<Transaction>(
+                    ro_stream ? workload_.GetNextRoTxn(current_time_) : workload_.GetNextTxn(current_time_));
                 slot_of_txn_[txn->txn_id] = transactions_.size();
                 transactions_.push_back(txn);
-                Schedule(current_time_ + 1000.0 / workload_.kTxnPerSecond, EventType::TxnArrival,
-                         nullptr);
+                const auto& streams = workload_.streams();
+                Schedule(current_time_ + 1000.0 / (ro_stream ? streams.RoTxnPerSecond()
+                                                             : streams.RwTxnPerSecond()),
+                         event.type, nullptr);
                 StartAttempt(txn);
                 break;
             }
