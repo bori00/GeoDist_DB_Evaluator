@@ -497,16 +497,34 @@ run_one_eval() {
     fi
     not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
 
+    # A workload that threw (e.g. std::bad_alloc) is logged and skipped by the batch runner, which
+    # still exits 0, so it shows up only as a workload without a status row. Workload files are
+    # picked as the runners pick them (BatchCommon.h IsWorkloadFile); names are compared without
+    # ".json", which some runners keep.
+    missing_workloads=$(comm -23 \
+        <(find "$eval_dir" -maxdepth 1 -type f -name '*.json' ! -name 'config*' ! -name 'environment.json' \
+              ${eval_env:+! -samefile "$eval_env"} -printf '%f\n' | sed 's/\.json$//' | sort -u) \
+        <(awk -F',' 'NR > 1 {sub(/\.json$/, "", $1); print $1}' "$status_file" | sort -u))
+    missing_count=$(printf '%s' "$missing_workloads" | grep -c . || true)
+
     {
         echo "Completed: $eval_name"
         echo "Workload Directory: $eval_dir"
         echo "Environment File: ${eval_env:-none}"
         echo "Results Directory: $eval_results_dir"
         echo "NOT_CONVERGED workloads count: $not_converged_count"
+        if [ "$missing_count" -gt 0 ]; then
+            echo "Missing results: $missing_count (see $RUN_DIR/$slug.log)"
+            printf '  %s\n' $missing_workloads
+        fi
         echo "------------------------------------------------------------"
     } > "$RUN_DIR/$slug.summary"
 
-    echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count)"
+    if [ "$missing_count" -gt 0 ]; then
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
+    else
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count)"
+    fi
 }
 
 if [ "$JOBS" -gt 1 ]; then
