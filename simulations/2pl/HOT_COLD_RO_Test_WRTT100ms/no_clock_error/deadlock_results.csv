@@ -1,0 +1,2 @@
+workload,total_aborts,deadlock_aborts,deadlock_abort_percentage
+simple_workload_100tps_1000hot_50MR.json,0,0,0
