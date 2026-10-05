@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
+#include <stdexcept>
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -35,11 +38,34 @@ struct Transaction {
     std::vector<Key> read_keys;
     std::vector<Key> write_keys;
 
+    /// T_start per region (PR_Siread.md): this attempt's snapshot there. Taken by
+    /// ConcurrencyController::ReadSnapshot at its home read -- on arrival for a single-region
+    /// write-only txn -- and back-dated by WRTT/2 in remote regions.
     std::map<uint32_t, double> kRWSetRegionToSnapshot;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> in_RW_conflicts;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> out_RW_conflicts;
 
     double original_start_time_ms{0.0};
+    /// T_start in @p region_id. @throws std::runtime_error before the snapshot is taken.
+    double TStartMs(uint32_t region_id) const {
+        auto it = kRWSetRegionToSnapshot.find(region_id);
+        if (it == kRWSetRegionToSnapshot.end()) {
+            throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " +
+                                     std::to_string(region_id));
+        }
+        return it->second;
+    }
+
+    /// The earliest T_start over all regions. @throws std::runtime_error before the snapshot is taken.
+    double EarliestTStartMs() const {
+        if (kRWSetRegionToSnapshot.empty()) {
+            throw std::runtime_error("T_start read before txn " + std::to_string(txn_id) + " took its snapshot");
+        }
+        double earliest = kRWSetRegionToSnapshot.begin()->second;
+        for (const auto& [region, t] : kRWSetRegionToSnapshot) earliest = std::min(earliest, t);
+        return earliest;
+    }
+
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};

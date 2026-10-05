@@ -42,7 +42,7 @@ public:
     }
 
     void readRequest(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
-        txn->snapshot_timestamp = t_now_ms;
+        txn->t_start_ms = t_now_ms;
 
         for (const auto& key : txn->read_keys) {
             auto& lock_data = lock_table[key];
@@ -102,7 +102,7 @@ public:
         for (const auto& key : txn->write_keys) {
             auto it = lock_table.find(key);
             if (it == lock_table.end()) continue;
-            if (it->second.last_write_timestamp > txn->snapshot_timestamp) return true;
+            if (it->second.last_write_timestamp > txn->TStartMs()) return true;
             for (const auto& w : it->second.writers) {
                 if (w != txn && w->status == TxnStatus::PREPARED) return true;
             }

@@ -199,16 +199,6 @@ private:
         entry.regions.insert(region_id);
     }
 
-    /// The snapshot txn reads @p region_id at. Local regions are read live; remote
-    /// ones are read at the last LSN known when the transaction first touched them.
-    double SnapshotOf(const std::shared_ptr<Transaction>& txn, uint32_t region_id) const {
-        auto it_snap = txn->kRWSetRegionToSnapshot.find(region_id);
-        if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
-            throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(region_id));
-        }
-        return it_snap->second;
-    }
-
     /**
      * @brief Validates txn's *reads* in a remote region (paper Sec 4.4.2).
      *
@@ -221,7 +211,7 @@ private:
             return true;
         }
 
-        const double snapshot_time = SnapshotOf(txn, region_id);
+        const double snapshot_time = txn->TStartMs(region_id);
 
         for (const auto& key : txn->read_keys) {
             if (key.region == region_id) {
@@ -257,7 +247,7 @@ private:
      * transactions this is the wait-die rule of Sec 6.3.4.
      */
     bool VerifyValidSIWritePerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        const double snapshot_time = SnapshotOf(txn, region_id);
+        const double snapshot_time = txn->TStartMs(region_id);
 
         for (const auto& key : txn->write_keys) {
             if (key.region == region_id) {
