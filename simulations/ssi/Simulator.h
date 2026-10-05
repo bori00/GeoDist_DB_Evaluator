@@ -343,7 +343,10 @@ public:
                 }
             }
 
-            active_txns_.PopFinished();
+            // A txn finishing may have been the last to overlap some committed readers.
+            if (active_txns_.PopFinished() > 0) {
+                ssi_manager.CleanupSireadLocks(std::min(active_txns_.EarliestTStartMs(), current_time_));
+            }
         }
     }
 

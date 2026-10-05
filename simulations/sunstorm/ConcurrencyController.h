@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -117,7 +118,29 @@ public:
         releaseLocksOnAbort(txn);
     }
 
+    /**
+     * Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or will
+     * start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
+     *
+     * Also clears the txn's out_RW_conflicts, which is read only while the txn itself is validated
+     * or aborted -- never once it has committed. Its in_RW_conflicts is kept: see PR_Siread.md.
+     */
+    void CleanupSireadLocks(double t_ms) {
+        while (!committed_txns_.empty() && committed_txns_.front()->TCommitMs() <= t_ms) {
+            const auto& txn = committed_txns_.front();
+            for (const auto& key : txn->read_keys) {
+                auto it = lock_table.find(key);
+                if (it != lock_table.end()) it->second.DropSireadLocksCommittedBy(txn->TCommitMs());
+            }
+            txn->clear_out_RW_conflicts();
+            committed_txns_.pop_front();
+        }
+    }
+
 private:
+    /// Committed txns whose SIREAD locks are still held, in T_commit order.
+    std::deque<std::shared_ptr<Transaction>> committed_txns_;
+
     /// Drops @p txn from both sides of every conflict edge it is part of.
     ///
     /// Called only once txn is ABORTED everywhere, and every reader of these
@@ -162,6 +185,7 @@ private:
     /// On commit, everywhere at once: the txn's reads keep their SIREAD locks (PR_Siread.md); its
     /// writes are released.
     void releaseLocksOnCommit(const std::shared_ptr<Transaction>& txn) {
+        committed_txns_.push_back(txn);
         for (const auto& key : txn->read_keys) {
             auto it = lock_table.find(key);
             if (it != lock_table.end()) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +45,7 @@ public:
 
     /// On commit: the txn's reads keep their SIREAD locks (PR_Siread.md); its writes are released.
     void releaseLocksOnCommit(const std::shared_ptr<Transaction>& txn) {
+        committed_txns_.push_back(txn);
         for (const auto& key : txn->read_keys) {
             auto it = lock_table.find(key);
             if (it != lock_table.end()) {
@@ -55,6 +57,19 @@ public:
             if (it != lock_table.end()) {
                 it->second.writers.erase(txn);
             }
+        }
+    }
+
+    /// Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or
+    /// will start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
+    void CleanupSireadLocks(double t_ms) {
+        while (!committed_txns_.empty() && committed_txns_.front()->TCommitMs() <= t_ms) {
+            const auto& txn = committed_txns_.front();
+            for (const auto& key : txn->read_keys) {
+                auto it = lock_table.find(key);
+                if (it != lock_table.end()) it->second.DropSireadLocksCommittedBy(txn->TCommitMs());
+            }
+            committed_txns_.pop_front();
         }
     }
 
@@ -224,4 +239,8 @@ public:
         txn->is_aborted = false;
         return aborted_txns;
     }
+
+private:
+    /// Committed txns whose SIREAD locks are still held, in T_commit order.
+    std::deque<std::shared_ptr<Transaction>> committed_txns_;
 };
