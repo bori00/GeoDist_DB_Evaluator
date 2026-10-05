@@ -57,12 +57,15 @@ double Simulator::GetReadRefreshLatency(const TxnPtr& txn, bool is_for_write) co
 void Simulator::ScheduleEvent(double timestamp_ms, EventType type, const TxnPtr& txn, double target_timestamp, const Key& key, uint32_t read_refresh_for_write_count) {
     Event evt;
     evt.timestamp_ms = timestamp_ms;
+    const bool ro_stream = type == EventType::RO_TXN_DISPATCH ||
+                           (txn && workload_.streams().IsRoStreamCategory(txn->category_index));
+    std::mt19937& rng = ro_stream ? ro_event_rng_ : rng_;
     if (type == EventType::REQUEST_WRITE_INTENT) {
         std::uniform_real_distribution<double> dist_delay(0.0, 4.0);
-        evt.timestamp_ms += dist_delay(rng_);
+        evt.timestamp_ms += dist_delay(rng);
     }
     std::uniform_int_distribution<uint64_t> dist;
-    evt.random_priority = dist(rng_);
+    evt.random_priority = dist(rng);
     evt.event_id = next_event_id_++;
     evt.type = type;
     evt.txn = txn;
@@ -154,14 +157,16 @@ void Simulator::AbortTransaction(const TxnPtr& txn, double event_time_ms) {
     if (workload_.restart_aborted_txns) {
         // Same region as the original attempt, so the retry inherits that clock's error
         // instead of drawing an independent one.
-        double retry_clock_error = workload_.SampleClockError(txn->home_region_id, event_time_ms);
+        double retry_clock_error = workload_.SampleClockError(
+            txn->home_region_id, event_time_ms, workload_.streams().IsRoStreamCategory(txn->category_index));
         auto retry_txn = std::make_shared<Transaction>(
             txn->CreateRetryTxn(event_time_ms, workload_.environment.clock_max_offset_ms, retry_clock_error)
         );
-        if (txn->txn_id >= transactions_.size() || transactions_[txn->txn_id] != txn) {
+        auto slot = slot_of_txn_.find(txn->txn_id);
+        if (slot == slot_of_txn_.end() || transactions_[slot->second] != txn) {
             throw std::runtime_error("Transaction ID index mismatch in AbortTransaction for txn_id " + std::to_string(txn->txn_id));
         }
-        transactions_[txn->txn_id] = retry_txn;
+        transactions_[slot->second] = retry_txn;
 
         double p1_latency = retry_txn->category.no_contention_phase_1;
         ScheduleEvent(event_time_ms + p1_latency, EventType::REQUEST_READ, retry_txn);
@@ -206,17 +211,23 @@ bool Simulator::Step() {
     }
 
     switch (evt.type) {
-        case EventType::TXN_DISPATCH: {
+        case EventType::TXN_DISPATCH:
+        case EventType::RO_TXN_DISPATCH: {
             if (workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
-                auto new_txn = std::make_shared<Transaction>(workload_.GetNextTxn(current_time_ms_));
+                const bool ro_stream = evt.type == EventType::RO_TXN_DISPATCH;
+                auto new_txn = std::make_shared<Transaction>(
+                    ro_stream ? workload_.GetNextRoTxn(current_time_ms_) : workload_.GetNextTxn(current_time_ms_));
+                slot_of_txn_[new_txn->txn_id] = transactions_.size();
                 transactions_.push_back(new_txn);
 
                 double p1_latency = new_txn->category.no_contention_phase_1;
                 ScheduleEvent(current_time_ms_ + p1_latency, EventType::REQUEST_READ, new_txn);
 
-                double inter_arrival_ms = 1000.0 / workload_.kTxnPerSecond;
+                const auto& streams = workload_.streams();
+                double inter_arrival_ms = 1000.0 / (ro_stream ? streams.RoTxnPerSecond()
+                                                              : streams.RwTxnPerSecond());
                 double next_arrival_time = current_time_ms_ + inter_arrival_ms;
-                ScheduleEvent(next_arrival_time, EventType::TXN_DISPATCH, nullptr);
+                ScheduleEvent(next_arrival_time, evt.type, nullptr);
             }
             break;
         }
@@ -394,6 +405,9 @@ SimulationResult Simulator::Run() {
 
     if (event_queue_.empty() && current_time_ms_ == 0.0 && workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
         ScheduleEvent(0.0, EventType::TXN_DISPATCH, nullptr);
+        if (workload_.streams().HasSeparateRoStream()) {
+            ScheduleEvent(0.0, EventType::RO_TXN_DISPATCH, nullptr);
+        }
     }
 
     while (!event_queue_.empty()) {

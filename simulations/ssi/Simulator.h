@@ -40,7 +40,8 @@ enum class EventType {
     DurableCommitDone,
     TxnRetryArrival,
     AbortRateSaturationCheck,
-    StabilityCheck
+    StabilityCheck,
+    RoTxnArrival  ///< TxnArrival on the separate RO stream (sim_core::TxnStreams).
 };
 
 struct Event {
@@ -75,7 +76,7 @@ public:
 
     Simulator(const Workload& wl)
         : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), ssi_manager(wl.db),
-          max_simulation_time_ms((wl.kTxnPerSecond > 0.0) ? std::max((1000.0 / wl.kTxnPerSecond) * 1000.0, kMaxSimulationTimeMs) : kMaxSimulationTimeMs) {}
+          max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)) {}
 
 
     double GetUnfinishedAttempt1TimespanEnd() const {
@@ -169,6 +170,9 @@ public:
         }
 
         events_.push(Event{0.0, EventType::TxnArrival, nullptr});
+        if (workload.streams().HasSeparateRoStream()) {
+            events_.push(Event{0.0, EventType::RoTxnArrival, nullptr});
+        }
         events_.push(Event{kAbortRateSaturationCheckIntervalMs, EventType::AbortRateSaturationCheck, nullptr});
         events_.push(Event{1000.0 + kStabilityWindowMs, EventType::StabilityCheck, nullptr});
 
@@ -183,6 +187,7 @@ public:
             current_time_ = event.timestamp;
 
             if (event.type != EventType::TxnArrival &&
+                event.type != EventType::RoTxnArrival &&
                 event.type != EventType::TxnRetryArrival &&
                 event.type != EventType::AbortRateSaturationCheck &&
                 event.type != EventType::StabilityCheck) {
@@ -192,14 +197,19 @@ public:
             }
 
             switch (event.type) {
-                case EventType::TxnArrival: {
-                    auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
+                case EventType::TxnArrival:
+                case EventType::RoTxnArrival: {
+                    const bool ro_stream = event.type == EventType::RoTxnArrival;
+                    auto txn = std::make_shared<Transaction>(
+                        ro_stream ? workload.GetNextRoTxn(current_time_) : workload.GetNextTxn(current_time_));
                     initial_txns_.push_back({txn->txn_id, txn->original_start_time_ms});
 
-                    if (workload.kTxnPerSecond > 0.0) {
-                        double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
+                    const double tps = ro_stream ? workload.streams().RoTxnPerSecond()
+                                                 : workload.streams().RwTxnPerSecond();
+                    if (tps > 0.0) {
+                        double inter_arrival_ms = 1000.0 / tps;
                         double next_arrival = current_time_ + inter_arrival_ms;
-                        events_.push(Event{next_arrival, EventType::TxnArrival, nullptr});
+                        events_.push(Event{next_arrival, event.type, nullptr});
                     }
 
                     // 0 for a write-only txn.

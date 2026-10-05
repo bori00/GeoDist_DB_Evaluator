@@ -18,11 +18,12 @@
  * @brief Discrete simulation event types representing transaction phase transitions.
  */
 enum class EventType {
-    TxnArrival,
+    TxnArrival,            ///< The RW stream (every category, without a separate RO stream).
     NoLocksPhase1Done,
     ReadPhaseDone,
     WritePhaseDone,
     // RO txns (PR_spanner_RO.md); none of these is scheduled unless the workload has RO categories.
+    RoTxnArrival,          ///< The separate RO stream, if the workload has one.
     RoDbArrival,           ///< Reaches the DB: takes s_read, requests every key in its home region.
     RoReadRemote,          ///< The request reaches the remote leaders.
     RoKeyReadLocally,      ///< A follower has caught up and serves `key`.
@@ -140,14 +141,17 @@ public:
         double t_end = 0.0;
         bool stopped = false;
 
-        if (events_.empty() && current_time_ == 0.0) {
+        if (events_.empty() && ro_events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
+            if (workload.streams().HasSeparateRoStream()) {
+                ro_events_.push(Event{current_time_, EventType::RoTxnArrival, nullptr});
+            }
             if (locking_system.RoTrackingEnabled()) {
-                events_.push(Event{current_time_, EventType::MinNextTsTick, nullptr});
+                ro_events_.push(Event{current_time_, EventType::MinNextTsTick, nullptr});
             }
         }
 
-        while (!events_.empty()) {
+        while (!events_.empty() || !ro_events_.empty()) {
             if (current_time_ >= max_simulation_time_cutoff_ms) {
                 double t_comp = GetTCompletedUpTo();
                 t_end = t_comp;
@@ -159,8 +163,7 @@ public:
                 break;
             }
 
-            Event event = events_.top();
-            events_.pop();
+            Event event = PopNextEvent();
 
             current_time_ = event.timestamp;
             // First in every event: RO tracking stamps prepares and applies with this time.
@@ -240,13 +243,13 @@ public:
                     auto txn = std::make_shared<Transaction>(workload.GetNextTxn(current_time_));
                     transactions_.push_back(txn);
                     // Schedule next transaction arrival based on TxnPerSecond
-                    double inter_arrival_ms = 1000.0 / workload.kTxnPerSecond;
+                    double inter_arrival_ms = 1000.0 / workload.streams().RwTxnPerSecond();
                     events_.push(Event{current_time_ + inter_arrival_ms, EventType::TxnArrival, nullptr});
 
                     double remote_delay = (txn->is_sent_remotely ? 0.5 * workload.kWRTTMs : 0.0);
                     if (locking_system.RoTrackingEnabled() && txn->IsRO()) {
                         // RO: takes no locks and skips the phases; it only reads, at s_read.
-                        events_.push(Event{current_time_ + remote_delay, EventType::RoDbArrival, txn});
+                        ro_events_.push(Event{current_time_ + remote_delay, EventType::RoDbArrival, txn});
                     } else {
                         // RW: first phase, NoLocks Phase 1.
                         events_.push(Event{
@@ -255,6 +258,16 @@ public:
                             txn
                         });
                     }
+                    break;
+                }
+
+                case EventType::RoTxnArrival: {
+                    auto txn = std::make_shared<Transaction>(workload.GetNextRoTxn(current_time_));
+                    transactions_.push_back(txn);
+                    ro_events_.push(Event{current_time_ + 1000.0 / workload.streams().RoTxnPerSecond(),
+                                          EventType::RoTxnArrival, nullptr});
+                    double remote_delay = (txn->is_sent_remotely ? 0.5 * workload.kWRTTMs : 0.0);
+                    ro_events_.push(Event{current_time_ + remote_delay, EventType::RoDbArrival, txn});
                     break;
                 }
 
@@ -320,7 +333,7 @@ public:
                     txn->StartRoReads();
                     ProcessGrantResult(locking_system.RequestRoReadLocal(txn));
                     FinishRoTxnIfReady(txn);
-                    events_.push(Event{current_time_ + FollowerReplicaDelayMs(), EventType::RoReadRemote, txn});
+                    ro_events_.push(Event{current_time_ + FollowerReplicaDelayMs(), EventType::RoReadRemote, txn});
                     break;
                 }
 
@@ -351,7 +364,7 @@ public:
 
                 case EventType::MinNextTsTick: {
                     ProcessGrantResult(locking_system.AdvanceMinNextTs());
-                    events_.push(Event{current_time_ + kMinNextTsTickMs, EventType::MinNextTsTick, nullptr});
+                    ro_events_.push(Event{current_time_ + kMinNextTsTickMs, EventType::MinNextTsTick, nullptr});
                     break;
                 }
             }
@@ -372,7 +385,20 @@ public:
 private:
     double current_time_{0.0};
     std::vector<std::shared_ptr<Transaction>> transactions_;
+    /// RW events. RO events and ticks live in ro_events_, so they cannot change the order in which
+    /// equal-timestamp RW events pop: the RW timeline is then exactly that of an RO-free run.
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
+    std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> ro_events_;
+
+    /// The earliest event of either queue; RW first on a tie.
+    Event PopNextEvent() {
+        auto& queue = (ro_events_.empty() ||
+                       (!events_.empty() && events_.top().timestamp <= ro_events_.top().timestamp))
+                          ? events_ : ro_events_;
+        Event event = queue.top();
+        queue.pop();
+        return event;
+    }
 
     /// Total transaction aborts over the whole run, matching Cockroach's counter.
     /// 2PL uses wound-wait, which *prevents* deadlocks rather than detecting
@@ -455,13 +481,13 @@ private:
                         read.txn->MarkRoKeyReadLocally(read.key);
                         FinishRoTxnIfReady(read.txn);
                     } else {
-                        events_.push(Event{available_ms, EventType::RoKeyReadLocally, read.txn, read.key});
+                        ro_events_.push(Event{available_ms, EventType::RoKeyReadLocally, read.txn, read.key});
                     }
                     break;
                 }
                 case RoReadPath::RemoteLeader:
-                    events_.push(Event{current_time_ + FollowerReplicaDelayMs(), EventType::RoRemoteAnswer,
-                                       read.txn, read.key});
+                    ro_events_.push(Event{current_time_ + FollowerReplicaDelayMs(), EventType::RoRemoteAnswer,
+                                          read.txn, read.key});
                     break;
             }
         }
@@ -478,8 +504,8 @@ private:
     void FinishRoTxnIfReady(const std::shared_ptr<Transaction>& txn) {
         if (txn->ro_completed || !(txn->IsRoLocalReady() || txn->IsRoRemoteReady())) return;
         txn->ro_completed = true;
-        events_.push(Event{current_time_ + workload.read_time_ms + workload.compute_time_ms,
-                           EventType::RoDone, txn});
+        ro_events_.push(Event{current_time_ + workload.read_time_ms + workload.compute_time_ms,
+                              EventType::RoDone, txn});
     }
 
     /**

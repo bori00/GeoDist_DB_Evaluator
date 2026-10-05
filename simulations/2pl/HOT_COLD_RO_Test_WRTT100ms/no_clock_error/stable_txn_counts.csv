@@ -1,0 +1,5 @@
+workload,txn_index,total_txns,completed_txns
+simple_workload_100tps_1000hot_50MR.json,0,89,89
+simple_workload_100tps_1000hot_50MR.json,1,90,90
+simple_workload_100tps_1000hot_50MR.json,2,74,74
+simple_workload_100tps_1000hot_50MR.json,3,247,247

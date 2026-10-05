@@ -49,8 +49,7 @@ template <typename Derived, typename WorkloadT>
 class FamilyBSimulatorBase {
 public:
     // Identical in both simulators. kMaxSimulationTimeMs is NOT here: it is
-    // 80000 for SSI and 50000 for Sunstorm, and only feeds the derived
-    // class's max_simulation_time_ms.
+    // 80000 for SSI and 50000 for Sunstorm, the floor of MaxSimulationTimeMs.
     static constexpr double kBucketSizeMs = 100.0;
     static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
     static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
@@ -93,6 +92,22 @@ public:
     static constexpr size_t kMinTrendBuckets = 10;
 
     explicit FamilyBSimulatorBase(const WorkloadT& wl) : workload(wl) {}
+
+    /// The run's time limit: at least @p floor_ms, room for 1000 requested transactions, and room
+    /// for the rarest category to reach kMinTxnsPerCategoryInStabilityWindow three times over --
+    /// the same margin 2PL uses. Without the last term a rare category (e.g. a multi-region RO
+    /// twin at 1 tps) cannot converge before the run is cut off.
+    static double MaxSimulationTimeMs(const WorkloadT& wl, double floor_ms) {
+        double tps = wl.kTxnPerSecond;
+        if (tps <= 0.0) return floor_ms;
+        double limit = std::max((1000.0 / tps) * 1000.0, floor_ms);
+        double min_weight = 1.0;
+        for (const auto& [category, weight] : wl.categories) {
+            if (weight > 0.0 && weight < min_weight) min_weight = weight;
+        }
+        double rarest_ms = (kMinTxnsPerCategoryInStabilityWindow * 3.0) / (min_weight * tps) * 1000.0;
+        return std::max(limit, rarest_ms);
+    }
 
     const WorkloadT& workload;
 
@@ -265,7 +280,7 @@ public:
      *
      * The window is widened until it spans kMinTxnsThroughput requested transactions, so the 1%
      * tolerance is never decided by one or two transactions landing either side of an edge. That
-     * always fits: max_simulation_time_ms is max(1000/tps seconds, 50s), i.e. room for 1000.
+     * always fits: MaxSimulationTimeMs leaves room for at least 1000.
      */
     bool CheckThroughputMet() const {
         double tps = workload.kTxnPerSecond;

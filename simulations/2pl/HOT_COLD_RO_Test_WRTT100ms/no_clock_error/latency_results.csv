@@ -1,0 +1,5 @@
+workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100
+simple_workload_100tps_1000hot_50MR.json,0,6,6,6,6,6,6,6
+simple_workload_100tps_1000hot_50MR.json,1,6,6,6,6,6,6,6
+simple_workload_100tps_1000hot_50MR.json,2,6,6,6,6,6,6,6
+simple_workload_100tps_1000hot_50MR.json,3,105.595,106,106,106,106,106,106

@@ -24,8 +24,8 @@
 #
 # Only Spanner and Cockroach have these sets, and only at WRTT 100 ms with the no_clock_error
 # environment: the point is the access pattern, so the clock is held at its baseline rather than
-# swept. Every row exports the waiting-queue depth, which is the quantity a single shared write
-# key is expected to move.
+# swept. The waiting-queue depth, the quantity a single shared write key is expected to move, needs
+# simulation_evals.sh --waiting-queue-stats.
 #
 # Spanner_allow_late_wound rows run the _allow_late_wound copies (allow_wound_after_prepare = true).
 #
@@ -58,7 +58,7 @@ while IFS="|" read -r _label _bin _set; do
     [ -n "$_label" ] || continue
     _dir="$SCRIPT_DIR/$_set"
     EVALUATIONS+=(
-        "${_label}|$_bin|$_dir|$_dir/no_clock_error/environment.json|$_dir/no_clock_error|--export-waiting-queue-stats"
+        "${_label}|$_bin|$_dir|$_dir/no_clock_error/environment.json|$_dir/no_clock_error|"
     )
 done <<< "$_SHW_SETS"
 

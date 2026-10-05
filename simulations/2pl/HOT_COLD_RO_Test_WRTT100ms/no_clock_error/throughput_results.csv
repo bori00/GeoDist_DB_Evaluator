@@ -1,0 +1,6 @@
+workload,txn_index,throughput_txn_per_sec,expected_throughput_txn_per_sec,completion_rate
+simple_workload_100tps_1000hot_50MR.json,0,17.8,16.6667,1.068
+simple_workload_100tps_1000hot_50MR.json,1,18,16.6667,1.08
+simple_workload_100tps_1000hot_50MR.json,2,14.8,16.6667,0.888
+simple_workload_100tps_1000hot_50MR.json,3,49.4,50,0.988
+simple_workload_100tps_1000hot_50MR.json,total,100,100,1

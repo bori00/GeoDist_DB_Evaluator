@@ -22,6 +22,8 @@ ONLY_FILTERS=()
 EXCLUDE_FILTERS=()
 # Evaluations to run at once. 1 = sequential, the historical behaviour.
 JOBS=1
+# 1 = pass --export-waiting-queue-stats to every Spanner and Cockroach row.
+WAITING_QUEUE_STATS=0
 
 usage() {
     cat <<'EOF'
@@ -52,6 +54,11 @@ Options:
                     one evaluation stay sequential, because pruning depends on
                     the order they are evaluated in.
                     "-j 0" uses one job per CPU core.
+  -w, --waiting-queue-stats
+                    Also write the lock waiting-queue depth over time for every
+                    Spanner and Cockroach row:
+                    <results dir>/plots/<workload>_waiting_queue.{csv,png}.
+                    Off by default: the series are large and slow to plot.
   -h, --help        Show this message.
 
 Examples:
@@ -104,6 +111,7 @@ while [ "$#" -gt 0 ]; do
             if [ -z "$2" ]; then echo "Error: --jobs needs a number"; exit 1; fi
             JOBS="$2"; shift ;;
         --jobs=*)      JOBS="${1#--jobs=}" ;;
+        -w|--waiting-queue-stats) WAITING_QUEUE_STATS=1 ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
@@ -436,6 +444,13 @@ run_one_eval() {
         # shellcheck disable=SC2206
         eval_args+=($eval_extra_args)
     fi
+    if [ "$WAITING_QUEUE_STATS" -eq 1 ] &&
+       { [ "$eval_bin" = "$SPANNER_BIN" ] || [ "$eval_bin" = "$COCKROACH_BIN" ]; }; then
+        case " $eval_extra_args " in
+            *" --export-waiting-queue-stats "*) ;;
+            *) eval_args+=(--export-waiting-queue-stats) ;;
+        esac
+    fi
     if [ -n "$eval_env" ]; then
         if [ ! -f "$eval_env" ]; then
             echo "  FAILED: $eval_name; environment file not found: $eval_env"
@@ -471,13 +486,16 @@ run_one_eval() {
         return "$rc"
     fi
 
+    # Sunstorm names its status file differently from every other simulator.
     status_file="$eval_results_dir/status_results.csv"
-    not_converged_count=0
-    if [ -f "$status_file" ]; then
-        not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
-    else
-        echo "Warning: status_results.csv not found in $eval_results_dir"
+    if [ "$eval_bin" = "$SUNSTORM_BIN" ]; then
+        status_file="$eval_results_dir/sunstorm_simulation_status.csv"
     fi
+    if [ ! -f "$status_file" ]; then
+        echo "  FAILED: $eval_name; status file not found: $status_file"
+        return 1
+    fi
+    not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
 
     {
         echo "Completed: $eval_name"
