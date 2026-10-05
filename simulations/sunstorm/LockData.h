@@ -1,13 +1,15 @@
 #pragma once
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 #include "Transaction.h"
 
 class LockData {
 public:
-    std::unordered_set<std::shared_ptr<Transaction>> readers_local;
     std::unordered_set<std::shared_ptr<Transaction>> writers_local;
     /// CSN of the latest committed writer, stamped by ConcurrencyController::Commit.
     /// Monotonic, so the latest one alone answers "did anyone commit after my
@@ -15,6 +17,39 @@ public:
     double last_write_timestamp{0.0};
 
     LockData() = default;
+
+    void AddActiveReader(const std::shared_ptr<Transaction>& txn) { active_readers_.insert(txn); }
+
+    /// An aborted reader's reads do not matter, so it is dropped at once.
+    void RemoveActiveReaderOnAbort(const std::shared_ptr<Transaction>& txn) { active_readers_.erase(txn); }
+
+    /// A committed reader keeps its SIREAD lock (PR_Siread.md). Readers commit in time order, so
+    /// appending keeps committed_readers_with_siread_locks_ sorted by T_commit.
+    void MoveReaderToCommitted(const std::shared_ptr<Transaction>& txn) {
+        if (active_readers_.erase(txn) == 0) return;
+        committed_readers_with_siread_locks_.emplace_back(txn->TCommitMs(), txn);
+    }
+
+    size_t NumActiveReaders() const { return active_readers_.size(); }
+
+    /// The readers a writer whose snapshot was taken at @p t_start_ms overlaps: every active one,
+    /// and every committed one with T_commit > @p t_start_ms.
+    std::vector<std::shared_ptr<Transaction>> GetConcurrentReaders(double t_start_ms) const {
+        std::vector<std::shared_ptr<Transaction>> readers(active_readers_.begin(), active_readers_.end());
+        auto it = std::upper_bound(committed_readers_with_siread_locks_.begin(),
+                                   committed_readers_with_siread_locks_.end(), t_start_ms,
+                                   [](double t, const auto& entry) { return t < entry.first; });
+        for (; it != committed_readers_with_siread_locks_.end(); ++it) readers.push_back(it->second);
+        return readers;
+    }
+
+    /// Drops the SIREAD locks of readers with T_commit <= @p t_ms.
+    void DropSireadLocksCommittedBy(double t_ms) {
+        while (!committed_readers_with_siread_locks_.empty() &&
+               committed_readers_with_siread_locks_.front().first <= t_ms) {
+            committed_readers_with_siread_locks_.pop_front();
+        }
+    }
 
     void cleanupWritersLocal() {
         for (auto it = writers_local.begin(); it != writers_local.end(); ) {
@@ -28,13 +63,18 @@ public:
     }
 
     void cleanupReadersLocal() {
-        for (auto it = readers_local.begin(); it != readers_local.end(); ) {
+        for (auto it = active_readers_.begin(); it != active_readers_.end(); ) {
             const auto& r = *it;
             if (r->status == TxnStatus::ABORTED || r->end_timestamp.has_value()) {
-                it = readers_local.erase(it);
+                it = active_readers_.erase(it);
             } else {
                 ++it;
             }
         }
     }
+
+private:
+    std::unordered_set<std::shared_ptr<Transaction>> active_readers_;
+    /// (T_commit, reader), increasing in T_commit.
+    std::deque<std::pair<double, std::shared_ptr<Transaction>>> committed_readers_with_siread_locks_;
 };

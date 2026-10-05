@@ -26,11 +26,28 @@ public:
         }
     }
 
-    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+    /// On abort: the txn's reads and writes stop mattering at once.
+    void releaseLocksOnAbort(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->read_keys) {
             auto it = lock_table.find(key);
             if (it != lock_table.end()) {
-                it->second.readers.erase(txn);
+                it->second.RemoveActiveReaderOnAbort(txn);
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.writers.erase(txn);
+            }
+        }
+    }
+
+    /// On commit: the txn's reads keep their SIREAD locks (PR_Siread.md); its writes are released.
+    void releaseLocksOnCommit(const std::shared_ptr<Transaction>& txn) {
+        for (const auto& key : txn->read_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.MoveReaderToCommitted(txn);
             }
         }
         for (const auto& key : txn->write_keys) {
@@ -47,7 +64,7 @@ public:
         for (const auto& key : txn->read_keys) {
             auto& lock_data = lock_table[key];
 
-            lock_data.readers.insert(txn);
+            lock_data.AddActiveReader(txn);
 
             size_t total_writers = lock_data.writers.size();
             size_t inactive_writers = 0;
@@ -73,12 +90,14 @@ public:
 
             lock_data.writers.insert(txn);
 
-            size_t total_readers = lock_data.readers.size();
+            size_t total_readers = lock_data.NumActiveReaders();
             size_t inactive_readers = 0;
 
-            for (const auto& reader : lock_data.readers) {
-                bool is_active_or_prepared = (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
-                if (!is_active_or_prepared) {
+            // Readers that overlapped txn, committed ones included: their SIREAD locks outlive them.
+            for (const auto& reader : lock_data.GetConcurrentReaders(txn->TStartMs())) {
+                bool is_concurrent = (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED ||
+                                      reader->status == TxnStatus::COMMITTED);
+                if (!is_concurrent) {
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
@@ -139,7 +158,7 @@ public:
             txn->status = TxnStatus::ABORTED;
             txn->is_aborted = true;
             txn->in_RW_conflicts.clear();
-            releaseLocks(txn);
+            releaseLocksOnAbort(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -176,7 +195,7 @@ public:
             txn->status = TxnStatus::ABORTED;
             txn->is_aborted = true;
             txn->in_RW_conflicts.clear();
-            releaseLocks(txn);
+            releaseLocksOnAbort(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -190,7 +209,7 @@ public:
             b->status = TxnStatus::ABORTED;
             b->is_aborted = true;
             b->in_RW_conflicts.clear();
-            releaseLocks(b);
+            releaseLocksOnAbort(b);
             aborted_txns.push_back(b);
         }
 

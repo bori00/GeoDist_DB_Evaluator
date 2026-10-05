@@ -268,7 +268,7 @@ public:
                         txn->t_commit_ms = current_time_;
                         txn->end_timestamp = current_time_;
                         txn->in_RW_conflicts.clear();
-                        ssi_manager.releaseLocks(txn);
+                        ssi_manager.releaseLocksOnCommit(txn);
 
                         if (txn->attempt_count == 1) {
                             attempt1_finished_txn_ids_.insert(txn->txn_id);
@@ -356,7 +356,7 @@ private:
 
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
         txn->in_RW_conflicts.clear();
-        ssi_manager.releaseLocks(txn);
+        ssi_manager.releaseLocksOnAbort(txn);
         if (txn->attempt_count == 1) {
             attempt1_finished_txn_ids_.insert(txn->txn_id);
         }
