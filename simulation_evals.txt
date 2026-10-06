@@ -1,22 +1,12 @@
 ============================================================
-Evaluation Summary - 2026-10-06 16:17:29
+Evaluation Summary - 2026-10-06 23:09:40
 ============================================================
 
-Completed: DSQL_WithRO25pct MRR WRTT100ms no clock error
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_25pct_WRTT100ms
-Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_25pct_WRTT100ms/no_clock_error/environment.json
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_25pct_WRTT100ms/no_clock_error
+Completed: Sunstorm_Read25X SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
 NOT_CONVERGED workloads count: 0
-------------------------------------------------------------
-Completed: DSQL_WithRO50pct MRR WRTT100ms no clock error
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_50pct_WRTT100ms
-Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_50pct_WRTT100ms/no_clock_error/environment.json
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_50pct_WRTT100ms/no_clock_error
-NOT_CONVERGED workloads count: 0
-------------------------------------------------------------
-Completed: DSQL_WithRO100pct MRR WRTT100ms no clock error
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_100pct_WRTT100ms
-Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_100pct_WRTT100ms/no_clock_error/environment.json
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_100pct_WRTT100ms/no_clock_error
-NOT_CONVERGED workloads count: 0
+Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_Read25X_SRR_WRTT100ms.log)
+  simple_workload_10000tps_100000hot_10MR
 ------------------------------------------------------------
