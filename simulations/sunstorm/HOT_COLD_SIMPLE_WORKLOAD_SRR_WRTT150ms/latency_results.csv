@@ -660,3 +660,7 @@ simple_workload_10000tps_100hot_50MR,0,inf,inf,inf,inf,inf,inf,inf
 simple_workload_10000tps_100hot_50MR,1,inf,inf,inf,inf,inf,inf,inf
 simple_workload_10000tps_100hot_50MR,2,inf,inf,inf,inf,inf,inf,inf
 simple_workload_10000tps_100hot_50MR,3,inf,inf,inf,inf,inf,inf,inf
+simple_workload_10000tps_10000hot_10MR,0,inf,inf,inf,inf,inf,inf,inf
+simple_workload_10000tps_10000hot_10MR,1,inf,inf,inf,inf,inf,inf,inf
+simple_workload_10000tps_10000hot_10MR,2,inf,inf,inf,inf,inf,inf,inf
+simple_workload_10000tps_10000hot_10MR,3,inf,inf,inf,inf,inf,inf,inf

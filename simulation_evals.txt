@@ -1,5 +1,5 @@
 ============================================================
-Evaluation Summary - 2026-10-06 00:36:55
+Evaluation Summary - 2026-10-06 09:00:42
 ============================================================
 
 Completed: SingleRegion_SSI_WithRO25pct 1Attempt WRTT100ms
@@ -19,8 +19,6 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_25pct_WRTT100ms
 NOT_CONVERGED workloads count: 0
-Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_WithRO25pct_SRR_WRTT100ms.log)
-  simple_workload_10000tps_5000hot_5MR
 ------------------------------------------------------------
 Completed: SingleRegion_SSI_WithRO50pct 1Attempt WRTT100ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt_WithRO_50pct_WRTT100ms
@@ -39,8 +37,6 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_50pct_WRTT100ms
 NOT_CONVERGED workloads count: 0
-Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_WithRO50pct_SRR_WRTT100ms.log)
-  simple_workload_10000tps_5000hot_5MR
 ------------------------------------------------------------
 Completed: SingleRegion_SSI_WithRO100pct 1Attempt WRTT100ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt_WithRO_100pct_WRTT100ms
@@ -59,8 +55,6 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_100pct_WRTT100ms
 NOT_CONVERGED workloads count: 0
-Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_WithRO100pct_SRR_WRTT100ms.log)
-  simple_workload_10000tps_5000hot_5MR
 ------------------------------------------------------------
 Completed: SingleRegion_SSI 1Attempt WRTT10ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt_WRTT10ms
@@ -79,8 +73,6 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
 NOT_CONVERGED workloads count: 0
-Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_SRR_WRTT10ms.log)
-  simple_workload_10000tps_1000hot_10MR
 ------------------------------------------------------------
 Completed: SingleRegion_SSI 1Attempt WRTT50ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt_WRTT50ms
@@ -117,9 +109,6 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
 NOT_CONVERGED workloads count: 0
-Missing results: 2 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_SRR_WRTT100ms.log)
-  simple_workload_10000tps_5000hot_10MR
-  simple_workload_10000tps_5000hot_5MR
 ------------------------------------------------------------
 Completed: SingleRegion_SSI 1Attempt WRTT150ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt_WRTT150ms
@@ -138,8 +127,6 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
 NOT_CONVERGED workloads count: 0
-Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_SRR_WRTT150ms.log)
-  simple_workload_10000tps_10000hot_10MR
 ------------------------------------------------------------
 Completed: SingleRegion_SSI 1Attempt WRTT200ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt_WRTT200ms
@@ -158,7 +145,4 @@ Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
 NOT_CONVERGED workloads count: 0
-Missing results: 2 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_SRR_WRTT200ms.log)
-  simple_workload_10000tps_10000hot_10MR
-  simple_workload_10000tps_10000hot_5MR
 ------------------------------------------------------------
