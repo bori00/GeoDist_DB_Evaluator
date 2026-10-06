@@ -19,6 +19,7 @@
 #include "Workload.h"
 #include "LatencyCalculator.h"
 
+#include "simulations/core/core/ActiveTxnsByTStart.h"
 #include "simulations/core/core/FamilyBSimulatorBase.h"
 #include "simulations/core/utils/DataPoint.h"
 #include "simulations/core/utils/SimulationStatus.h"
@@ -183,6 +184,7 @@ public:
         initial_txns_.clear();
         attempt1_finished_txn_ids_.clear();
         attempt_records_.clear();
+        active_txns_.Clear();
 
         while (!events_.empty()) {
             events_.pop();
@@ -243,6 +245,7 @@ public:
                 case EventType::RequestRead_Local: {
                     auto txn = event.txn;
                     cc.RequestRead_Local(txn, current_time_);
+                    active_txns_.Add(txn, txn->EarliestTStartMs());
 
                     if (txn->status != TxnStatus::ABORTED) {
                         // Read part is 0 for a single-region write-only txn.
@@ -365,6 +368,13 @@ public:
                     break;
                 }
             }
+
+            // A txn finishing may have been the last to overlap some committed readers. A txn
+            // arriving later can still back-date a remote snapshot by WRTT/2, hence the margin.
+            if (active_txns_.PopFinished() > 0) {
+                cc.CleanupSireadLocks(std::min(active_txns_.EarliestTStartMs(),
+                                               current_time_ - 0.5 * workload.kWRTTMs));
+            }
         }
     }
 
@@ -372,6 +382,9 @@ private:
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> events_;
+    /// Every attempt that has taken its snapshot and not finished, by its earliest T_start over
+    /// all regions (PR_Siread.md).
+    sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
 
     void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
         for (const auto& [ab_id, entry] : aborted_txns_map) {

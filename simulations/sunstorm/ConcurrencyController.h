@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -101,10 +102,11 @@ public:
         }
 
         txn->status = TxnStatus::COMMITTED;
+        txn->t_commit_ms = t_now_ms;
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
             txn->status_known_to_region[r] = TxnStatus::COMMITTED;
         }
-        releaseLocks(txn);
+        releaseLocksOnCommit(txn);
     }
 
     void Abort(const std::shared_ptr<Transaction>& txn) {
@@ -113,10 +115,32 @@ public:
             txn->status_known_to_region[r] = TxnStatus::ABORTED;
         }
         UnlinkFromConflictGraph(txn);
-        releaseLocks(txn);
+        releaseLocksOnAbort(txn);
+    }
+
+    /**
+     * Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or will
+     * start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
+     *
+     * Also clears the txn's out_RW_conflicts, which is read only while the txn itself is validated
+     * or aborted -- never once it has committed. Its in_RW_conflicts is kept: see PR_Siread.md.
+     */
+    void CleanupSireadLocks(double t_ms) {
+        while (!committed_txns_.empty() && committed_txns_.front()->TCommitMs() <= t_ms) {
+            const auto& txn = committed_txns_.front();
+            for (const auto& key : txn->read_keys) {
+                auto it = lock_table.find(key);
+                if (it != lock_table.end()) it->second.DropSireadLocksCommittedBy(txn->TCommitMs());
+            }
+            txn->clear_out_RW_conflicts();
+            committed_txns_.pop_front();
+        }
     }
 
 private:
+    /// Committed txns whose SIREAD locks are still held, in T_commit order.
+    std::deque<std::shared_ptr<Transaction>> committed_txns_;
+
     /// Drops @p txn from both sides of every conflict edge it is part of.
     ///
     /// Called only once txn is ABORTED everywhere, and every reader of these
@@ -139,12 +163,12 @@ private:
         txn->clear_out_RW_conflicts();
     }
 
-    void releaseLocksInRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+    void releaseLocksInRegionOnAbort(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         for (const auto& key : txn->read_keys) {
             if (key.region == region_id) {
                 auto it = lock_table.find(key);
                 if (it != lock_table.end()) {
-                    it->second.readers_local.erase(txn);
+                    it->second.RemoveActiveReaderOnAbort(txn);
                 }
             }
         }
@@ -158,9 +182,28 @@ private:
         }
     }
 
-    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+    /// On commit, everywhere at once: the txn's reads keep their SIREAD locks (PR_Siread.md); its
+    /// writes are released.
+    void releaseLocksOnCommit(const std::shared_ptr<Transaction>& txn) {
+        committed_txns_.push_back(txn);
+        for (const auto& key : txn->read_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.MoveReaderToCommitted(txn);
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.writers_local.erase(txn);
+            }
+        }
+    }
+
+    /// On abort, in every region: the txn's reads and writes stop mattering at once.
+    void releaseLocksOnAbort(const std::shared_ptr<Transaction>& txn) {
         for (uint32_t r = 0; r < num_regions; ++r) {
-            releaseLocksInRegion(txn, r);
+            releaseLocksInRegionOnAbort(txn, r);
         }
     }
 
@@ -193,20 +236,10 @@ private:
                           AbortMap& aborted_txns_map,
                           uint32_t region_id) {
         target_txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
-        releaseLocksInRegion(target_txn, region_id);
+        releaseLocksInRegionOnAbort(target_txn, region_id);
         auto& entry = aborted_txns_map[target_txn->txn_id];
         entry.txn = target_txn;
         entry.regions.insert(region_id);
-    }
-
-    /// The snapshot txn reads @p region_id at. Local regions are read live; remote
-    /// ones are read at the last LSN known when the transaction first touched them.
-    double SnapshotOf(const std::shared_ptr<Transaction>& txn, uint32_t region_id) const {
-        auto it_snap = txn->kRWSetRegionToSnapshot.find(region_id);
-        if (it_snap == txn->kRWSetRegionToSnapshot.end()) {
-            throw std::runtime_error("Snapshot timestamp not found in kRWSetRegionToSnapshot for region " + std::to_string(region_id));
-        }
-        return it_snap->second;
     }
 
     /**
@@ -221,7 +254,7 @@ private:
             return true;
         }
 
-        const double snapshot_time = SnapshotOf(txn, region_id);
+        const double snapshot_time = txn->TStartMs(region_id);
 
         for (const auto& key : txn->read_keys) {
             if (key.region == region_id) {
@@ -257,7 +290,7 @@ private:
      * transactions this is the wait-die rule of Sec 6.3.4.
      */
     bool VerifyValidSIWritePerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
-        const double snapshot_time = SnapshotOf(txn, region_id);
+        const double snapshot_time = txn->TStartMs(region_id);
 
         for (const auto& key : txn->write_keys) {
             if (key.region == region_id) {
@@ -350,7 +383,7 @@ private:
 
             auto& lock_data = lock_table[key];
 
-            lock_data.readers_local.insert(txn);
+            lock_data.AddActiveReader(txn);
 
             size_t total_writers = lock_data.writers_local.size();
             size_t inactive_writers = 0;
@@ -382,13 +415,15 @@ private:
 
             lock_data.writers_local.insert(txn);
 
-            size_t total_readers = lock_data.readers_local.size();
+            size_t total_readers = lock_data.NumActiveReaders();
             size_t inactive_readers = 0;
 
-            for (const auto& reader : lock_data.readers_local) {
-                bool is_active_or_prepared = (reader->status_known_to_region[key.region] == TxnStatus::ACTIVE ||
-                                              reader->status_known_to_region[key.region] == TxnStatus::PREPARED);
-                if (!is_active_or_prepared) {
+            // Readers that overlapped txn here, committed ones included: their SIREAD locks outlive them.
+            for (const auto& reader : lock_data.GetConcurrentReaders(txn->TStartMs(key.region))) {
+                const TxnStatus status = reader->status_known_to_region[key.region];
+                bool is_concurrent = (status == TxnStatus::ACTIVE || status == TxnStatus::PREPARED ||
+                                      status == TxnStatus::COMMITTED);
+                if (!is_concurrent) {
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts[key.region].insert(reader);

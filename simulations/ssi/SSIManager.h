@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -26,11 +27,12 @@ public:
         }
     }
 
-    void releaseLocks(const std::shared_ptr<Transaction>& txn) {
+    /// On abort: the txn's reads and writes stop mattering at once.
+    void releaseLocksOnAbort(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->read_keys) {
             auto it = lock_table.find(key);
             if (it != lock_table.end()) {
-                it->second.readers.erase(txn);
+                it->second.RemoveActiveReaderOnAbort(txn);
             }
         }
         for (const auto& key : txn->write_keys) {
@@ -41,13 +43,43 @@ public:
         }
     }
 
+    /// On commit: the txn's reads keep their SIREAD locks (PR_Siread.md); its writes are released.
+    void releaseLocksOnCommit(const std::shared_ptr<Transaction>& txn) {
+        committed_txns_.push_back(txn);
+        for (const auto& key : txn->read_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.MoveReaderToCommitted(txn);
+            }
+        }
+        for (const auto& key : txn->write_keys) {
+            auto it = lock_table.find(key);
+            if (it != lock_table.end()) {
+                it->second.writers.erase(txn);
+            }
+        }
+    }
+
+    /// Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or
+    /// will start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
+    void CleanupSireadLocks(double t_ms) {
+        while (!committed_txns_.empty() && committed_txns_.front()->TCommitMs() <= t_ms) {
+            const auto& txn = committed_txns_.front();
+            for (const auto& key : txn->read_keys) {
+                auto it = lock_table.find(key);
+                if (it != lock_table.end()) it->second.DropSireadLocksCommittedBy(txn->TCommitMs());
+            }
+            committed_txns_.pop_front();
+        }
+    }
+
     void readRequest(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
-        txn->snapshot_timestamp = t_now_ms;
+        txn->t_start_ms = t_now_ms;
 
         for (const auto& key : txn->read_keys) {
             auto& lock_data = lock_table[key];
 
-            lock_data.readers.insert(txn);
+            lock_data.AddActiveReader(txn);
 
             size_t total_writers = lock_data.writers.size();
             size_t inactive_writers = 0;
@@ -73,12 +105,14 @@ public:
 
             lock_data.writers.insert(txn);
 
-            size_t total_readers = lock_data.readers.size();
+            size_t total_readers = lock_data.NumActiveReaders();
             size_t inactive_readers = 0;
 
-            for (const auto& reader : lock_data.readers) {
-                bool is_active_or_prepared = (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED);
-                if (!is_active_or_prepared) {
+            // Readers that overlapped txn, committed ones included: their SIREAD locks outlive them.
+            for (const auto& reader : lock_data.GetConcurrentReaders(txn->TStartMs())) {
+                bool is_concurrent = (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED ||
+                                      reader->status == TxnStatus::COMMITTED);
+                if (!is_concurrent) {
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
@@ -102,7 +136,7 @@ public:
         for (const auto& key : txn->write_keys) {
             auto it = lock_table.find(key);
             if (it == lock_table.end()) continue;
-            if (it->second.last_write_timestamp > txn->snapshot_timestamp) return true;
+            if (it->second.last_write_timestamp > txn->TStartMs()) return true;
             for (const auto& w : it->second.writers) {
                 if (w != txn && w->status == TxnStatus::PREPARED) return true;
             }
@@ -139,7 +173,7 @@ public:
             txn->status = TxnStatus::ABORTED;
             txn->is_aborted = true;
             txn->in_RW_conflicts.clear();
-            releaseLocks(txn);
+            releaseLocksOnAbort(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -176,7 +210,7 @@ public:
             txn->status = TxnStatus::ABORTED;
             txn->is_aborted = true;
             txn->in_RW_conflicts.clear();
-            releaseLocks(txn);
+            releaseLocksOnAbort(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -190,7 +224,7 @@ public:
             b->status = TxnStatus::ABORTED;
             b->is_aborted = true;
             b->in_RW_conflicts.clear();
-            releaseLocks(b);
+            releaseLocksOnAbort(b);
             aborted_txns.push_back(b);
         }
 
@@ -205,4 +239,8 @@ public:
         txn->is_aborted = false;
         return aborted_txns;
     }
+
+private:
+    /// Committed txns whose SIREAD locks are still held, in T_commit order.
+    std::deque<std::shared_ptr<Transaction>> committed_txns_;
 };

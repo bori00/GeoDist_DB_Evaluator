@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string>
+#include <stdexcept>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -22,9 +24,12 @@ struct Transaction {
     TxnId txn_id{0};
     size_t category_index{0};
     const double start_timestamp{0.0};
-    /// When this attempt's SI snapshot was taken, i.e. when it first read.
-    /// Set by SSIManager::readRequest; a retry takes a fresh snapshot.
-    double snapshot_timestamp{0.0};
+    /// T_start (PR_Siread.md): when this attempt's SI snapshot was taken, i.e. when it read -- or
+    /// would have, for a write-only txn. Set by SSIManager::readRequest; a retry takes a fresh one.
+    std::optional<double> t_start_ms;
+    /// T_commit (PR_Siread.md): when this attempt became COMMITTED, i.e. durable, which is when it
+    /// stops being an active reader. Still PREPARED before then. Set by the simulator.
+    std::optional<double> t_commit_ms;
     double original_start_time_ms{0.0};
     mutable std::optional<double> end_timestamp;
     mutable bool is_aborted{false};
@@ -33,6 +38,18 @@ struct Transaction {
     TxnCategory category;
     std::vector<Key> read_keys;
     std::vector<Key> write_keys;
+
+    /// @throws std::logic_error before the snapshot is taken.
+    double TStartMs() const {
+        if (!t_start_ms) throw std::logic_error("T_start read before txn " + std::to_string(txn_id) + " took its snapshot");
+        return *t_start_ms;
+    }
+
+    /// @throws std::logic_error unless the txn has committed.
+    double TCommitMs() const {
+        if (!t_commit_ms) throw std::logic_error("T_commit read before txn " + std::to_string(txn_id) + " committed");
+        return *t_commit_ms;
+    }
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
