@@ -1,10 +1,64 @@
 ============================================================
-Evaluation Summary - 2026-10-07 11:43:13
+Evaluation Summary - 2026-10-07 11:55:55
 ============================================================
 
+Completed: Sunstorm_WithRO25pct SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_25pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_25pct_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm_WithRO50pct SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_50pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_50pct_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm_WithRO100pct SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_100pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_100pct_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT10ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT50ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT50ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT50ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm_Read5X SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read5X_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read5X_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
 Completed: Sunstorm_Read25X SRR WRTT100ms
 Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
 Environment File: none
 Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
 NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT150ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT200ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
+NOT_CONVERGED workloads count: 1
 ------------------------------------------------------------
