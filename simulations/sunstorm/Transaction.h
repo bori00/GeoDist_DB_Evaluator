@@ -77,6 +77,11 @@ struct Transaction {
         return *t_commit_ms;
     }
 
+    /// Set once this attempt's abort has been recorded and its retry created. A multi-region
+    /// attempt stays ACTIVE elsewhere until its Abort event (WRTT/2 later), so other regions can
+    /// abort it again meanwhile; those must not record a second abort or spawn a second retry.
+    bool abort_handled{false};
+
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
     int attempt_count{1};

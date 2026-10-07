@@ -389,6 +389,9 @@ private:
     void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
         for (const auto& [attempt, entry] : aborted_txns_map) {
             const auto& ab = entry.txn;
+            // Already aborted in another region: this region's locks are released, nothing more.
+            if (ab->abort_handled) continue;
+            ab->abort_handled = true;
             const auto& abort_regions = entry.regions;
             uint32_t home = ab->home_region_id;
 
