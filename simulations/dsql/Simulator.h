@@ -50,6 +50,11 @@ struct Event {
 
 constexpr double kMaxSimulationTimeCutoffMs = 100000.0;
 
+/// A read-only txn's execution: in-region read (6 ms) + compute (6 ms), single- or multi-region
+/// alike, as in the analytical model. Its category's pre_commit_decide_latency_ms is not used: for
+/// a multi-region category that phase also covers the adjudicator round trip, which RO skips.
+constexpr double kReadOnlyExecutionMs = 12.0;
+
 class Simulator : public sim_core::ConvergenceDriver<Simulator> {
 public:
     using TxnPtr = std::shared_ptr<Transaction>;
@@ -225,8 +230,9 @@ private:
         double read_stall_ms =
             txn->read_keys.empty() ? 0.0 : adjudicator_.ReadStallMs(txn->t_read, current_time_);
         txn->read_stall_ms = read_stall_ms;
-        Schedule(current_time_ + read_stall_ms + txn->category.pre_commit_decide_latency_ms,
-                 EventType::PreCommitDecideDone, txn);
+        const double execution_ms =
+            txn->write_keys.empty() ? kReadOnlyExecutionMs : txn->category.pre_commit_decide_latency_ms;
+        Schedule(current_time_ + read_stall_ms + execution_ms, EventType::PreCommitDecideDone, txn);
     }
 
     void Decide(const TxnPtr& txn) {

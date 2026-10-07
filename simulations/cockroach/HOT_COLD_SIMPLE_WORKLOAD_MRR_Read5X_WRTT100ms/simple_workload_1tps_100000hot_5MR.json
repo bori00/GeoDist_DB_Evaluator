@@ -1,0 +1,136 @@
+{
+  "name": "simple_workload_1tps_100000hot_5MR",
+  "min_simulation_duration_ms": 10000.0,
+  "txn_per_second": 1.0,
+  "num_regions": 3,
+  "restart_aborted_txns": true,
+  "wrtt_ms": 100.0,
+  "max_clock_offset_ms": 500.0,
+  "in_region_read_time_ms": 6.0,
+  "in_region_write_time_ms": 6.0,
+  "in_region_compute_time_ms": 6.0,
+  "tables": [
+    {
+      "name": "Hot",
+      "num_keys_per_region": 33333
+    },
+    {
+      "name": "Cold",
+      "num_keys_per_region": 333333
+    }
+  ],
+  "categories": [
+    {
+      "weight": 0.31666666666666665,
+      "no_contention_phase_1": 0.0,
+      "read_timestamp_marked": 12.0,
+      "write_intent_stored": 106.0,
+      "no_contention_phase_2": 0.0,
+      "home_region_id": 0,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "Hot",
+          "region_access_patterns": {
+            "0": {
+              "num_keys_to_read": 5,
+              "num_keys_to_write": 1
+            }
+          }
+        },
+        {
+          "type": "regional",
+          "table_name": "Cold",
+          "region_access_patterns": {
+            "0": {
+              "num_keys_to_read": 5,
+              "num_keys_to_write": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "weight": 0.31666666666666665,
+      "no_contention_phase_1": 0.0,
+      "read_timestamp_marked": 12.0,
+      "write_intent_stored": 106.0,
+      "no_contention_phase_2": 0.0,
+      "home_region_id": 1,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "Hot",
+          "region_access_patterns": {
+            "1": {
+              "num_keys_to_read": 5,
+              "num_keys_to_write": 1
+            }
+          }
+        },
+        {
+          "type": "regional",
+          "table_name": "Cold",
+          "region_access_patterns": {
+            "1": {
+              "num_keys_to_read": 5,
+              "num_keys_to_write": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "weight": 0.31666666666666665,
+      "no_contention_phase_1": 0.0,
+      "read_timestamp_marked": 12.0,
+      "write_intent_stored": 106.0,
+      "no_contention_phase_2": 0.0,
+      "home_region_id": 2,
+      "access_patterns": [
+        {
+          "type": "regional",
+          "table_name": "Hot",
+          "region_access_patterns": {
+            "2": {
+              "num_keys_to_read": 5,
+              "num_keys_to_write": 1
+            }
+          }
+        },
+        {
+          "type": "regional",
+          "table_name": "Cold",
+          "region_access_patterns": {
+            "2": {
+              "num_keys_to_read": 5,
+              "num_keys_to_write": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "weight": 0.05,
+      "no_contention_phase_1": 50.0,
+      "read_timestamp_marked": 112.0,
+      "write_intent_stored": 156.0,
+      "no_contention_phase_2": 0.0,
+      "home_region_id": "random",
+      "access_patterns": [
+        {
+          "type": "global",
+          "table_name": "Hot",
+          "num_keys_to_read": 15,
+          "num_keys_to_write": 3
+        },
+        {
+          "type": "global",
+          "table_name": "Cold",
+          "num_keys_to_read": 15,
+          "num_keys_to_write": 3
+        }
+      ]
+    }
+  ]
+}
