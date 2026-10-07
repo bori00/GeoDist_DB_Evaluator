@@ -11,6 +11,7 @@
 #include <memory>
 #include <queue>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -76,7 +77,11 @@ public:
 
     Simulator(const Workload& wl)
         : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), cc(wl.db, wl.kWRTTMs),
-          max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)) {}
+          max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)),
+          // From its earliest T_start (back-dated by WRTT/2), an attempt commits or is aborted
+          // everywhere within WRTT/2 + read + compute + 1 ms + 2 x WRTT/2; doubled as a buffer.
+          max_active_attempt_age_ms_(2.0 * (1.5 * wl.kWRTTMs + wl.read_time_ms + wl.compute_time_ms +
+                                            wl.write_time_ms + 1.0)) {}
 
 
     double GetUnfinishedAttempt1TimespanEnd() const {
@@ -375,10 +380,31 @@ public:
                 cc.CleanupSireadLocks(std::min(active_txns_.EarliestTStartMs(),
                                                current_time_ - 0.5 * workload.kWRTTMs));
             }
+            CheckNoStaleActiveAttempt();
         }
     }
 
 private:
+    /// An attempt active for longer than this has lost its finishing event: it would pin every
+    /// later attempt and SIREAD lock in memory, so the run stops instead.
+    const double max_active_attempt_age_ms_;
+
+    /// @throws std::logic_error if the earliest active attempt is older than max_active_attempt_age_ms_.
+    void CheckNoStaleActiveAttempt() const {
+        const Transaction* oldest = active_txns_.Earliest();
+        if (!oldest) return;
+        const double age_ms = current_time_ - active_txns_.EarliestTStartMs();
+        if (age_ms <= max_active_attempt_age_ms_) return;
+        std::string regions;
+        for (TxnStatus s : oldest->status_known_to_region) regions += std::to_string(static_cast<int>(s));
+        throw std::logic_error("Attempt " + std::to_string(oldest->attempt_count) + " of txn " +
+                               std::to_string(oldest->txn_id) + " still active after " +
+                               std::to_string(age_ms) + " ms (limit " +
+                               std::to_string(max_active_attempt_age_ms_) + " ms) at t=" +
+                               std::to_string(current_time_) + " ms; status " +
+                               std::to_string(static_cast<int>(oldest->status)) + ", per region " + regions);
+    }
+
     mutable std::deque<std::pair<TxnId, double>> initial_txns_;
     mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> events_;
@@ -387,8 +413,11 @@ private:
     sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
 
     void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
-        for (const auto& [ab_id, entry] : aborted_txns_map) {
+        for (const auto& [attempt, entry] : aborted_txns_map) {
             const auto& ab = entry.txn;
+            // Already aborted in another region: this region's locks are released, nothing more.
+            if (ab->abort_handled) continue;
+            ab->abort_handled = true;
             const auto& abort_regions = entry.regions;
             uint32_t home = ab->home_region_id;
 

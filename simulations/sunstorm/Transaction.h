@@ -5,12 +5,14 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include "simulations/core/workload/Key.h"
 #include "TxnCategory.h"
@@ -74,6 +76,11 @@ struct Transaction {
         if (!t_commit_ms) throw std::logic_error("T_commit read before txn " + std::to_string(txn_id) + " committed");
         return *t_commit_ms;
     }
+
+    /// Set once this attempt's abort has been recorded and its retry created. A multi-region
+    /// attempt stays ACTIVE elsewhere until its Abort event (WRTT/2 later), so other regions can
+    /// abort it again meanwhile; those must not record a second abort or spawn a second retry.
+    bool abort_handled{false};
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
@@ -165,8 +172,18 @@ struct AbortedTxnRegions {
     std::set<uint32_t> regions;
 };
 
-// Keyed by txn_id, not by shared_ptr: pointer keys order by heap address, which
-// differs per process, and this map is iterated to enqueue abort/retry events.
-// Only one attempt per id can appear here -- earlier attempts are ABORTED and
-// skipped. That does not hold for the long-lived conflict/lock sets.
-using AbortMap = std::unordered_map<TxnId, AbortedTxnRegions>;
+/// (txn_id, attempt_count): one attempt. A retry starts before its multi-region predecessor is
+/// ABORTED everywhere (that takes WRTT/2), so two attempts of one txn can be aborted in the same
+/// step; keyed by txn_id alone, one overwrote the other, whose abort was lost and which then
+/// stayed active forever.
+using AttemptKey = std::pair<TxnId, int>;
+
+struct AttemptKeyHash {
+    size_t operator()(const AttemptKey& k) const {
+        return std::hash<TxnId>{}(k.first) ^ (std::hash<int>{}(k.second) * 0x9E3779B97F4A7C15ULL);
+    }
+};
+
+// Keyed by attempt, not by shared_ptr: pointer keys order by heap address, which differs per
+// process, and this map is iterated to enqueue abort/retry events.
+using AbortMap = std::unordered_map<AttemptKey, AbortedTxnRegions, AttemptKeyHash>;
