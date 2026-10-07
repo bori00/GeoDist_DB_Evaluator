@@ -221,8 +221,8 @@ private:
         }
 
         auto remote_aborts = VerifyNoDangerousStructures(txn, region_id);
-        for (const auto& [ab_id, entry] : remote_aborts) {
-            auto& merged = aborted_txns_map[ab_id];
+        for (const auto& [attempt, entry] : remote_aborts) {
+            auto& merged = aborted_txns_map[attempt];
             merged.txn = entry.txn;
             merged.regions.insert(entry.regions.begin(), entry.regions.end());
         }
@@ -237,7 +237,7 @@ private:
                           uint32_t region_id) {
         target_txn->status_known_to_region[region_id] = TxnStatus::ABORTED;
         releaseLocksInRegionOnAbort(target_txn, region_id);
-        auto& entry = aborted_txns_map[target_txn->txn_id];
+        auto& entry = aborted_txns_map[{target_txn->txn_id, target_txn->attempt_count}];
         entry.txn = target_txn;
         entry.regions.insert(region_id);
     }

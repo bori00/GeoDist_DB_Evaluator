@@ -387,7 +387,7 @@ private:
     sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
 
     void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
-        for (const auto& [ab_id, entry] : aborted_txns_map) {
+        for (const auto& [attempt, entry] : aborted_txns_map) {
             const auto& ab = entry.txn;
             const auto& abort_regions = entry.regions;
             uint32_t home = ab->home_region_id;
