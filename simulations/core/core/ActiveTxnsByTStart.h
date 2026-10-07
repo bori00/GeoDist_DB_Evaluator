@@ -39,6 +39,9 @@ public:
         return heap_.empty() ? std::numeric_limits<double>::infinity() : heap_.top().first;
     }
 
+    /// The attempt with the earliest T_start, or null. Active right after PopFinished().
+    const TxnT* Earliest() const { return heap_.empty() ? nullptr : heap_.top().second.get(); }
+
     void Clear() { heap_ = {}; }
 
 private:
