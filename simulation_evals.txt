@@ -2,3 +2,15 @@
 Evaluation Summary - 2026-10-07 17:46:01
 ============================================================
 
+Completed: DSQL_FOR_UPDATE_Read5X MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE_Read5X_WRTT100ms
+Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE_Read5X_WRTT100ms/no_clock_error/environment.json
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE_Read5X_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
+Completed: DSQL_FOR_UPDATE_Read25X MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE_Read25X_WRTT100ms
+Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE_Read25X_WRTT100ms/no_clock_error/environment.json
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE_Read25X_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------

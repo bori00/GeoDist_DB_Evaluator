@@ -1,0 +1,27 @@
+{
+  "clock_uncertainty_ms_epsilon": {
+    "type": "sawtooth",
+    "sync_interim_time_ms": 1000.0,
+    "base_epsilon_ms": 1.0,
+    "max_epsilon_ms": 7.0,
+    "sync_offsets_ms": [
+      0,
+      333,
+      666
+    ]
+  },
+  "clock_error_ms_epsilon": {
+    "type": "sawtooth",
+    "sync_interim_time_ms": 1000.0,
+    "sync_error_ms": 0.0,
+    "min_drift_ms": 4.2,
+    "max_drift_ms": 5.6,
+    "per_interval_jitter_ms": 1.4,
+    "sync_offsets_ms": [
+      0,
+      333,
+      666
+    ]
+  },
+  "clock_max_offset_ms": 500.0
+}
