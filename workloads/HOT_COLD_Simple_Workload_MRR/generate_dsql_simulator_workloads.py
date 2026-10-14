@@ -166,7 +166,7 @@ def main():
         }
         # Only when set, so the default sets stay byte-identical.
         if select_all_for_update:
-            dsql_workload["select_all_for_update"] = True
+            dsql_workload["select_mode"] = "FOR_KEY_SHARE"
 
         out_path = os.path.join(output_dir, w_file)
         with open(out_path, "w", encoding="utf-8") as f:

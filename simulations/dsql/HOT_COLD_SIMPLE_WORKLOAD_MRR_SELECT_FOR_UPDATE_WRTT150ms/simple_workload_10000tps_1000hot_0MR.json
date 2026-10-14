@@ -127,5 +127,5 @@
       ]
     }
   ],
-  "select_all_for_update": true
+  "select_mode": "FOR_KEY_SHARE"
 }
