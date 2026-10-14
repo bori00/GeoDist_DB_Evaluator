@@ -27,6 +27,22 @@
 // identical results. Must stay in sync with the other simulators' defaults.
 constexpr uint32_t kDefaultWorkloadSeed = 42;
 
+/// Locking clause applied to every read.
+enum class SelectMode {
+    kNone,
+    /// SELECT ... FOR KEY SHARE: the adjudicators also abort a transaction whose read keys were
+    /// committed after its snapshot (DSQL paper §5.5).
+    kForKeyShare,
+};
+
+/// Parses the workload's "select_mode": "none" or "FOR_KEY_SHARE".
+/// @throws std::runtime_error on any other value.
+inline SelectMode ParseSelectMode(const std::string& mode) {
+    if (mode == "none") return SelectMode::kNone;
+    if (mode == "FOR_KEY_SHARE") return SelectMode::kForKeyShare;
+    throw std::runtime_error("Unknown select_mode '" + mode + "'");
+}
+
 class Workload {
 public:
     std::string name{""};
@@ -34,9 +50,7 @@ public:
     double kTxnPerSecond{1.0};
     double min_simulation_duration_ms;
     bool restart_aborted_txns{false};
-    /// Every read is SELECT ... FOR UPDATE: the adjudicators also abort a transaction whose read
-    /// keys were committed after its snapshot (DSQL paper §5.5).
-    bool select_all_for_update{false};
+    SelectMode select_mode{SelectMode::kNone};
     double kWRTTMs;
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
@@ -55,12 +69,12 @@ public:
                  uint32_t seed = kDefaultWorkloadSeed,
                  std::string wl_name = "",
                  bool restart_aborted = false,
-                 bool select_all_for_update_reads = false)
+                 SelectMode select_mode_of_reads = SelectMode::kNone)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
-          select_all_for_update(select_all_for_update_reads),
+          select_mode(select_mode_of_reads),
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
@@ -81,12 +95,12 @@ public:
                  const sim_core::Environment& env,
                  uint32_t seed = kDefaultWorkloadSeed,
                  bool restart_aborted = false,
-                 bool select_all_for_update_reads = false)
+                 SelectMode select_mode_of_reads = SelectMode::kNone)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
           min_simulation_duration_ms(min_duration_ms),
           restart_aborted_txns(restart_aborted),
-          select_all_for_update(select_all_for_update_reads),
+          select_mode(select_mode_of_reads),
           kWRTTMs(wrtt_ms),
           categories(std::move(categories)),
           db(std::move(database)),
@@ -132,7 +146,10 @@ public:
         double txn_per_second = root["txn_per_second"].asDouble();
         uint32_t num_regions = root["num_regions"].asUInt();
         bool restart_aborted = root["restart_aborted_txns"].asBool();
-        bool select_all_for_update = root.get("select_all_for_update", false).asBool();
+        if (root.isMember("select_all_for_update")) {
+            throw std::runtime_error("'select_all_for_update' was replaced by 'select_mode'");
+        }
+        SelectMode select_mode = ParseSelectMode(root.get("select_mode", "none").asString());
         double wrtt_ms = 0.0;
         if (root.isMember("kWRTTMs")) {
             wrtt_ms = root["kWRTTMs"].asDouble();
@@ -236,7 +253,7 @@ public:
         }
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms,
-                    min_duration_ms, env, seed, name, restart_aborted, select_all_for_update);
+                    min_duration_ms, env, seed, name, restart_aborted, select_mode);
         wl.InitStreams(root.isMember("ro_txn_per_second")
                            ? std::optional<double>(root["ro_txn_per_second"].asDouble())
                            : std::nullopt);
