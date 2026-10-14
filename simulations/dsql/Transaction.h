@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 #include "simulations/core/workload/Key.h"
+#include "SelectMode.h"
 #include "TxnCategory.h"
 
 using TxnId = uint64_t;
@@ -61,4 +62,12 @@ struct Transaction {
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
           attempt_count(attempt) {}
+
+    /// The keys a commit stamps: the written ones, plus the read ones under FOR UPDATE.
+    std::vector<Key> GetUpdatedKeys(SelectMode select_mode) const {
+        if (select_mode != SelectMode::kForUpdate) return write_keys;
+        std::vector<Key> keys = write_keys;
+        keys.insert(keys.end(), read_keys.begin(), read_keys.end());
+        return keys;
+    }
 };

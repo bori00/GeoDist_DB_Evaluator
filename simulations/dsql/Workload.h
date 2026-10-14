@@ -14,6 +14,7 @@
 #include <vector>
 #include "simulations/core/workload/Database.h"
 #include "simulations/core/workload/Key.h"
+#include "SelectMode.h"
 #include "Transaction.h"
 #include "TxnCategory.h"
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
@@ -26,22 +27,6 @@
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
 constexpr uint32_t kDefaultWorkloadSeed = 42;
-
-/// Locking clause applied to every read.
-enum class SelectMode {
-    kNone,
-    /// SELECT ... FOR KEY SHARE: the adjudicators also abort a transaction whose read keys were
-    /// committed after its snapshot (DSQL paper §5.5).
-    kForKeyShare,
-};
-
-/// Parses the workload's "select_mode": "none" or "FOR_KEY_SHARE".
-/// @throws std::runtime_error on any other value.
-inline SelectMode ParseSelectMode(const std::string& mode) {
-    if (mode == "none") return SelectMode::kNone;
-    if (mode == "FOR_KEY_SHARE") return SelectMode::kForKeyShare;
-    throw std::runtime_error("Unknown select_mode '" + mode + "'");
-}
 
 class Workload {
 public:
