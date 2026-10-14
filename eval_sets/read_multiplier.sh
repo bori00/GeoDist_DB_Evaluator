@@ -30,7 +30,7 @@ Spanner_Read<n>X SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_W
 Cockroach_Read<n>X MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
 Cockroach_Read<n>X SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
 DSQL_Read<n>X MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR
-DSQL_FOR_UPDATE_Read<n>X MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE
+DSQL_FOR_KEY_SHARE_Read<n>X MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE
 "
 
 # The simulators that take no environment file, with the status file each one writes.
