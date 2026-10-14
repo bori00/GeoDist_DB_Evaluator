@@ -24,6 +24,8 @@ EXCLUDE_FILTERS=()
 JOBS=1
 # 1 = pass --export-waiting-queue-stats to every Spanner and Cockroach row.
 WAITING_QUEUE_STATS=0
+# 1 = drop --lower-difficulty-status from every row, so none waits for another.
+NO_PRUNING=0
 
 usage() {
     cat <<'EOF'
@@ -59,6 +61,9 @@ Options:
                     Spanner and Cockroach row:
                     <results dir>/plots/<workload>_waiting_queue.{csv,png}.
                     Off by default: the series are large and slow to plot.
+      --no-pruning  Do not prune from lower-difficulty runs: every workload is
+                    simulated, and no row waits for another, so with --jobs all
+                    rows start at once. Slower per row for the hard workloads.
   -h, --help        Show this message.
 
 Examples:
@@ -112,6 +117,7 @@ while [ "$#" -gt 0 ]; do
             JOBS="$2"; shift ;;
         --jobs=*)      JOBS="${1#--jobs=}" ;;
         -w|--waiting-queue-stats) WAITING_QUEUE_STATS=1 ;;
+        --no-pruning)  NO_PRUNING=1 ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
@@ -270,6 +276,27 @@ if [ "${#ONLY_FILTERS[@]}" -gt 0 ] || [ "${#EXCLUDE_FILTERS[@]}" -gt 0 ]; then
         echo "  - $eval_name"
     done
     echo ""
+fi
+
+if [ "$NO_PRUNING" -eq 1 ]; then
+    _unpruned=()
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        # shellcheck disable=SC2086
+        set -- $eval_extra_args
+        _kept_args=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --lower-difficulty-status|--lower_difficulty_status) shift ;;
+                *) _kept_args+=("$1") ;;
+            esac
+            shift
+        done
+        _unpruned+=("$eval_name|$eval_bin|$eval_dir|$eval_env|$eval_results_dir|${_kept_args[*]}")
+    done
+    SELECTED=("${_unpruned[@]}")
+    set --
+    unset _unpruned _kept_args
 fi
 
 # Listing happens after filtering, so --list doubles as a dry run for
