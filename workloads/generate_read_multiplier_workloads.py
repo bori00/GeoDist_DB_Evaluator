@@ -5,7 +5,7 @@ on how many keys a transaction reads.
 
 Each set's clock environments (<subfolder>/environment.json) are copied along, without results.
 
-Usage: python3 generate_read_multiplier_workloads.py --read-multiplier N [--wrtt 100]
+Usage: python3 generate_read_multiplier_workloads.py --read-multiplier N [--wrtt 100] [--only SET]
 Output: simulations/<sim>/<set>_Read<N>X_WRTT<wrtt>ms, for every set in SOURCE_SETS.
 """
 
@@ -26,6 +26,8 @@ SOURCE_SETS = [
     ("cockroach", "HOT_COLD_SIMPLE_WORKLOAD_MRR"),
     ("cockroach", "HOT_COLD_SIMPLE_WORKLOAD_SRR"),
     ("dsql", "HOT_COLD_SIMPLE_WORKLOAD_MRR"),
+    ("dsql", "HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE"),
+    ("dsql", "HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE"),
     ("ssi", "HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt"),
     ("ssi", "HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts"),
     ("sunstorm", "HOT_COLD_SIMPLE_WORKLOAD_SRR"),
@@ -91,10 +93,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--read-multiplier", type=int, required=True, help="N: keys read per txn, times")
     parser.add_argument("--wrtt", type=int, default=100, help="WRTT of the source sets, in ms")
+    parser.add_argument("--only", help="only the source sets named exactly SET, e.g. "
+                                       "HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE")
     args = parser.parse_args()
     if args.read_multiplier < 1:
         raise SystemExit("--read-multiplier must be at least 1")
-    for simulator, base in SOURCE_SETS:
+    sets = [(sim, base) for sim, base in SOURCE_SETS if args.only in (None, base)]
+    if not sets:
+        raise SystemExit(f"--only {args.only} matches no source set")
+    for simulator, base in sets:
         generate(simulator, base, args.read_multiplier, args.wrtt)
 
 
