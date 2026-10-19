@@ -68,12 +68,13 @@ public:
         }
     }
 
-    /// On commit of @p writer: flags its live readers, whose rw-antidependency to it would
-    /// otherwise be lost when its in_RW_conflicts is cleared.
+    /// On commit of @p writer: records its T_commit on its live readers, whose rw-antidependency
+    /// to it would otherwise be lost when its in_RW_conflicts is cleared.
     void FlagReadersOfCommittedWriter(const std::shared_ptr<Transaction>& writer) {
         for (const auto& reader : writer->in_RW_conflicts) {
             if (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED) {
-                reader->has_rw_conflict_out_to_committed = true;
+                auto& earliest = reader->earliest_out_conflict_commit_ms;
+                earliest = earliest ? std::min(*earliest, writer->TCommitMs()) : writer->TCommitMs();
             }
         }
     }
@@ -91,8 +92,8 @@ public:
         }
     }
 
-    /// Registers txn's reads. Aborts txn on an edge txn -> writer whose writer is flagged
-    /// has_rw_conflict_out_to_committed.
+    /// Registers txn's reads. Aborts txn on an edge txn -> writer whose writer already has an
+    /// rw-antidependency to a committed txn.
     void readRequest(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
         txn->t_start_ms = t_now_ms;
 
@@ -110,7 +111,7 @@ public:
                     inactive_writers++;
                 } else if (writer != txn) {
                     writer->in_RW_conflicts.insert(txn);
-                    if (writer->has_rw_conflict_out_to_committed) {
+                    if (CompletesDangerousStructureWithCommittedT3(*txn, *writer)) {
                         AbortTxn(txn);
                         return;
                     }
@@ -123,8 +124,8 @@ public:
         }
     }
 
-    /// Registers txn's writes. Aborts txn on an edge reader -> txn if txn is flagged
-    /// has_rw_conflict_out_to_committed.
+    /// Registers txn's writes. Aborts txn on an edge reader -> txn if txn already has an
+    /// rw-antidependency to a committed txn, unless the reader committed strictly before it.
     void writeRequest(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->write_keys) {
             auto& lock_data = lock_table[key];
@@ -142,7 +143,7 @@ public:
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
-                    if (txn->has_rw_conflict_out_to_committed) {
+                    if (CompletesDangerousStructureWithCommittedT3(*reader, *txn)) {
                         AbortTxn(txn);
                         return;
                     }
@@ -262,6 +263,14 @@ public:
     }
 
 private:
+    /// Whether the new edge @p t1 -> @p t2 completes a dangerous structure t1 -> t2 -> T3 whose
+    /// T3 committed first: t2 has an out-conflict to a committed T3, and t1 has not committed
+    /// strictly before it. A T_commit tie counts as dangerous.
+    static bool CompletesDangerousStructureWithCommittedT3(const Transaction& t1, const Transaction& t2) {
+        if (!t2.earliest_out_conflict_commit_ms) return false;
+        return t1.status != TxnStatus::COMMITTED || *t2.earliest_out_conflict_commit_ms <= t1.TCommitMs();
+    }
+
     /// Committed txns whose SIREAD locks are still held, in T_commit order.
     std::deque<std::shared_ptr<Transaction>> committed_txns_;
 };
