@@ -6,22 +6,28 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import translator_input
 
-SELECT_FOR_UPDATE_FLAG = "--select-for-update"
+# Flag -> (select_mode, output set suffix).
+SELECT_MODE_FLAGS = {
+    "--select-for-key-share": ("FOR_KEY_SHARE", "_SELECT_FOR_KEY_SHARE"),
+    "--select-for-update": ("FOR_UPDATE", "_SELECT_FOR_UPDATE"),
+}
 
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
 
-    # Every read becomes SELECT ... FOR UPDATE, written to its own set.
+    # Every read becomes SELECT ... FOR KEY SHARE / FOR UPDATE, written to its own set.
     extra_args = sys.argv[2:]
+    options = " or ".join(SELECT_MODE_FLAGS)
     for arg in extra_args:
-        if arg != SELECT_FOR_UPDATE_FLAG:
-            print(f"Error: unknown option '{arg}'. The only option is {SELECT_FOR_UPDATE_FLAG}.")
+        if arg not in SELECT_MODE_FLAGS:
+            print(f"Error: unknown option '{arg}'. The only options are {options}.")
             sys.exit(1)
-    select_all_for_update = SELECT_FOR_UPDATE_FLAG in extra_args
-    output_name = "HOT_COLD_SIMPLE_WORKLOAD_MRR"
-    if select_all_for_update:
-        output_name += "_SELECT_FOR_UPDATE"
+    if len(extra_args) > 1:
+        print(f"Error: pass at most one of {options}.")
+        sys.exit(1)
+    select_mode, output_suffix = SELECT_MODE_FLAGS[extra_args[0]] if extra_args else (None, "")
+    output_name = "HOT_COLD_SIMPLE_WORKLOAD_MRR" + output_suffix
 
     csv_filepath, wrtt_ms, output_dir = translator_input.resolve_from_phase_latencies(
         sys.argv,
@@ -29,7 +35,7 @@ def main():
         output_parent=os.path.join(project_root, "simulations", "dsql"),
         output_name=output_name,
         usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms",
-        extra_usage=f" [{SELECT_FOR_UPDATE_FLAG}]")
+        extra_usage=f" [{' | '.join(SELECT_MODE_FLAGS)}]")
 
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (pre_commit_decide_ms, post_commit_ms, post_abort_ms)
@@ -165,8 +171,8 @@ def main():
             "categories": categories
         }
         # Only when set, so the default sets stay byte-identical.
-        if select_all_for_update:
-            dsql_workload["select_all_for_update"] = True
+        if select_mode:
+            dsql_workload["select_mode"] = select_mode
 
         out_path = os.path.join(output_dir, w_file)
         with open(out_path, "w", encoding="utf-8") as f:

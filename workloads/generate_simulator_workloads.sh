@@ -16,14 +16,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # translator takes: "phases" for the ones that read a phase-latency CSV and therefore need the
 # directory holding it, "wrtt" for SSI and Sunstorm, which build their latencies from the workload
 # alone and need only the value. <extra> is appended after that -- SSI appears twice, once per
-# in-database retry budget, and DSQL once more with every read FOR UPDATE, because each produces a
-# genuinely different workload set.
+# in-database retry budget, and DSQL once more per select mode (every read FOR KEY SHARE, or
+# FOR UPDATE), because each produces a genuinely different workload set.
 # Every spelling produces the same <set>_WRTT<value>ms output naming.
 TRANSLATORS=(
     "HOT_COLD_Simple_Workload_MRR:generate_2pl_workloads.py:phases"
     "HOT_COLD_Simple_Workload_MRR:generate_2pl_singleregion_workloads.py:phases"
     "HOT_COLD_Simple_Workload_MRR:generate_cockroach_simulator_workloads.py:phases"
     "HOT_COLD_Simple_Workload_MRR:generate_dsql_simulator_workloads.py:phases"
+    "HOT_COLD_Simple_Workload_MRR:generate_dsql_simulator_workloads.py:phases:--select-for-key-share"
     "HOT_COLD_Simple_Workload_MRR:generate_dsql_simulator_workloads.py:phases:--select-for-update"
     "HOT_COLD_Simple_Workload_SRR:generate_2pl_workloads.py:phases"
     "HOT_COLD_Simple_Workload_SRR:generate_cockroach_simulator_workloads.py:phases"
