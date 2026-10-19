@@ -56,6 +56,10 @@ struct Transaction {
     int attempt_count{1};
 
     std::unordered_set<std::shared_ptr<Transaction>> in_RW_conflicts;
+    /// Set once a writer this txn has an rw-antidependency to (this -> writer) commits while this
+    /// txn is still ACTIVE or PREPARED: the writer's in_RW_conflicts is cleared then, so this is
+    /// all that remains of the edge.
+    bool has_rw_conflict_out_to_committed{false};
 
     Transaction() = default;
     Transaction(TxnId id,

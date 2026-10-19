@@ -267,6 +267,7 @@ public:
                         txn->status = TxnStatus::COMMITTED;
                         txn->t_commit_ms = current_time_;
                         txn->end_timestamp = current_time_;
+                        ssi_manager.FlagReadersOfCommittedWriter(txn);
                         txn->in_RW_conflicts.clear();
                         ssi_manager.releaseLocksOnCommit(txn);
 

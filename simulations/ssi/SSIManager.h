@@ -60,6 +60,16 @@ public:
         }
     }
 
+    /// On commit of @p writer: flags its live readers, whose rw-antidependency to it would
+    /// otherwise be lost when its in_RW_conflicts is cleared.
+    void FlagReadersOfCommittedWriter(const std::shared_ptr<Transaction>& writer) {
+        for (const auto& reader : writer->in_RW_conflicts) {
+            if (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED) {
+                reader->has_rw_conflict_out_to_committed = true;
+            }
+        }
+    }
+
     /// Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or
     /// will start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
     void CleanupSireadLocks(double t_ms) {
