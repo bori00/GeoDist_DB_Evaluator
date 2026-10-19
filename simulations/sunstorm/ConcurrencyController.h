@@ -106,6 +106,7 @@ public:
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
             txn->status_known_to_region[r] = TxnStatus::COMMITTED;
         }
+        FlagReadersOfCommittedWriter(txn);
         releaseLocksOnCommit(txn);
     }
 
@@ -140,6 +141,18 @@ public:
 private:
     /// Committed txns whose SIREAD locks are still held, in T_commit order.
     std::deque<std::shared_ptr<Transaction>> committed_txns_;
+
+    /// On commit of @p writer: flags, per region, its readers still ACTIVE or PREPARED there.
+    void FlagReadersOfCommittedWriter(const std::shared_ptr<Transaction>& writer) {
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            for (const auto& reader : writer->in_RW_conflicts[r]) {
+                const TxnStatus status = reader->status_known_to_region[r];
+                if (status == TxnStatus::ACTIVE || status == TxnStatus::PREPARED) {
+                    reader->has_rw_conflict_out_to_committed[r] = true;
+                }
+            }
+        }
+    }
 
     /// Drops @p txn from both sides of every conflict edge it is part of.
     ///
