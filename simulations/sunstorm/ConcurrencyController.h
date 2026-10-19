@@ -143,16 +143,28 @@ public:
     }
 
 private:
+    /// Whether the new edge @p t1 -> @p t2 in @p region_id completes a dangerous structure
+    /// t1 -> t2 -> T3 whose T3 committed first: t2 has an out-conflict there to a committed T3,
+    /// and t1 has not committed strictly before it. A T_commit tie counts as dangerous.
+    static bool CompletesDangerousStructureWithCommittedT3(const Transaction& t1, const Transaction& t2,
+                                                           uint32_t region_id) {
+        const auto& t3_commit_ms = t2.earliest_out_conflict_commit_ms[region_id];
+        if (!t3_commit_ms) return false;
+        return t1.status_known_to_region[region_id] != TxnStatus::COMMITTED || *t3_commit_ms <= t1.TCommitMs();
+    }
+
     /// Committed txns whose SIREAD locks are still held, in T_commit order.
     std::deque<std::shared_ptr<Transaction>> committed_txns_;
 
-    /// On commit of @p writer: flags, per region, its readers still ACTIVE or PREPARED there.
+    /// On commit of @p writer: records its T_commit, per region, on its readers still ACTIVE or
+    /// PREPARED there.
     void FlagReadersOfCommittedWriter(const std::shared_ptr<Transaction>& writer) {
         for (uint32_t r = 0; r < num_regions; ++r) {
             for (const auto& reader : writer->in_RW_conflicts[r]) {
                 const TxnStatus status = reader->status_known_to_region[r];
                 if (status == TxnStatus::ACTIVE || status == TxnStatus::PREPARED) {
-                    reader->has_rw_conflict_out_to_committed[r] = true;
+                    auto& earliest = reader->earliest_out_conflict_commit_ms[r];
+                    earliest = earliest ? std::min(*earliest, writer->TCommitMs()) : writer->TCommitMs();
                 }
             }
         }
@@ -395,7 +407,7 @@ private:
     }
 
     /// Registers txn's reads in @p region_id. Aborts txn there on an edge txn -> writer whose
-    /// writer is flagged has_rw_conflict_out_to_committed. @return false if it aborted txn.
+    /// writer already has an rw-antidependency to a committed txn there. @return false if it aborted txn.
     bool RegisterReadAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id,
                              AbortMap& aborted_txns_map) {
         for (const auto& key : txn->read_keys) {
@@ -418,7 +430,7 @@ private:
                 } else if (writer != txn) {
                     writer->in_RW_conflicts[key.region].insert(txn);
                     txn->out_RW_conflicts[key.region].insert(writer);
-                    if (writer->has_rw_conflict_out_to_committed[key.region]) {
+                    if (CompletesDangerousStructureWithCommittedT3(*txn, *writer, key.region)) {
                         abortTxnInRegion(txn, aborted_txns_map, region_id);
                         return false;
                     }
@@ -433,7 +445,8 @@ private:
     }
 
     /// Registers txn's writes in @p region_id. Aborts txn there on an edge reader -> txn if txn
-    /// is flagged has_rw_conflict_out_to_committed there. @return false if it aborted txn.
+    /// already has an rw-antidependency to a committed txn there, unless the reader committed
+    /// strictly before it. @return false if it aborted txn.
     bool RegisterWriteAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id,
                               AbortMap& aborted_txns_map) {
         for (const auto& key : txn->write_keys) {
@@ -458,7 +471,7 @@ private:
                 } else if (reader != txn) {
                     txn->in_RW_conflicts[key.region].insert(reader);
                     reader->out_RW_conflicts[key.region].insert(txn);
-                    if (txn->has_rw_conflict_out_to_committed[key.region]) {
+                    if (CompletesDangerousStructureWithCommittedT3(*reader, *txn, key.region)) {
                         abortTxnInRegion(txn, aborted_txns_map, region_id);
                         return false;
                     }
