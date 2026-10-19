@@ -57,8 +57,8 @@ struct Transaction {
 
     std::unordered_set<std::shared_ptr<Transaction>> in_RW_conflicts;
     /// Earliest T_commit of a writer this txn has an rw-antidependency to (this -> writer) that
-    /// committed while this txn was still ACTIVE or PREPARED: the writer's in_RW_conflicts is
-    /// cleared then, so this is all that remains of the edge.
+    /// prepared while this txn was still ACTIVE or PREPARED. Recorded at the writer's prepare,
+    /// as PREPARED always commits.
     std::optional<double> earliest_out_conflict_commit_ms;
 
     Transaction() = default;

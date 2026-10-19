@@ -68,17 +68,6 @@ public:
         }
     }
 
-    /// On commit of @p writer: records its T_commit on its live readers, whose rw-antidependency
-    /// to it would otherwise be lost when its in_RW_conflicts is cleared.
-    void FlagReadersOfCommittedWriter(const std::shared_ptr<Transaction>& writer) {
-        for (const auto& reader : writer->in_RW_conflicts) {
-            if (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED) {
-                auto& earliest = reader->earliest_out_conflict_commit_ms;
-                earliest = earliest ? std::min(*earliest, writer->TCommitMs()) : writer->TCommitMs();
-            }
-        }
-    }
-
     /// Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or
     /// will start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
     void CleanupSireadLocks(double t_ms) {
@@ -257,15 +246,28 @@ public:
             lock_table[key].last_write_timestamp = commit_time_ms;
         }
 
+        FlagReadersOfPreparedWriter(txn, commit_time_ms);
         txn->status = TxnStatus::PREPARED;
         txn->is_aborted = false;
         return aborted_txns;
     }
 
 private:
+    /// On prepare of @p writer, which then commits at @p t_commit_ms for sure: records that
+    /// T_commit on its live readers. An edge reader -> writer registered from now on escapes
+    /// the writer's own check, which has just run.
+    void FlagReadersOfPreparedWriter(const std::shared_ptr<Transaction>& writer, double t_commit_ms) {
+        for (const auto& reader : writer->in_RW_conflicts) {
+            if (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED) {
+                auto& earliest = reader->earliest_out_conflict_commit_ms;
+                earliest = earliest ? std::min(*earliest, t_commit_ms) : t_commit_ms;
+            }
+        }
+    }
+
     /// Whether the new edge @p t1 -> @p t2 completes a dangerous structure t1 -> t2 -> T3 whose
-    /// T3 committed first: t2 has an out-conflict to a committed T3, and t1 has not committed
-    /// strictly before it. A T_commit tie counts as dangerous.
+    /// T3 commits first: t2 has an out-conflict to a prepared or committed T3, and t1 has not
+    /// committed strictly before T3's T_commit. A T_commit tie counts as dangerous.
     static bool CompletesDangerousStructureWithCommittedT3(const Transaction& t1, const Transaction& t2) {
         if (!t2.earliest_out_conflict_commit_ms) return false;
         return t1.status != TxnStatus::COMMITTED || *t2.earliest_out_conflict_commit_ms <= t1.TCommitMs();
