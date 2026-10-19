@@ -27,6 +27,14 @@ public:
         }
     }
 
+    /// Aborts @p txn: marks it ABORTED and drops its conflicts and locks. The caller schedules its retry.
+    void AbortTxn(const std::shared_ptr<Transaction>& txn) {
+        txn->status = TxnStatus::ABORTED;
+        txn->is_aborted = true;
+        txn->in_RW_conflicts.clear();
+        releaseLocksOnAbort(txn);
+    }
+
     /// On abort: the txn's reads and writes stop mattering at once.
     void releaseLocksOnAbort(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->read_keys) {
@@ -83,6 +91,8 @@ public:
         }
     }
 
+    /// Registers txn's reads. Aborts txn on an edge txn -> writer whose writer is flagged
+    /// has_rw_conflict_out_to_committed.
     void readRequest(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
         txn->t_start_ms = t_now_ms;
 
@@ -100,6 +110,10 @@ public:
                     inactive_writers++;
                 } else if (writer != txn) {
                     writer->in_RW_conflicts.insert(txn);
+                    if (writer->has_rw_conflict_out_to_committed) {
+                        AbortTxn(txn);
+                        return;
+                    }
                 }
             }
 
@@ -109,6 +123,8 @@ public:
         }
     }
 
+    /// Registers txn's writes. Aborts txn on an edge reader -> txn if txn is flagged
+    /// has_rw_conflict_out_to_committed.
     void writeRequest(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->write_keys) {
             auto& lock_data = lock_table[key];
@@ -126,6 +142,10 @@ public:
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
+                    if (txn->has_rw_conflict_out_to_committed) {
+                        AbortTxn(txn);
+                        return;
+                    }
                 }
             }
 
@@ -180,10 +200,7 @@ public:
         // txn alone, which resolves the structures txn was in, so no victim of
         // the rw check is touched.
         if (HasLostWriteRace(txn)) {
-            txn->status = TxnStatus::ABORTED;
-            txn->is_aborted = true;
-            txn->in_RW_conflicts.clear();
-            releaseLocksOnAbort(txn);
+            AbortTxn(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -217,10 +234,7 @@ public:
         // If txn aborts itself, stop there: that resolves the dangerous
         // structures txn participated in, so the other victims are left alone.
         if (prepared_conflict) {
-            txn->status = TxnStatus::ABORTED;
-            txn->is_aborted = true;
-            txn->in_RW_conflicts.clear();
-            releaseLocksOnAbort(txn);
+            AbortTxn(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -231,10 +245,7 @@ public:
         std::sort(victims.begin(), victims.end(), AttemptLess{});
 
         for (const auto& b : victims) {
-            b->status = TxnStatus::ABORTED;
-            b->is_aborted = true;
-            b->in_RW_conflicts.clear();
-            releaseLocksOnAbort(b);
+            AbortTxn(b);
             aborted_txns.push_back(b);
         }
 
