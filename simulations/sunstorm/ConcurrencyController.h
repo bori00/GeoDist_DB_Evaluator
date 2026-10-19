@@ -34,13 +34,17 @@ public:
         }
     }
 
-    void RequestRead_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+    AbortMap RequestRead_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+        AbortMap aborted_txns_map;
         ReadSnapshot(txn, t_now_ms);
-        RegisterReadAttempt(txn, t_now_ms, txn->home_region_id);
+        RegisterReadAttempt(txn, t_now_ms, txn->home_region_id, aborted_txns_map);
+        return aborted_txns_map;
     }
 
-    void RequestWrite_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
-        RegisterWriteAttempt(txn, t_now_ms, txn->home_region_id);
+    AbortMap RequestWrite_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms = 0.0) {
+        AbortMap aborted_txns_map;
+        RegisterWriteAttempt(txn, t_now_ms, txn->home_region_id, aborted_txns_map);
+        return aborted_txns_map;
     }
 
     AbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
@@ -224,8 +228,10 @@ private:
                                    uint32_t region_id,
                                    double t_now_ms,
                                    AbortMap& aborted_txns_map) {
-        RegisterReadAttempt(txn, t_now_ms, region_id);
-        RegisterWriteAttempt(txn, t_now_ms, region_id);
+        if (!RegisterReadAttempt(txn, t_now_ms, region_id, aborted_txns_map) ||
+            !RegisterWriteAttempt(txn, t_now_ms, region_id, aborted_txns_map)) {
+            return;
+        }
 
         if (!VerifyValidAsyncSnapshotPerRegion(txn, region_id) ||
             !VerifyValidSIWritePerRegion(txn, region_id)) {
@@ -388,7 +394,10 @@ private:
         return aborted_txns_map;
     }
 
-    void RegisterReadAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id) {
+    /// Registers txn's reads in @p region_id. Aborts txn there on an edge txn -> writer whose
+    /// writer is flagged has_rw_conflict_out_to_committed. @return false if it aborted txn.
+    bool RegisterReadAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id,
+                             AbortMap& aborted_txns_map) {
         for (const auto& key : txn->read_keys) {
             if (key.region != region_id) {
                 continue;
@@ -409,6 +418,10 @@ private:
                 } else if (writer != txn) {
                     writer->in_RW_conflicts[key.region].insert(txn);
                     txn->out_RW_conflicts[key.region].insert(writer);
+                    if (writer->has_rw_conflict_out_to_committed[key.region]) {
+                        abortTxnInRegion(txn, aborted_txns_map, region_id);
+                        return false;
+                    }
                 }
             }
 
@@ -416,9 +429,13 @@ private:
                 lock_data.cleanupWritersLocal();
             }
         }
+        return true;
     }
 
-    void RegisterWriteAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id) {
+    /// Registers txn's writes in @p region_id. Aborts txn there on an edge reader -> txn if txn
+    /// is flagged has_rw_conflict_out_to_committed there. @return false if it aborted txn.
+    bool RegisterWriteAttempt(const std::shared_ptr<Transaction>& txn, double t_now_ms, uint32_t region_id,
+                              AbortMap& aborted_txns_map) {
         for (const auto& key : txn->write_keys) {
             if (key.region != region_id) {
                 continue;
@@ -441,6 +458,10 @@ private:
                 } else if (reader != txn) {
                     txn->in_RW_conflicts[key.region].insert(reader);
                     reader->out_RW_conflicts[key.region].insert(txn);
+                    if (txn->has_rw_conflict_out_to_committed[key.region]) {
+                        abortTxnInRegion(txn, aborted_txns_map, region_id);
+                        return false;
+                    }
                 }
             }
 
@@ -448,6 +469,7 @@ private:
                 lock_data.cleanupReadersLocal();
             }
         }
+        return true;
     }
 
     void ReadSnapshot(const std::shared_ptr<Transaction>& txn, double t_now_ms) {

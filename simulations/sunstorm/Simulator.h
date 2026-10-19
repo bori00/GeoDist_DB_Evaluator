@@ -249,10 +249,11 @@ public:
 
                 case EventType::RequestRead_Local: {
                     auto txn = event.txn;
-                    cc.RequestRead_Local(txn, current_time_);
+                    auto aborted_txns_map = cc.RequestRead_Local(txn, current_time_);
                     active_txns_.Add(txn, txn->EarliestTStartMs());
+                    ProcessAbortedTransactions(aborted_txns_map);
 
-                    if (txn->status != TxnStatus::ABORTED) {
+                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
                         // Read part is 0 for a single-region write-only txn.
                         double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
                         events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
@@ -262,9 +263,10 @@ public:
 
                 case EventType::RequestWrite_Local: {
                     auto txn = event.txn;
-                    cc.RequestWrite_Local(txn, current_time_);
+                    auto aborted_txns_map = cc.RequestWrite_Local(txn, current_time_);
+                    ProcessAbortedTransactions(aborted_txns_map);
 
-                    if (txn->status != TxnStatus::ABORTED) {
+                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
                         events_.push(Event{current_time_ + 1.0, EventType::RequestCommit_Local, txn});
                     }
                     break;
