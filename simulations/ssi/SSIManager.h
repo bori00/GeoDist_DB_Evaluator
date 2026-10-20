@@ -27,6 +27,14 @@ public:
         }
     }
 
+    /// Aborts @p txn: marks it ABORTED and drops its conflicts and locks. The caller schedules its retry.
+    void AbortTxn(const std::shared_ptr<Transaction>& txn) {
+        txn->status = TxnStatus::ABORTED;
+        txn->is_aborted = true;
+        txn->in_RW_conflicts.clear();
+        releaseLocksOnAbort(txn);
+    }
+
     /// On abort: the txn's reads and writes stop mattering at once.
     void releaseLocksOnAbort(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->read_keys) {
@@ -73,6 +81,8 @@ public:
         }
     }
 
+    /// Registers txn's reads. Aborts txn on an edge txn -> writer whose writer already has an
+    /// rw-antidependency to a committed txn.
     void readRequest(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
         txn->t_start_ms = t_now_ms;
 
@@ -90,6 +100,10 @@ public:
                     inactive_writers++;
                 } else if (writer != txn) {
                     writer->in_RW_conflicts.insert(txn);
+                    if (CompletesDangerousStructureWithCommittedT3(*txn, *writer)) {
+                        AbortTxn(txn);
+                        return;
+                    }
                 }
             }
 
@@ -99,6 +113,8 @@ public:
         }
     }
 
+    /// Registers txn's writes. Aborts txn on an edge reader -> txn if txn already has an
+    /// rw-antidependency to a committed txn, unless the reader committed strictly before it.
     void writeRequest(const std::shared_ptr<Transaction>& txn) {
         for (const auto& key : txn->write_keys) {
             auto& lock_data = lock_table[key];
@@ -116,6 +132,10 @@ public:
                     inactive_readers++;
                 } else if (reader != txn) {
                     txn->in_RW_conflicts.insert(reader);
+                    if (CompletesDangerousStructureWithCommittedT3(*reader, *txn)) {
+                        AbortTxn(txn);
+                        return;
+                    }
                 }
             }
 
@@ -170,10 +190,7 @@ public:
         // txn alone, which resolves the structures txn was in, so no victim of
         // the rw check is touched.
         if (HasLostWriteRace(txn)) {
-            txn->status = TxnStatus::ABORTED;
-            txn->is_aborted = true;
-            txn->in_RW_conflicts.clear();
-            releaseLocksOnAbort(txn);
+            AbortTxn(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -207,10 +224,7 @@ public:
         // If txn aborts itself, stop there: that resolves the dangerous
         // structures txn participated in, so the other victims are left alone.
         if (prepared_conflict) {
-            txn->status = TxnStatus::ABORTED;
-            txn->is_aborted = true;
-            txn->in_RW_conflicts.clear();
-            releaseLocksOnAbort(txn);
+            AbortTxn(txn);
             aborted_txns.push_back(txn);
             return aborted_txns;
         }
@@ -221,10 +235,7 @@ public:
         std::sort(victims.begin(), victims.end(), AttemptLess{});
 
         for (const auto& b : victims) {
-            b->status = TxnStatus::ABORTED;
-            b->is_aborted = true;
-            b->in_RW_conflicts.clear();
-            releaseLocksOnAbort(b);
+            AbortTxn(b);
             aborted_txns.push_back(b);
         }
 
@@ -235,12 +246,33 @@ public:
             lock_table[key].last_write_timestamp = commit_time_ms;
         }
 
+        FlagReadersOfPreparedWriter(txn, commit_time_ms);
         txn->status = TxnStatus::PREPARED;
         txn->is_aborted = false;
         return aborted_txns;
     }
 
 private:
+    /// On prepare of @p writer, which then commits at @p t_commit_ms for sure: records that
+    /// T_commit on its live readers. An edge reader -> writer registered from now on escapes
+    /// the writer's own check, which has just run.
+    void FlagReadersOfPreparedWriter(const std::shared_ptr<Transaction>& writer, double t_commit_ms) {
+        for (const auto& reader : writer->in_RW_conflicts) {
+            if (reader->status == TxnStatus::ACTIVE || reader->status == TxnStatus::PREPARED) {
+                auto& earliest = reader->earliest_out_conflict_commit_ms;
+                earliest = earliest ? std::min(*earliest, t_commit_ms) : t_commit_ms;
+            }
+        }
+    }
+
+    /// Whether the new edge @p t1 -> @p t2 completes a dangerous structure t1 -> t2 -> T3 whose
+    /// T3 commits first: t2 has an out-conflict to a prepared or committed T3, and t1 has not
+    /// committed strictly before T3's T_commit. A T_commit tie counts as dangerous.
+    static bool CompletesDangerousStructureWithCommittedT3(const Transaction& t1, const Transaction& t2) {
+        if (!t2.earliest_out_conflict_commit_ms) return false;
+        return t1.status != TxnStatus::COMMITTED || *t2.earliest_out_conflict_commit_ms <= t1.TCommitMs();
+    }
+
     /// Committed txns whose SIREAD locks are still held, in T_commit order.
     std::deque<std::shared_ptr<Transaction>> committed_txns_;
 };

@@ -225,7 +225,9 @@ public:
                     ssi_manager.readRequest(txn, current_time_);
                     active_txns_.Add(txn, txn->TStartMs());
 
-                    if (txn->status != TxnStatus::ABORTED) {
+                    if (txn->status == TxnStatus::ABORTED) {
+                        ScheduleRetry(txn);
+                    } else {
                         // Read part is 0 for a write-only txn.
                         double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
                         events_.push(Event{current_time_ + delay, EventType::WriteLocksPhase, txn});
@@ -237,7 +239,9 @@ public:
                     auto txn = event.txn;
                     ssi_manager.writeRequest(txn);
 
-                    if (txn->status != TxnStatus::ABORTED) {
+                    if (txn->status == TxnStatus::ABORTED) {
+                        ScheduleRetry(txn);
+                    } else {
                         events_.push(Event{current_time_ + 1.0, EventType::CommitPhase, txn});
                     }
                     break;

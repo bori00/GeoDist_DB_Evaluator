@@ -49,6 +49,9 @@ struct Transaction {
     std::optional<double> t_commit_ms;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> in_RW_conflicts;
     std::vector<std::unordered_set<std::shared_ptr<Transaction>>> out_RW_conflicts;
+    /// Per region: earliest T_commit of a writer this txn has an rw-antidependency to there
+    /// (this -> writer) that committed while this txn was still ACTIVE or PREPARED in that region.
+    std::vector<std::optional<double>> earliest_out_conflict_commit_ms;
 
     double original_start_time_ms{0.0};
     /// T_start in @p region_id. @throws std::runtime_error before the snapshot is taken.
@@ -106,6 +109,7 @@ struct Transaction {
           write_keys(std::move(w_keys)),
           in_RW_conflicts(num_regions),
           out_RW_conflicts(num_regions),
+          earliest_out_conflict_commit_ms(num_regions),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
           attempt_count(1) {
