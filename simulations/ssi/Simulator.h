@@ -15,23 +15,25 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "LatencyCalculator.h"
 #include "SSIManager.h"
+#include "SimulationResult.h"
 #include "Workload.h"
 
+#include "simulations/core/convergence/ConvergenceDriver.h"
 #include "simulations/core/core/ActiveTxnsByTStart.h"
-#include "simulations/core/core/FamilyBSimulatorBase.h"
+#include "simulations/core/core/TxnSummary.h"
 
-#include "simulations/core/utils/DataPoint.h"
 #include "simulations/core/utils/SimulationStatus.h"
-#include "simulations/core/utils/TrendAnalysis.h"
 
-// DataPoint and the trend-analysis helpers used to be defined here, duplicated
-// verbatim across all five simulators. They now live in sim_core/utils/.
-// These using-declarations keep the unqualified call sites in this file unchanged.
-using sim_core::DataPoint;
-using sim_core::aggregate_into_time_buckets;
-using sim_core::is_significantly_increasing_time_aware;
+// A transaction-list simulator, like 2PL, Cockroach and DSQL: latency is measured end to end,
+// retries included, from the first attempt's start at the client, and runs stop on
+// sim_core::ConvergenceDriver's criteria. The list holds a sim_core::TxnSummary per transaction,
+// not the transaction itself.
+//
+// The database runs in one region; clients are spread uniformly over the workload's regions, and
+// a remote client pays half a WRTT each way per client attempt. An aborted attempt is retried
+// inside the database up to max_attempts_in_db times per client attempt, after which the
+// rejection goes back to the client, which resubmits.
 
 enum class EventType {
     TxnArrival,
@@ -59,112 +61,67 @@ struct EventPriorityCompare {
 
 
 
-// SimulationStatus was one of three identical enums; the canonical
-// definition now lives in sim_core/utils/SimulationStatus.h. The alias and
-// forwarding function keep every existing call site in this file unchanged.
-using sim_core::AttemptRecord;
-using sim_core::AttemptStat;
-
 using SimulationStatus = sim_core::SimulationStatus;
 
 
 static constexpr double kMaxSimulationTimeMs = 80000.0;
 
-class Simulator : public sim_core::FamilyBSimulatorBase<Simulator, Workload> {
+class Simulator : public sim_core::ConvergenceDriver<Simulator> {
 public:
+    using SummaryPtr = std::unique_ptr<sim_core::TxnSummary>;
+
+    static constexpr double kAbortRateSaturationIntervalMs = 1000.0;
+    static constexpr double kAbortRateSaturationCheckIntervalMs = 500.0;
+    static constexpr double kStabilityWindowMs = 5000.0;
+    static constexpr double kStabilityCheckIntervalMs = 1000.0;
+
+    const Workload& workload;
     SSIManager ssi_manager;
     const double max_simulation_time_ms;
 
     Simulator(const Workload& wl)
-        : sim_core::FamilyBSimulatorBase<Simulator, Workload>(wl), ssi_manager(wl.db),
+        : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
+          workload(wl), ssi_manager(wl.db),
           max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)) {}
 
-
-    double GetUnfinishedAttempt1TimespanEnd() const {
-        while (!initial_txns_.empty() &&
-               attempt1_finished_txn_ids_.find(initial_txns_.front().first) != attempt1_finished_txn_ids_.end()) {
-            attempt1_finished_txn_ids_.erase(initial_txns_.front().first);
-            initial_txns_.pop_front();
+    /// The run's time limit: at least @p floor_ms, room for 1000 requested transactions, and room
+    /// for the rarest category to reach min_txns_stability three times over -- the same margin
+    /// 2PL uses. Without the last term a rare category cannot converge before the run is cut off.
+    double MaxSimulationTimeMs(const Workload& wl, double floor_ms) const {
+        double tps = wl.kTxnPerSecond;
+        if (tps <= 0.0) return floor_ms;
+        double limit = std::max((1000.0 / tps) * 1000.0, floor_ms);
+        double min_weight = 1.0;
+        for (const auto& [category, weight] : wl.categories) {
+            if (weight > 0.0 && weight < min_weight) min_weight = weight;
         }
-
-        if (!initial_txns_.empty()) {
-            std::cout << "Fist unfinished " << initial_txns_.front().second << std::endl;
-            return initial_txns_.front().second - 1.0;
-        }
-
-        return current_time_;
+        double rarest_ms = (convergence_config().min_txns_stability * 3.0) / (min_weight * tps) * 1000.0;
+        return std::max(limit, rarest_ms);
     }
 
+    /// No lock queues, so there is nothing to sample.
+    void EnableWaitingQueueSampling() {}
 
+    SimulationStatus GetStatus() const { return status_; }
+    double GetCurrentTime() const { return current_time_; }
 
+    // Accessors used by sim_core::ConvergenceDriver. Latency runs from the first attempt's start.
+    double ConvCurrentTime() const { return current_time_; }
+    const std::vector<SummaryPtr>& ConvTransactions() const { return transactions_; }
+    static double ConvRefStart(const SummaryPtr& txn) { return txn->original_start_time_ms; }
+    static bool ConvIsAborted(const SummaryPtr& txn) { return txn->is_aborted; }
+    size_t ConvNumCategories() const { return workload.categories.size(); }
+    double ConvCategoryWeight(size_t i) const { return workload.categories[i].second; }
+    double ConvTargetTxnPerSecond() const { return workload.kTxnPerSecond; }
 
-
-
-    bool ExportAbortRatesCsv(const std::string& csv_filepath) const {
-        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
-        std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) {
-            std::cerr << "Failed to open abort rates CSV file for writing: " << csv_filepath << std::endl;
-            return false;
-        }
-
-        if (needs_header) {
-            file << "workload,txn_index,attempt,abort_probability\n";
-        }
-
-        auto stats = ComputeAttemptAbortRates();
-        for (const auto& stat : stats) {
-            file << workload.name << ","
-                 << stat.category_index << ","
-                 << stat.attempt_count << ","
-                 << stat.abort_rate << "\n";
-        }
-
-        file.close();
-        return true;
-    }
-
-    std::vector<OverallLatencyResult> ComputeOverallLatencies() const {
-        return LatencyCalculator::CalculateWorkloadLatencies(
-            workload, FirstAttemptAbortRates(), LatencyIsUnbounded());
-    }
-
-    bool ExportLatenciesCsv(const std::string& filepath) const {
-        auto latencies = ComputeOverallLatencies();
-        return LatencyCalculator::ExportLatenciesCsv(filepath, workload.name, latencies);
-    }
-
-    bool ExportStatusCsv(const std::string& csv_filepath) const {
-        bool needs_header = !std::filesystem::exists(csv_filepath) || std::filesystem::file_size(csv_filepath) == 0;
-        std::ofstream file(csv_filepath, std::ios::app);
-        if (!file.is_open()) {
-            std::cerr << "Failed to open status CSV file for writing: " << csv_filepath << std::endl;
-            return false;
-        }
-
-        if (needs_header) {
-            file << "workload,status\n";
-        }
-
-        file << workload.name << "," << sim_core::SimulationStatusToString(status_) << "\n";
-
-        file.close();
-        return true;
-    }
-
-
-    void Run() {
+    SimulationResult Run() {
         current_time_ = 0.0;
-        converged_t_start_ = 0.0;
-        converged_t_end_ = 0.0;
-        saturated_t_start_ = 0.0;
-        saturated_t_end_ = 0.0;
-        throughput_unfulfilled_t_start_ = 0.0;
-        throughput_unfulfilled_t_end_ = 0.0;
+        t_start_ = 0.0;
+        t_end_ = 0.0;
         status_ = SimulationStatus::NOT_CONVERGED;
-        initial_txns_.clear();
-        attempt1_finished_txn_ids_.clear();
-        attempt_records_.clear();
+        transactions_.clear();
+        slot_of_txn_.clear();
+        total_aborts_count_ = 0;
         active_txns_.Clear();
 
         while (!events_.empty()) {
@@ -204,7 +161,7 @@ public:
                     const bool ro_stream = event.type == EventType::RoTxnArrival;
                     auto txn = std::make_shared<Transaction>(
                         ro_stream ? workload.GetNextRoTxn(current_time_) : workload.GetNextTxn(current_time_));
-                    initial_txns_.push_back({txn->txn_id, txn->original_start_time_ms});
+                    AddSummary(*txn);
 
                     const double tps = ro_stream ? workload.streams().RoTxnPerSecond()
                                                  : workload.streams().RwTxnPerSecond();
@@ -214,9 +171,10 @@ public:
                         events_.push(Event{next_arrival, event.type, nullptr});
                     }
 
-                    // 0 for a write-only txn.
+                    // 0 for a write-only txn. The request first travels from the client.
                     double half_read_time = workload.ReadTimeMs(*txn) / 2.0;
-                    events_.push(Event{current_time_ + half_read_time, EventType::ReadLocksPhase, txn});
+                    events_.push(Event{current_time_ + workload.ClientOneWayMs(*txn) + half_read_time,
+                                       EventType::ReadLocksPhase, txn});
                     break;
                 }
 
@@ -270,21 +228,11 @@ public:
                     if (txn->status == TxnStatus::PREPARED) {
                         txn->status = TxnStatus::COMMITTED;
                         txn->t_commit_ms = current_time_;
-                        txn->end_timestamp = current_time_;
+                        // The client sees the commit after its one-way trip back.
+                        txn->end_timestamp = current_time_ + workload.ClientOneWayMs(*txn);
+                        SummaryOf(*txn).end_timestamp = txn->end_timestamp;
                         txn->in_RW_conflicts.clear();
                         ssi_manager.releaseLocksOnCommit(txn);
-
-                        if (txn->attempt_count == 1) {
-                            attempt1_finished_txn_ids_.insert(txn->txn_id);
-                        }
-
-                        attempt_records_.push_back(AttemptRecord{
-                            txn->start_timestamp,
-                            current_time_,
-                            txn->category_index,
-                            txn->attempt_count,
-                            false
-                        });
                     }
                     break;
                 }
@@ -299,10 +247,12 @@ public:
                         ab->write_keys,
                         current_time_,
                         ab->category_index,
-                        ab->original_start_time_ms
+                        ab->original_start_time_ms,
+                        ab->client_region_id,
+                        ab->attempt_count + 1
                     );
-                    new_txn->attempt_count = ab->attempt_count + 1;
-
+                    // The summary moves on to the retry, so it always describes the latest attempt.
+                    SummaryOf(*new_txn).attempt_count = new_txn->attempt_count;
 
                     // 0 for a write-only txn.
                     double half_read_time = workload.ReadTimeMs(*new_txn) / 2.0;
@@ -311,8 +261,13 @@ public:
                 }
 
                 case EventType::AbortRateSaturationCheck: {
-                    if (CheckAbortRateSaturation()) {
+                    // Over the last window before t_resolved.
+                    double t_res = GetTResolvedUpTo();
+                    if (t_res >= kAbortRateSaturationIntervalMs &&
+                        CheckAbortRateSaturation(t_res - kAbortRateSaturationIntervalMs, t_res)) {
                         status_ = SimulationStatus::ABORT_SATURATED;
+                        t_start_ = 0.0;
+                        t_end_ = current_time_;
                         break;
                     }
                     double next_check = current_time_ + kAbortRateSaturationCheckIntervalMs;
@@ -321,25 +276,28 @@ public:
                 }
 
                 case EventType::StabilityCheck: {
-                    // TEMPORARY DIAGNOSTIC -- strip before committing.
-                    std::cerr << "[SIM] t=" << current_time_
-                              << " attempts=" << attempt_records_.size()
-                              << " events=" << events_.size() << std::endl;
-                    double tu_t_start = 0.0;
-                    double tu_t_end = 0.0;
-                    if (CheckThroughputUnfulfilled(tu_t_start, tu_t_end)) {
-                        status_ = SimulationStatus::THROUGHPUT_UNFULFILLED;
-                        throughput_unfulfilled_t_start_ = tu_t_start;
-                        throughput_unfulfilled_t_end_ = tu_t_end;
-                        break;
-                    }
-                    double conv_t_start = 0.0;
-                    double conv_t_end = 0.0;
-                    if (CheckConvergence(conv_t_start, conv_t_end)) {
-                        status_ = SimulationStatus::CONVERGED;
-                        converged_t_start_ = conv_t_start;
-                        converged_t_end_ = conv_t_end;
-                        break;
+                    // Stability over the last window before t_completed; throughput over the
+                    // window ending now, the only check that sees a backlog.
+                    double t_comp = GetTCompletedUpTo();
+                    if (t_comp >= 1000.0 + kStabilityWindowMs) {
+                        double stab_start = GetAdjustedTStartForMinTxnCount(
+                            std::max(0.0, t_comp - kStabilityWindowMs), t_comp);
+                        bool has_enough_txns = HasEnoughTxnsPerCategory(
+                            stab_start, t_comp, convergence_config().min_txns_stability);
+                        bool increasing = CheckStabilityTrends(stab_start, t_comp);
+                        bool throughput_met = CheckThroughputMet(kStabilityWindowMs);
+                        if (!throughput_met && CheckThroughputUnfulfilled(kStabilityWindowMs)) {
+                            status_ = SimulationStatus::THROUGHPUT_UNFULFILLED;
+                            t_start_ = stab_start;
+                            t_end_ = t_comp;
+                            break;
+                        }
+                        if (has_enough_txns && !increasing && throughput_met) {
+                            status_ = SimulationStatus::CONVERGED;
+                            t_start_ = stab_start;
+                            t_end_ = t_comp;
+                            break;
+                        }
                     }
                     double next_check = current_time_ + kStabilityCheckIntervalMs;
                     events_.push(Event{next_check, EventType::StabilityCheck, nullptr});
@@ -352,36 +310,79 @@ public:
                 ssi_manager.CleanupSireadLocks(std::min(active_txns_.EarliestTStartMs(), current_time_));
             }
         }
+
+        if (status_ == SimulationStatus::NOT_CONVERGED) {
+            t_end_ = GetTCompletedUpTo();
+            t_start_ = GetAdjustedTStartForMinTxnCount(std::max(0.0, t_end_ - kStabilityWindowMs), t_end_);
+        }
+        return ComputeResult();
     }
 
 private:
-    mutable std::deque<std::pair<TxnId, double>> initial_txns_;
-    mutable std::unordered_set<TxnId> attempt1_finished_txn_ids_;
+    SimulationResult ComputeResult() const {
+        SimulationResult result(current_time_, transactions_.size(),
+                                workload.restart_aborted_txns, t_start_, t_end_,
+                                workload.kTxnPerSecond, workload.categories,
+                                status_ == SimulationStatus::ABORT_SATURATED,
+                                status_ == SimulationStatus::CONVERGED,
+                                status_ == SimulationStatus::THROUGHPUT_UNFULFILLED,
+                                GetTCompletedUpTo(), GetTResolvedUpTo(), total_aborts_count_,
+                                /*deadlock_aborts_count=*/0);
+        for (const auto& summary : transactions_) {
+            result.Record(summary, summary->original_start_time_ms);
+        }
+        result.FinalizeAnalysis();
+        return result;
+    }
+
+    SimulationStatus status_{SimulationStatus::NOT_CONVERGED};
+    double current_time_{0.0};
+    /// The window the results are reported over.
+    double t_start_{0.0};
+    double t_end_{0.0};
+    size_t total_aborts_count_{0};
+
+    /// One entry per transaction, for the whole run: the outcome of its latest attempt. The
+    /// Transaction object itself lives only while events or the SSI manager hold it.
+    std::vector<SummaryPtr> transactions_;
+    std::unordered_map<TxnId, size_t> slot_of_txn_;
+
+    sim_core::TxnSummary& SummaryOf(const Transaction& txn) { return *transactions_[slot_of_txn_.at(txn.txn_id)]; }
+
+    void AddSummary(const Transaction& txn) {
+        slot_of_txn_[txn.txn_id] = transactions_.size();
+        auto summary = std::make_unique<sim_core::TxnSummary>();
+        summary->category_index = txn.category_index;
+        summary->original_start_time_ms = txn.original_start_time_ms;
+        transactions_.push_back(std::move(summary));
+    }
+
     std::priority_queue<Event, std::vector<Event>, EventPriorityCompare> events_;
     /// Every attempt that has taken its snapshot and not finished, by T_start (PR_Siread.md).
     sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
 
+    /// Records @p txn's abort and schedules its retry: in the database after 1 ms while it has
+    /// in-DB attempts left, otherwise back at the client, which pays its round trip to resubmit.
     void ScheduleRetry(const std::shared_ptr<Transaction>& txn) {
         txn->in_RW_conflicts.clear();
         ssi_manager.releaseLocksOnAbort(txn);
-        if (txn->attempt_count == 1) {
-            attempt1_finished_txn_ids_.insert(txn->txn_id);
-        }
-
-        attempt_records_.push_back(AttemptRecord{
-            txn->start_timestamp,
-            current_time_,
-            txn->category_index,
-            txn->attempt_count,
-            true
-        });
-
-        if (!workload.restart_aborted_txns) return;
+        total_aborts_count_++;
 
         txn->status = TxnStatus::ABORTED;
         txn->is_aborted = true;
 
+        if (!workload.restart_aborted_txns) {
+            // Over for good, so no longer in flight: t_completed must be able to pass it.
+            auto& summary = SummaryOf(*txn);
+            summary.is_aborted = true;
+            summary.end_timestamp = current_time_ + workload.ClientOneWayMs(*txn);
+            return;
+        }
+
+        const uint32_t max_in_db = std::max<uint32_t>(workload.db.kMaxAttemptsInDBCount, 1);
+        const bool in_db_attempts_left = (static_cast<uint32_t>(txn->attempt_count) % max_in_db) != 0;
         double retry_time = current_time_ + 1.0;
+        if (!in_db_attempts_left) retry_time += 2.0 * workload.ClientOneWayMs(*txn);
         events_.push(Event{retry_time, EventType::TxnRetryArrival, txn});
     }
 };
