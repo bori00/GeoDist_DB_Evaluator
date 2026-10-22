@@ -31,12 +31,10 @@ target_sources(sim_core INTERFACE
         simulations/core/utils/SimulationStatus.h
         simulations/core/utils/PlotScript.h
         simulations/core/result/SimulationResult.h
-        simulations/core/core/FamilyBSimulatorBase.h
+        simulations/core/core/TxnSummary.h
         simulations/core/batch/BatchCommon.h
-        simulations/core/batch/FamilyBBatchRunner.h
         simulations/core/batch/FamilyABatchRunner.h
         simulations/core/convergence/ConvergenceDriver.h
-        simulations/core/latency/LatencyCalculator.h
         simulations/core/lock/LockUtilisationCalculator.h
         simulations/core/lock/WaitingQueueStats.h
         simulations/core/workload/TxnTableDataAccessPattern.h
@@ -201,7 +199,7 @@ add_executable(ssi_eval_batch
         simulations/ssi/LockData.h
         simulations/ssi/Transaction.h
         simulations/ssi/Workload.h
-        simulations/ssi/LatencyCalculator.h
+        simulations/ssi/SimulationResult.h
         simulations/ssi/Simulator.h)
 
 target_link_libraries(ssi_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
@@ -212,7 +210,7 @@ add_executable(sunstorm_eval_batch
         simulations/sunstorm/ConcurrencyController.h
         simulations/sunstorm/Transaction.h
         simulations/sunstorm/Workload.h
-        simulations/sunstorm/LatencyCalculator.h
+        simulations/sunstorm/SimulationResult.h
         simulations/sunstorm/Simulator.h)
 
 target_link_libraries(sunstorm_eval_batch PRIVATE sim_core PkgConfig::JSONCPP)
@@ -287,14 +285,14 @@ target_link_libraries(reliability_tests
 # instantiated over them, so the wrong copy constructor runs and the tests die on
 # bad_alloc / SIGSEGV. Do not merge these targets until the families are namespaced.
 add_executable(ssi_sim_tests
-        tests/simulators/SSILatencyCalculatorTest.cpp
+        tests/simulators/SSISimulatorTest.cpp
         simulations/ssi/TxnCategory.h
         simulations/ssi/Database.h
         simulations/ssi/SSIManager.h
         simulations/ssi/LockData.h
         simulations/ssi/Transaction.h
         simulations/ssi/Workload.h
-        simulations/ssi/LatencyCalculator.h
+        simulations/ssi/SimulationResult.h
         simulations/ssi/Simulator.h)
 
 target_link_libraries(ssi_sim_tests
@@ -350,12 +348,12 @@ target_link_libraries(dsql_sim_tests
         GTest::gtest_main)
 
 add_executable(sunstorm_sim_tests
-        tests/simulators/SunstormLatencyCalculatorTest.cpp
+        tests/simulators/SunstormSimulatorTest.cpp
         simulations/sunstorm/TxnCategory.h
         simulations/sunstorm/ConcurrencyController.h
         simulations/sunstorm/Transaction.h
         simulations/sunstorm/Workload.h
-        simulations/sunstorm/LatencyCalculator.h
+        simulations/sunstorm/SimulationResult.h
         simulations/sunstorm/Simulator.h)
 
 target_link_libraries(sunstorm_sim_tests

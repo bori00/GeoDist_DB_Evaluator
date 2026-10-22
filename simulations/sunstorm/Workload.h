@@ -18,6 +18,7 @@
 #include "simulations/core/workload/KeyGenerator.h"
 #include "simulations/core/workload/TxnStreams.h"
 #include "simulations/core/workload/HomeRegion.h"
+#include "simulations/core/clocks/ClockSampleTrace.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
@@ -60,7 +61,6 @@ public:
           db(std::move(database)),
           rng_(seed),
           ro_rng_(seed ^ sim_core::kRoStreamSeedOffset) {
-        init_category_latencies();
         init_distribution();
     }
 
@@ -87,7 +87,6 @@ public:
           db(std::move(database)),
           rng_(seed),
           ro_rng_(seed ^ sim_core::kRoStreamSeedOffset) {
-        init_category_latencies();
         init_distribution();
     }
 
@@ -222,7 +221,6 @@ public:
                 }
             }
 
-            // total_abort_latency_ms is filled in by init_category_latencies.
             TxnCategory category(home_region_id, std::move(patterns), is_random_home_region);
             cat_list.push_back({category, weight});
         }
@@ -271,7 +269,12 @@ public:
 
     const sim_core::TxnStreams& streams() const { return streams_; }
 
+    /// Sunstorm reads no clock, so there is nothing to trace; both exist for the batch runner.
+    void EnableClockSampleTrace() {}
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return no_clock_trace_; }
+
 private:
+    const sim_core::ClockSampleTracePtr no_clock_trace_;
     mutable std::mt19937 rng_;
     sim_core::TxnStreams streams_;
     mutable TxnId next_txn_id_{1};
@@ -317,23 +320,6 @@ private:
 
     /// Disk write time, unless the txn writes nothing.
     double WriteTimeMs(bool has_writes) const { return has_writes ? write_time_ms : 0.0; }
-
-    /// Plus the WRTT of remote validation if @p cat is multi-region.
-    double SingleAttemptLatencyMs(const TxnCategory& cat) const {
-        bool is_mr = TxnCategory::IsMultiRegion(cat.table_data_access_patterns, db.kNumRegions);
-        double base = ReadTimeMs(cat.HasReads(), is_mr) + compute_time_ms + WriteTimeMs(cat.HasWrites());
-        return is_mr ? (kWRTTMs + base) : base;
-    }
-
-    void init_category_latencies() {
-        for (auto& pair : categories) {
-            auto& cat = pair.first;
-            cat.single_attempt_latency_ms = SingleAttemptLatencyMs(cat);
-            if (cat.total_abort_latency_ms == 0.0) {
-                cat.total_abort_latency_ms = cat.single_attempt_latency_ms;
-            }
-        }
-    }
 
     void init_distribution() {
         std::vector<double> weights;
