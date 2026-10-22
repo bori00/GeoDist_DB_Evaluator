@@ -17,10 +17,16 @@
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 #include "simulations/core/workload/KeyGenerator.h"
 #include "simulations/core/workload/TxnStreams.h"
+#include "simulations/core/clocks/ClockSampleTrace.h"
 
 // Fixed default RNG seed so that repeated runs of the same workload produce
 // identical results. Must stay in sync with the other simulators' defaults.
 constexpr uint32_t kDefaultWorkloadSeed = 42;
+/// Seed offset of the client-region generator, kept apart from the key stream so that adding it
+/// did not change which keys any transaction accesses.
+constexpr uint32_t kClientRegionSeedOffset = 0x9E3779B9u;
+/// The region the single database runs in; clients elsewhere are remote.
+constexpr uint32_t kDbRegionId = 0;
 
 class Workload {
 public:
@@ -58,8 +64,8 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed),
-          ro_rng_(seed ^ sim_core::kRoStreamSeedOffset) {
-        init_category_latencies();
+          ro_rng_(seed ^ sim_core::kRoStreamSeedOffset),
+          client_rng_(seed ^ kClientRegionSeedOffset) {
         init_distribution();
     }
 
@@ -85,8 +91,8 @@ public:
           categories(std::move(categories)),
           db(std::move(database)),
           rng_(seed),
-          ro_rng_(seed ^ sim_core::kRoStreamSeedOffset) {
-        init_category_latencies();
+          ro_rng_(seed ^ sim_core::kRoStreamSeedOffset),
+          client_rng_(seed ^ kClientRegionSeedOffset) {
         init_distribution();
     }
 
@@ -216,7 +222,6 @@ public:
                 }
             }
 
-            // In-DB latencies are filled in by init_category_latencies.
             TxnCategory category(std::move(patterns));
             cat_list.push_back({category, weight});
         }
@@ -263,21 +268,39 @@ public:
 
     const sim_core::TxnStreams& streams() const { return streams_; }
 
+    /// One-way trip between @p txn's client and the database: 0 for a client in the database's
+    /// region, half a WRTT otherwise.
+    double ClientOneWayMs(const Transaction& txn) const {
+        return txn.client_region_id == kDbRegionId ? 0.0 : kWRTTMs / 2.0;
+    }
+
+    /// SSI reads no clock, so there is nothing to trace; both exist for the batch runner.
+    void EnableClockSampleTrace() {}
+    const sim_core::ClockSampleTracePtr& clock_sample_trace() const { return no_clock_trace_; }
+
 private:
+    const sim_core::ClockSampleTracePtr no_clock_trace_;
     mutable std::mt19937 rng_;
     sim_core::TxnStreams streams_;
     mutable TxnId next_txn_id_{1};
     // The separate RO stream's generator.
     mutable std::mt19937 ro_rng_;
     mutable TxnId next_ro_txn_id_{sim_core::kRoStreamTxnIdBase};
+    // Client regions, uniform over the workload's regions.
+    mutable std::mt19937 client_rng_;
 
     Transaction MakeTxn(size_t cat_idx, double start_time, TxnId& next_id, std::mt19937& rng) const {
         const auto& category = categories[cat_idx].first;
 
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng);
 
-        return Transaction(next_id++, category, std::move(keys.read_keys),
-                           std::move(keys.write_keys), start_time, cat_idx);
+        Transaction txn(next_id++, category, std::move(keys.read_keys),
+                        std::move(keys.write_keys), start_time, cat_idx);
+        if (db.kNumRegions > 1) {
+            std::uniform_int_distribution<uint32_t> region_dist(0, db.kNumRegions - 1);
+            txn.client_region_id = region_dist(client_rng_);
+        }
+        return txn;
     }
 
     /// Splits off the RO categories as a stream of their own when there are RW ones too, then
@@ -300,19 +323,6 @@ private:
     /// No disk read for a write-only txn, no disk write for a read-only one.
     double ReadTimeMs(bool has_reads) const { return has_reads ? read_time_ms : 0.0; }
     double WriteTimeMs(bool has_writes) const { return has_writes ? write_time_ms : 0.0; }
-
-    void init_category_latencies() {
-        for (auto& pair : categories) {
-            auto& cat = pair.first;
-            double in_db_abort = ReadTimeMs(cat.HasReads()) + compute_time_ms;
-            if (cat.in_db_success_latency_ms_ == 0.0) {
-                cat.in_db_success_latency_ms_ = in_db_abort + WriteTimeMs(cat.HasWrites());
-            }
-            if (cat.in_db_abort_latency_ms_ == 0.0) {
-                cat.in_db_abort_latency_ms_ = in_db_abort;
-            }
-        }
-    }
 
     void init_distribution() {
         std::vector<double> weights;
