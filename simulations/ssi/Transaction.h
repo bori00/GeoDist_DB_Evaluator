@@ -32,8 +32,12 @@ struct Transaction {
     std::optional<double> t_commit_ms;
     double original_start_time_ms{0.0};
     mutable std::optional<double> end_timestamp;
+    /// Aborted for good: the workload does not restart aborted txns. A retried attempt is
+    /// replaced by its retry in the simulator's transaction list instead.
     mutable bool is_aborted{false};
     TxnStatus status{TxnStatus::ACTIVE};
+    /// Region of the client that issued the txn; a remote one pays a WRTT per client attempt.
+    uint32_t client_region_id{0};
 
     TxnCategory category;
     std::vector<Key> read_keys;
@@ -68,18 +72,21 @@ struct Transaction {
                    std::vector<Key> w_keys = {},
                    double start_time = 0.0,
                    size_t cat_idx = 0,
-                   double orig_start_time = -1.0)
+                   double orig_start_time = -1.0,
+                   uint32_t client_region = 0,
+                   int attempt = 1)
         : txn_id(id),
           category_index(cat_idx),
           start_timestamp(start_time),
           original_start_time_ms(orig_start_time >= 0.0 ? orig_start_time : start_time),
           status(TxnStatus::ACTIVE),
+          client_region_id(client_region),
           category(std::move(cat)),
           read_keys(std::move(r_keys)),
           write_keys(std::move(w_keys)),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
-          attempt_count(1) {}
+          attempt_count(attempt) {}
 };
 /**
  * @brief Strict total order over transaction attempts.

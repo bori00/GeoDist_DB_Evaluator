@@ -294,13 +294,13 @@ private:
 
         auto keys = sim_core::GenerateKeys(category.table_data_access_patterns, db, rng);
 
-        Transaction txn(next_id++, category, std::move(keys.read_keys),
-                        std::move(keys.write_keys), start_time, cat_idx);
+        uint32_t client_region = kDbRegionId;
         if (db.kNumRegions > 1) {
             std::uniform_int_distribution<uint32_t> region_dist(0, db.kNumRegions - 1);
-            txn.client_region_id = region_dist(client_rng_);
+            client_region = region_dist(client_rng_);
         }
-        return txn;
+        return Transaction(next_id++, category, std::move(keys.read_keys),
+                           std::move(keys.write_keys), start_time, cat_idx, -1.0, client_region);
     }
 
     /// Splits off the RO categories as a stream of their own when there are RW ones too, then
