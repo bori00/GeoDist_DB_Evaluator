@@ -1,5 +1,6 @@
 #include <cmath>
 #include "Simulator.h"
+#include "simulations/core/utils/WallClockBudget.h"
 #include <iostream>
 #include <algorithm>
 #include <chrono>
@@ -402,6 +403,8 @@ SimulationResult Simulator::Run() {
     double t_start = 0.0;
     double t_end = 0.0;
     bool stopped = false;
+    sim_core::WallClockBudget wall_clock;
+    bool wall_clock_stopped = false;
 
     if (event_queue_.empty() && current_time_ms_ == 0.0 && workload_.kTxnPerSecond > 0.0 && !workload_.categories.empty()) {
         ScheduleEvent(0.0, EventType::TXN_DISPATCH, nullptr);
@@ -411,7 +414,8 @@ SimulationResult Simulator::Run() {
     }
 
     while (!event_queue_.empty()) {
-        if (current_time_ms_ >= cutoff) {
+        wall_clock_stopped = wall_clock.Exceeded();
+        if (current_time_ms_ >= cutoff || wall_clock_stopped) {
             double t_comp = GetTCompletedUpTo();
             t_end = t_comp;
             t_start = std::max(0.0, t_comp - stability_interval_ms);
@@ -496,5 +500,7 @@ SimulationResult Simulator::Run() {
         is_converged = false;
     }
 
-    return ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
+    SimulationResult result = ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
+    if (wall_clock_stopped) result.MarkSimulationStopped();
+    return result;
 }

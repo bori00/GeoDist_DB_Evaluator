@@ -14,6 +14,7 @@
 #include "Transaction.h"
 #include "Workload.h"
 #include "simulations/core/convergence/ConvergenceDriver.h"
+#include "simulations/core/utils/WallClockBudget.h"
 
 // Discrete-event simulator for DSQL: optimistic concurrency control, decided at commit time by the
 // adjudicators (PR_dsql_clocks.md). An attempt reads at T_read, stalling until storage is complete
@@ -109,6 +110,8 @@ public:
         double t_start = 0.0;
         double t_end = 0.0;
         bool stopped = false;
+        sim_core::WallClockBudget wall_clock;
+        bool wall_clock_stopped = false;
 
         if (events_.empty() && current_time_ == 0.0 && workload_.kTxnPerSecond > 0.0) {
             Schedule(0.0, EventType::TxnArrival, nullptr);
@@ -118,7 +121,8 @@ public:
         }
 
         while (!events_.empty()) {
-            if (current_time_ >= max_simulation_time_cutoff_ms_) {
+            wall_clock_stopped = wall_clock.Exceeded();
+            if (current_time_ >= max_simulation_time_cutoff_ms_ || wall_clock_stopped) {
                 double t_comp = GetTCompletedUpTo();
                 t_end = t_comp;
                 t_start = GetAdjustedTStartForMinTxnCount(
@@ -192,7 +196,9 @@ public:
             t_start = GetAdjustedTStartForMinTxnCount(
                 std::max(0.0, t_comp - stability_interval_ms_), t_end);
         }
-        return ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
+        SimulationResult result = ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
+        if (wall_clock_stopped) result.MarkSimulationStopped();
+        return result;
     }
 
 private:

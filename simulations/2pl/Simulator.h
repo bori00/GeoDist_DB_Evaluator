@@ -11,6 +11,7 @@
 #include "LockingSystem.h"
 #include "SimulationResult.h"
 #include "simulations/core/convergence/ConvergenceDriver.h"
+#include "simulations/core/utils/WallClockBudget.h"
 #include "Transaction.h"
 #include "Workload.h"
 
@@ -140,6 +141,8 @@ public:
         double t_start = 0.0;
         double t_end = 0.0;
         bool stopped = false;
+        sim_core::WallClockBudget wall_clock;
+        bool wall_clock_stopped = false;
 
         if (events_.empty() && ro_events_.empty() && current_time_ == 0.0) {
             events_.push(Event{current_time_, EventType::TxnArrival, nullptr});
@@ -152,7 +155,8 @@ public:
         }
 
         while (!events_.empty() || !ro_events_.empty()) {
-            if (current_time_ >= max_simulation_time_cutoff_ms) {
+            wall_clock_stopped = wall_clock.Exceeded();
+            if (current_time_ >= max_simulation_time_cutoff_ms || wall_clock_stopped) {
                 double t_comp = GetTCompletedUpTo();
                 t_end = t_comp;
                 t_start = std::max(0.0, t_comp - stability_interval_ms);
@@ -379,7 +383,9 @@ public:
             is_converged = false;
         }
 
-        return ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
+        SimulationResult result = ComputeResult(t_start, t_end, is_saturated, is_converged, throughput_unfulfilled);
+        if (wall_clock_stopped) result.MarkSimulationStopped();
+        return result;
     }
 
 private:

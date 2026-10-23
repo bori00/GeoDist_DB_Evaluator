@@ -281,9 +281,13 @@ public:
         if (abort_rate_is_saturated_) return "ABORT_SATURATED";
         if (is_converged_) return "CONVERGED";
         if (throughput_unfulfilled_) return "THROUGHPUT_UNFULFILLED";
+        if (simulation_stopped_) return "SIMULATION_STOPPED";
         return "NOT_CONVERGED";
     }
     bool ThroughputUnfulfilled() const { return throughput_unfulfilled_; }
+    /// The run hit the wall-clock budget. Reported like NOT_CONVERGED, under its own status.
+    void MarkSimulationStopped() { simulation_stopped_ = true; }
+    bool SimulationStopped() const { return simulation_stopped_; }
     /// No finite latency to report: the queue grew without bound either way.
     bool LatencyIsUnbounded() const { return abort_rate_is_saturated_ || throughput_unfulfilled_; }
     bool AbortRateIsSaturated() const { return abort_rate_is_saturated_; }
@@ -739,6 +743,7 @@ private:
     /// leaves the abort rates as measured -- transactions were committing, just not fast
     /// enough -- but the queue is unbounded, so there is no finite latency to report.
     bool throughput_unfulfilled_{false};
+    bool simulation_stopped_{false};
 
     size_t total_aborts_count_{0};
     size_t deadlock_aborts_count_{0};

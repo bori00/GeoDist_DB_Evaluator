@@ -41,6 +41,13 @@ struct FamilyANaming {
     /// Y-axis label for the --plot-clock-samples plot: the two simulators sample different
     /// quantities (Spanner an uncertainty bound, Cockroach a signed error).
     std::string clock_sample_label{"Clock sample (ms)"};
+    /// Output names a simulator keeps from before it joined this runner, so its tracked results
+    /// stay comparable: the abort and status CSVs, the plot data suffix, and whether plots go
+    /// into the results directory itself rather than its plots/ subdirectory.
+    std::string abort_results_csv{"abort_results.csv"};
+    std::string status_results_csv{"status_results.csv"};
+    std::string plot_data_suffix{kPlotDataSuffix};
+    bool plots_in_results_dir{false};
 };
 
 /**
@@ -76,7 +83,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
     const fs::path workload_dir = cli.workload_dir;
     const fs::path results_dir = cli.results_dir;
-    const fs::path plots_dir = cli.plots_dir;
+    const fs::path plots_dir = naming.plots_in_results_dir ? results_dir : cli.plots_dir;
     const bool create_plots = cli.create_plots;
 
     std::cout << naming.label << " batch evaluator\n";
@@ -92,11 +99,15 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     }
 
     const fs::path latency_csv_path = results_dir / "latency_results.csv";
-    const fs::path abort_csv_path = results_dir / "abort_results.csv";
+    const fs::path abort_csv_path = results_dir / naming.abort_results_csv;
     const fs::path throughput_csv_path = results_dir / "throughput_results.csv";
-    const fs::path status_csv_path = results_dir / "status_results.csv";
+    const fs::path status_csv_path = results_dir / naming.status_results_csv;
     const fs::path stability_txns_csv_path = results_dir / "stable_txn_counts.csv";
     const fs::path deadlock_csv_path = results_dir / "deadlock_results.csv";
+    const std::vector<std::string> required_csvs = {
+        latency_csv_path.filename().string(), abort_csv_path.filename().string(),
+        throughput_csv_path.filename().string(), status_csv_path.filename().string(),
+        stability_txns_csv_path.filename().string(), deadlock_csv_path.filename().string()};
 
     using ResultT = decltype(std::declval<SimulatorT&>().Run());
     // Results that also report clock stalls (DSQL) get a CSV of their own.
@@ -121,7 +132,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     // fully evaluated (e.g. an interrupted run left partial rows behind).
     std::set<std::string> present_workloads;
     for (const auto& wp : workload_list) present_workloads.insert(wp.name);
-    std::set<std::string> evaluated = LoadExistingEvaluatedWorkloads(results_dir, kFamilyARequiredCsvs);
+    std::set<std::string> evaluated = LoadExistingEvaluatedWorkloads(results_dir, required_csvs);
     std::set<std::string> keep;
     for (const auto& name : evaluated) {
         if (present_workloads.count(name) > 0) keep.insert(name);
@@ -233,7 +244,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     for (const auto& params : workload_list) {
         const std::string workload_key = params.name;
         const std::string stem = params.file_path.stem().string();
-        const fs::path plot_csv_path = plots_dir / (stem + kPlotDataSuffix);
+        const fs::path plot_csv_path = plots_dir / (stem + naming.plot_data_suffix);
         const fs::path plot_png_path = plots_dir / (stem + kPlotPngSuffix);
 
         // Already-evaluated workloads are left alone even when they would be
