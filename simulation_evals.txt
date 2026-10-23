@@ -1,4 +1,10 @@
 ============================================================
-Evaluation Summary - 2026-10-23 06:55:19
+Evaluation Summary - 2026-10-23 14:16:48
 ============================================================
 
+Completed: Sunstorm_Read25X SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
+NOT_CONVERGED workloads count: 0
+------------------------------------------------------------
