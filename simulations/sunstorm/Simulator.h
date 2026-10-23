@@ -98,7 +98,7 @@ public:
         return std::max(limit, rarest_ms);
     }
 
-    /// No lock queues, so there is nothing to sample.
+    /// Waiting-queue sampling is not implemented for Sunstorm.
     void EnableWaitingQueueSampling() {}
 
     SimulationStatus GetStatus() const { return status_; }
@@ -210,22 +210,7 @@ public:
                 }
 
                 case EventType::RequestCommit_Local: {
-                    auto txn = event.txn;
-                    auto aborted_txns_map = cc.RequestCommit_Local(txn);
-
-                    ProcessAbortedTransactions(aborted_txns_map);
-
-                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
-                        if (!txn->is_multi_region) {
-                            cc.Commit(txn, current_time_);
-                            // No disk write for a read-only txn.
-                            txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
-                            SummaryOf(*txn).end_timestamp = txn->end_timestamp;
-                        } else {
-                            double t_remote_event = current_time_ + 0.5 * workload.kWRTTMs;
-                            events_.push(Event{t_remote_event, EventType::RequestCommit_Remote, txn});
-                        }
-                    }
+                    RequestCommitLocal(event.txn);
                     break;
                 }
 
@@ -302,6 +287,8 @@ public:
                     break;
                 }
             }
+
+            RevalidateWokenWaiters();
 
             // A txn finishing may have been the last to overlap some committed readers. A txn
             // arriving later can still back-date a remote snapshot by WRTT/2, hence the margin.
@@ -383,6 +370,56 @@ private:
     /// Every attempt that has taken its snapshot and not finished, by its earliest T_start over
     /// all regions (PR_Siread.md).
     sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
+
+    /// Validates txn at home: a single-region txn commits at once, a multi-region one goes on to
+    /// remote validation. A txn queued behind a PREPARED writer waits to be woken.
+    void RequestCommitLocal(const std::shared_ptr<Transaction>& txn) {
+        auto aborted_txns_map = cc.RequestCommit_Local(txn);
+
+        ProcessAbortedTransactions(aborted_txns_map);
+
+        if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED ||
+            txn->waiting_for_writers[txn->home_region_id]) {
+            return;
+        }
+        if (!txn->is_multi_region) {
+            cc.Commit(txn, current_time_);
+            // No disk write for a read-only txn.
+            txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
+            SummaryOf(*txn).end_timestamp = txn->end_timestamp;
+        } else {
+            double t_remote_event = current_time_ + 0.5 * workload.kWRTTMs;
+            events_.push(Event{t_remote_event, EventType::RequestCommit_Remote, txn});
+        }
+    }
+
+    /// Resumes txn's validation in remote region @p region_id; its vote reaches home WRTT/2 later.
+    void RevalidateRemoteRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        ProcessAbortedTransactions(cc.RevalidateRemoteRegion(txn, region_id, current_time_));
+        if (txn->status == TxnStatus::PREPARED) {
+            events_.push(Event{current_time_ + 0.5 * workload.kWRTTMs, EventType::Commit, txn});
+        }
+    }
+
+    /// Validates woken waiters again, now and in queue order, in the region they waited in: one
+    /// that commits releases its keys, and the waiters it wakes follow it. After a commit every
+    /// waiter loses; after an abort the first eligible one takes the key.
+    void RevalidateWokenWaiters() {
+        for (auto woken = cc.TakeWokenWaiters(); !woken.empty(); woken = cc.TakeWokenWaiters()) {
+            for (const auto& [txn, region] : woken) {
+                if (!txn->waiting_for_writers[region] || txn->abort_handled ||
+                    txn->status_known_to_region[region] != TxnStatus::ACTIVE) {
+                    continue;
+                }
+                txn->waiting_for_writers[region] = false;
+                if (region == txn->home_region_id) {
+                    RequestCommitLocal(txn);
+                } else {
+                    RevalidateRemoteRegion(txn, region);
+                }
+            }
+        }
+    }
 
     void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
         for (const auto& [attempt, entry] : aborted_txns_map) {
