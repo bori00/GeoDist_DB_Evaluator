@@ -24,6 +24,7 @@
 #include "simulations/core/core/TxnSummary.h"
 
 #include "simulations/core/utils/SimulationStatus.h"
+#include "simulations/core/utils/WallClockBudget.h"
 
 // A transaction-list simulator, like 2PL, Cockroach and DSQL: latency is measured end to end,
 // retries included, from the first attempt's start at the client, and runs stop on
@@ -135,7 +136,12 @@ public:
         events_.push(Event{kAbortRateSaturationCheckIntervalMs, EventType::AbortRateSaturationCheck, nullptr});
         events_.push(Event{1000.0 + kStabilityWindowMs, EventType::StabilityCheck, nullptr});
 
+        sim_core::WallClockBudget wall_clock;
         while (!events_.empty() && status_ == SimulationStatus::NOT_CONVERGED) {
+            if (wall_clock.Exceeded()) {
+                status_ = SimulationStatus::SIMULATION_STOPPED;
+                break;
+            }
             Event event = events_.top();
             events_.pop();
 
@@ -311,7 +317,7 @@ public:
             }
         }
 
-        if (status_ == SimulationStatus::NOT_CONVERGED) {
+        if (status_ == SimulationStatus::NOT_CONVERGED || status_ == SimulationStatus::SIMULATION_STOPPED) {
             t_end_ = GetTCompletedUpTo();
             t_start_ = GetAdjustedTStartForMinTxnCount(std::max(0.0, t_end_ - kStabilityWindowMs), t_end_);
         }
@@ -328,6 +334,7 @@ private:
                                 status_ == SimulationStatus::THROUGHPUT_UNFULFILLED,
                                 GetTCompletedUpTo(), GetTResolvedUpTo(), total_aborts_count_,
                                 /*deadlock_aborts_count=*/0);
+        if (status_ == SimulationStatus::SIMULATION_STOPPED) result.MarkSimulationStopped();
         for (const auto& summary : transactions_) {
             result.Record(summary, summary->original_start_time_ms);
         }

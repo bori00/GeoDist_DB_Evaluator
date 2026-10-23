@@ -29,6 +29,7 @@ target_sources(sim_core INTERFACE
         simulations/core/utils/TrendAnalysis.h
         simulations/core/utils/Statistics.h
         simulations/core/utils/SimulationStatus.h
+        simulations/core/utils/WallClockBudget.h
         simulations/core/utils/PlotScript.h
         simulations/core/result/SimulationResult.h
         simulations/core/core/TxnSummary.h

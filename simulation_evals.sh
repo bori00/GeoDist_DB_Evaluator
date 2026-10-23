@@ -523,6 +523,7 @@ run_one_eval() {
         return 1
     fi
     not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
+    stopped_count=$(awk -F',' '$2 ~ /SIMULATION_STOPPED/ {count++} END {print count+0}' "$status_file")
 
     # A workload that threw (e.g. std::bad_alloc) is logged and skipped by the batch runner, which
     # still exits 0, so it shows up only as a workload without a status row. Workload files are
@@ -540,6 +541,7 @@ run_one_eval() {
         echo "Environment File: ${eval_env:-none}"
         echo "Results Directory: $eval_results_dir"
         echo "NOT_CONVERGED workloads count: $not_converged_count"
+        echo "SIMULATION_STOPPED workloads count: $stopped_count"
         if [ "$missing_count" -gt 0 ]; then
             echo "Missing results: $missing_count (see $RUN_DIR/$slug.log)"
             printf '  %s\n' $missing_workloads
@@ -548,9 +550,9 @@ run_one_eval() {
     } > "$RUN_DIR/$slug.summary"
 
     if [ "$missing_count" -gt 0 ]; then
-        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
     else
-        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count)"
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count)"
     fi
 }
 

@@ -23,7 +23,9 @@ enum class SimulationStatus {
     /// window, no longer rising, and only once the run had already delivered one
     /// window's worth of transactions in total.
     /// Appended last so the existing enumerators keep their integer values.
-    THROUGHPUT_UNFULFILLED
+    THROUGHPUT_UNFULFILLED,
+    /// Ran past the wall-clock budget (WallClockBudget.h) without reaching any other verdict.
+    SIMULATION_STOPPED
 };
 
 inline std::string SimulationStatusToString(SimulationStatus status) {
@@ -34,6 +36,8 @@ inline std::string SimulationStatusToString(SimulationStatus status) {
             return "ABORT_SATURATED";
         case SimulationStatus::THROUGHPUT_UNFULFILLED:
             return "THROUGHPUT_UNFULFILLED";
+        case SimulationStatus::SIMULATION_STOPPED:
+            return "SIMULATION_STOPPED";
         case SimulationStatus::NOT_CONVERGED:
         default:
             return "NOT_CONVERGED";
