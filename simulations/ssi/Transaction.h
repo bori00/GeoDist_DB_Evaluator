@@ -64,6 +64,8 @@ struct Transaction {
     /// prepared while this txn was still ACTIVE or PREPARED. Recorded at the writer's prepare,
     /// as PREPARED always commits.
     std::optional<double> earliest_out_conflict_commit_ms;
+    /// In the waiting queue of a key held by a PREPARED writer.
+    bool waiting_for_writers{false};
 
     Transaction() = default;
     Transaction(TxnId id,

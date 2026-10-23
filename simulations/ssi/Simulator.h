@@ -35,6 +35,9 @@
 // a remote client pays half a WRTT each way per client attempt. An aborted attempt is retried
 // inside the database up to max_attempts_in_db times per client attempt, after which the
 // rejection goes back to the client, which resubmits.
+//
+// A writer whose key is held by a PREPARED writer waits in that key's queue until the holder
+// commits, and is then validated again.
 
 enum class EventType {
     TxnArrival,
@@ -100,7 +103,7 @@ public:
         return std::max(limit, rarest_ms);
     }
 
-    /// No lock queues, so there is nothing to sample.
+    /// Waiting-queue sampling is not implemented for SSI.
     void EnableWaitingQueueSampling() {}
 
     SimulationStatus GetStatus() const { return status_; }
@@ -223,6 +226,7 @@ public:
                         }
                     }
 
+                    // A waiting txn stays ACTIVE in a key's queue until DurableCommitDone wakes it.
                     if (txn->status == TxnStatus::PREPARED) {
                         events_.push(Event{current_time_ + workload.WriteTimeMs(*txn), EventType::DurableCommitDone, txn});
                     }
@@ -239,6 +243,9 @@ public:
                         SummaryOf(*txn).end_timestamp = txn->end_timestamp;
                         txn->in_RW_conflicts.clear();
                         ssi_manager.releaseLocksOnCommit(txn);
+                        for (const auto& waiter : ssi_manager.TakeWaitersOfCommittedWriter(txn)) {
+                            events_.push(Event{current_time_, EventType::CommitPhase, waiter});
+                        }
                     }
                     break;
                 }
