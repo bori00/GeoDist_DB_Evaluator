@@ -86,6 +86,8 @@ struct Transaction {
     bool abort_handled{false};
     /// Per region: in the waiting queue of a key there held by a PREPARED writer.
     std::vector<bool> waiting_for_writers;
+    /// When this attempt was last woken from a waiting queue; 0.0 if never.
+    double last_woken_ms{0.0};
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};

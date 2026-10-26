@@ -78,8 +78,9 @@ public:
         : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
           workload(wl), cc(wl.db, wl.kWRTTMs),
           max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)),
-          // From its earliest T_start (back-dated by WRTT/2), an attempt commits or is aborted
-          // everywhere within WRTT/2 + read + compute + 1 ms + 2 x WRTT/2; doubled as a buffer.
+          // From its earliest T_start (back-dated by WRTT/2) or last wake-up, an attempt is woken,
+          // commits or is aborted everywhere within WRTT/2 + read + compute + write + 1 ms + 2 x
+          // WRTT/2, a PREPARED blocker resolving within the last WRTT; doubled as a buffer.
           max_active_attempt_age_ms_(2.0 * (1.5 * wl.kWRTTMs + wl.read_time_ms + wl.compute_time_ms +
                                             wl.write_time_ms + 1.0)) {}
 
@@ -324,15 +325,18 @@ private:
         return result;
     }
 
-    /// An attempt active for longer than this has lost its finishing event: it would pin every
-    /// later attempt and SIREAD lock in memory, so the run stops instead.
+    /// An attempt without progress for longer than this has lost its finishing event or wake-up:
+    /// it would pin every later attempt and SIREAD lock in memory, so the run stops instead. Waits
+    /// can chain without bound, so progress is measured from the last wake-up.
     const double max_active_attempt_age_ms_;
 
-    /// @throws std::logic_error if the earliest active attempt is older than max_active_attempt_age_ms_.
+    /// @throws std::logic_error if the earliest active attempt made no progress for longer than
+    /// max_active_attempt_age_ms_.
     void CheckNoStaleActiveAttempt() const {
         const Transaction* oldest = active_txns_.Earliest();
         if (!oldest) return;
-        const double age_ms = current_time_ - active_txns_.EarliestTStartMs();
+        const double age_ms =
+            current_time_ - std::max(active_txns_.EarliestTStartMs(), oldest->last_woken_ms);
         if (age_ms <= max_active_attempt_age_ms_) return;
         std::string regions;
         for (TxnStatus s : oldest->status_known_to_region) regions += std::to_string(static_cast<int>(s));
@@ -412,6 +416,7 @@ private:
                     continue;
                 }
                 txn->waiting_for_writers[region] = false;
+                txn->last_woken_ms = current_time_;
                 if (region == txn->home_region_id) {
                     RequestCommitLocal(txn);
                 } else {
