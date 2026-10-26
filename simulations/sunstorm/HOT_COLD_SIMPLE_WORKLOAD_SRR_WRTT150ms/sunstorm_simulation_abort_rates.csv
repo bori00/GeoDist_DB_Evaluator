@@ -2742,3 +2742,7 @@ simple_workload_10000tps_10000hot_50MR.json,0,1,1
 simple_workload_10000tps_10000hot_50MR.json,1,1,1
 simple_workload_10000tps_10000hot_50MR.json,2,1,1
 simple_workload_10000tps_10000hot_50MR.json,3,1,1
+simple_workload_10000tps_10000hot_10MR.json,0,1,1
+simple_workload_10000tps_10000hot_10MR.json,1,1,1
+simple_workload_10000tps_10000hot_10MR.json,2,1,1
+simple_workload_10000tps_10000hot_10MR.json,3,1,1
