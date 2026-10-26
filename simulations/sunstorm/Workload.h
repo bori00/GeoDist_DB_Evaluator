@@ -32,6 +32,9 @@ public:
     double min_simulation_duration_ms{1000.0};
     bool restart_aborted_txns{false};
     double kWRTTMs{0.0};
+    /// True: a txn's PREPARED state is replicated across regions, which takes 1 WRTT, before it
+    /// can commit. False: no replication delay.
+    bool multi_region_replication{false};
     double read_time_ms{0.0};
     double write_time_ms{0.0};
     double compute_time_ms{0.0};
@@ -226,6 +229,7 @@ public:
         }
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
+        wl.multi_region_replication = root.get("multi_region_replication", false).asBool();
         wl.InitStreams(root.isMember("ro_txn_per_second")
                            ? std::optional<double>(root["ro_txn_per_second"].asDouble())
                            : std::nullopt);
