@@ -142,8 +142,10 @@ public:
      * Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or will
      * start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
      *
-     * Also clears the txn's out_RW_conflicts, which is read only while the txn itself is validated
-     * or aborted -- never once it has committed. Its in_RW_conflicts is kept: see PR_Siread.md.
+     * Also clears the txn's conflict sets, or in-set chains would keep the whole history alive. Its
+     * out_RW_conflicts is read only while the txn itself is validated or aborted. Its
+     * in_RW_conflicts is read only while it is the pivot of an active txn's check, which needs the
+     * two to overlap -- impossible once popped.
      */
     void CleanupSireadLocks(double t_ms) {
         while (!committed_txns_.empty() && committed_txns_.front()->TCommitMs() <= t_ms) {
@@ -152,6 +154,7 @@ public:
                 auto it = lock_table.find(key);
                 if (it != lock_table.end()) it->second.DropSireadLocksCommittedBy(txn->TCommitMs());
             }
+            txn->clear_in_RW_conflicts();
             txn->clear_out_RW_conflicts();
             committed_txns_.pop_front();
         }
