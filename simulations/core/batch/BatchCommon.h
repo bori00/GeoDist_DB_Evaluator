@@ -408,8 +408,6 @@ std::vector<WorkloadParams> LoadSaturatedWorkloadsFromStatusCsv(
 /// SIGKILL cannot be caught -- leaves a trace the next run picks up. simulation_evals.sh relies on
 /// this name.
 inline constexpr const char* kRunningWorkloadFile = ".running_workload";
-/// Workloads a killed process was simulating, one per line. Skipped until the file is deleted.
-inline constexpr const char* kCrashedWorkloadsFile = ".crashed_workloads";
 
 inline void MarkWorkloadRunning(const fs::path& results_dir, const std::string& workload) {
     std::ofstream(results_dir / kRunningWorkloadFile, std::ios::trunc) << workload << "\n";
@@ -420,25 +418,15 @@ inline void ClearRunningWorkload(const fs::path& results_dir) {
     fs::remove(results_dir / kRunningWorkloadFile, ec);
 }
 
-/// Moves the workload a previous process died on, if any, into the crashed list, and returns it.
-inline std::set<std::string> LoadCrashedWorkloads(const fs::path& results_dir) {
-    const fs::path running = results_dir / kRunningWorkloadFile;
-    const fs::path crashed = results_dir / kCrashedWorkloadsFile;
-    if (fs::exists(running)) {
-        std::string name;
-        {
-            std::ifstream in(running);
-            std::getline(in, name);
-        }
-        if (!name.empty()) std::ofstream(crashed, std::ios::app) << name << "\n";
-        ClearRunningWorkload(results_dir);
+/// The workload a previous process was killed while simulating, empty if none. Consumes the marker.
+inline std::string TakeKilledWorkload(const fs::path& results_dir) {
+    std::string name;
+    {
+        std::ifstream in(results_dir / kRunningWorkloadFile);
+        std::getline(in, name);
     }
-    std::set<std::string> names;
-    std::ifstream in(crashed);
-    for (std::string line; std::getline(in, line);) {
-        if (!line.empty()) names.insert(line);
-    }
-    return names;
+    ClearRunningWorkload(results_dir);
+    return name;
 }
 
 }  // namespace sim_core

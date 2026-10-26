@@ -506,11 +506,11 @@ run_one_eval() {
     # reported as a completed one.
     #
     # A simulator killed mid-workload (the OOM killer's SIGKILL cannot be caught) leaves that
-    # workload's name in .running_workload. Relaunching then skips it as crashed and resumes the
-    # rest of the set. Each relaunch retires one workload, so this ends. Workloads killed in an
-    # earlier invocation are retried once per invocation.
+    # workload's name in .running_workload. Relaunching records it as SIMULATION_KILLED and resumes
+    # the rest of the set; each relaunch retires one workload, so this ends. A stale marker, e.g.
+    # from a run stopped with Ctrl-C, is dropped first, so only kills seen here are recorded.
     running_marker="$eval_results_dir/.running_workload"
-    rm -f "$running_marker" "$eval_results_dir/.crashed_workloads"
+    rm -f "$running_marker"
     : > "$RUN_DIR/$slug.log"
     if [ "$PARALLEL_MODE" -eq 1 ]; then
         echo "  started: $eval_name"
@@ -534,7 +534,7 @@ run_one_eval() {
             set +o pipefail
             set -e
         fi
-        if [ "$rc" -eq 0 ] || [ ! -f "$running_marker" ]; then break; fi
+        if [ "$rc" -ne 137 ] || [ ! -f "$running_marker" ]; then break; fi
         echo "  relaunching: $eval_name (exit $rc while simulating $(cat "$running_marker"))"
     done
 
@@ -554,6 +554,7 @@ run_one_eval() {
     fi
     not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
     stopped_count=$(awk -F',' '$2 ~ /SIMULATION_STOPPED/ {count++} END {print count+0}' "$status_file")
+    killed_count=$(awk -F',' '$2 ~ /SIMULATION_KILLED/ {count++} END {print count+0}' "$status_file")
 
     # A workload that threw (e.g. std::bad_alloc) is logged and skipped by the batch runner, which
     # still exits 0, so it shows up only as a workload without a status row. Workload files are
@@ -572,21 +573,18 @@ run_one_eval() {
         echo "Results Directory: $eval_results_dir"
         echo "NOT_CONVERGED workloads count: $not_converged_count"
         echo "SIMULATION_STOPPED workloads count: $stopped_count"
+        echo "SIMULATION_KILLED workloads count: $killed_count"
         if [ "$missing_count" -gt 0 ]; then
             echo "Missing results: $missing_count (see $RUN_DIR/$slug.log)"
             printf '  %s\n' $missing_workloads
-        fi
-        if [ -s "$eval_results_dir/.crashed_workloads" ]; then
-            echo "Killed while simulating (e.g. out of memory):"
-            sed 's/^/  /' "$eval_results_dir/.crashed_workloads"
         fi
         echo "------------------------------------------------------------"
     } > "$RUN_DIR/$slug.summary"
 
     if [ "$missing_count" -gt 0 ]; then
-        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, SIMULATION_KILLED count: $killed_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
     else
-        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count)"
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, SIMULATION_KILLED count: $killed_count)"
     fi
 }
 
