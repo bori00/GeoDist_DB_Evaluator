@@ -157,6 +157,10 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     }
 
     std::set<std::string> existing_workloads = keep;
+    const std::set<std::string> crashed_workloads = LoadCrashedWorkloads(results_dir);
+    if (!crashed_workloads.empty()) {
+        std::cout << "Loaded " << crashed_workloads.size() << " workload(s) a killed run was simulating.\n";
+    }
     std::vector<WorkloadParams> saturated_workloads =
         LoadSaturatedWorkloadsFromStatusCsv<WorkloadT>(workload_dir, status_csv_path, naming.name_style);
     if (!saturated_workloads.empty()) {
@@ -256,6 +260,12 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             }
             continue;
         }
+        // Not retried: it would be killed again. It gets no rows and prunes nothing.
+        if (crashed_workloads.count(workload_key) > 0) {
+            std::cout << "[SKIP CRASHED] Workload '" << workload_key << "' killed a previous run; delete "
+                      << (results_dir / kCrashedWorkloadsFile) << " to retry it.\n";
+            continue;
+        }
 
         bool should_prune = false;
         WorkloadParams pruning_cause;
@@ -319,7 +329,10 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                 if (cli.export_waiting_queue_stats) {
                     simulator.EnableWaitingQueueSampling();
                 }
-                return simulator.Run();
+                MarkWorkloadRunning(results_dir, workload_key);
+                auto result = simulator.Run();
+                ClearRunningWorkload(results_dir);
+                return result;
             };
             ResultT result = should_prune
                 ? ResultT(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond,
@@ -371,6 +384,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                 std::cout << "[DONE] Successfully evaluated and recorded: " << workload_key << "\n";
             }
         } catch (const std::exception& ex) {
+            ClearRunningWorkload(results_dir);
             std::cerr << "[ERROR] Failed to run workload " << workload_key << ": " << ex.what() << "\n";
         }
     }

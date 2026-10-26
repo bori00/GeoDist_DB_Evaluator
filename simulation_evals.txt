@@ -1,4 +1,94 @@
 ============================================================
-Evaluation Summary - 2026-10-26 12:48:39
+Evaluation Summary - 2026-10-26 14:03:02
 ============================================================
 
+Completed: Sunstorm_WithRO25pct SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_25pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_25pct_WRTT100ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm_WithRO50pct SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_50pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_50pct_WRTT100ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm_WithRO100pct SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_100pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WithRO_100pct_WRTT100ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_WithRO100pct_SRR_WRTT100ms.log)
+  simple_workload_10000tps_5000hot_5MR
+Killed while simulating (e.g. out of memory):
+  simple_workload_10000tps_5000hot_5MR.json
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT10ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT10ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT50ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT50ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT50ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm_Read5X SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read5X_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read5X_WRTT100ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_Read5X_SRR_WRTT100ms.log)
+  simple_workload_10000tps_100000hot_50MR
+Killed while simulating (e.g. out of memory):
+  simple_workload_10000tps_100000hot_50MR.json
+------------------------------------------------------------
+Completed: Sunstorm_Read25X SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_Read25X_WRTT100ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT100ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT150ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT150ms
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+Missing results: 1 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_SRR_WRTT150ms.log)
+  simple_workload_10000tps_10000hot_10MR
+Killed while simulating (e.g. out of memory):
+  simple_workload_10000tps_10000hot_10MR.json
+------------------------------------------------------------
+Completed: Sunstorm SRR WRTT200ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR_WRTT200ms
+NOT_CONVERGED workloads count: 1
+SIMULATION_STOPPED workloads count: 0
+Missing results: 3 (see /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/.eval_logs/Sunstorm_SRR_WRTT200ms.log)
+  simple_workload_10000tps_10000hot_10MR
+  simple_workload_10000tps_10000hot_5MR
+  simple_workload_1000tps_5000hot_50MR
+Killed while simulating (e.g. out of memory):
+  simple_workload_1000tps_5000hot_50MR.json
+  simple_workload_10000tps_10000hot_5MR.json
+  simple_workload_10000tps_10000hot_10MR.json
+------------------------------------------------------------

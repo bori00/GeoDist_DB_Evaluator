@@ -504,10 +504,16 @@ run_one_eval() {
     # `set -e` does not reach the worker shells xargs starts, so the simulator's
     # exit status is checked explicitly. Otherwise a crashed run would be
     # reported as a completed one.
-    rc=0
+    #
+    # A simulator killed mid-workload (the OOM killer's SIGKILL cannot be caught) leaves that
+    # workload's name in .running_workload. Relaunching then skips it as crashed and resumes the
+    # rest of the set. Each relaunch retires one workload, so this ends. Workloads killed in an
+    # earlier invocation are retried once per invocation.
+    running_marker="$eval_results_dir/.running_workload"
+    rm -f "$running_marker" "$eval_results_dir/.crashed_workloads"
+    : > "$RUN_DIR/$slug.log"
     if [ "$PARALLEL_MODE" -eq 1 ]; then
         echo "  started: $eval_name"
-        "$eval_bin" "${eval_args[@]}" > "$RUN_DIR/$slug.log" 2>&1 || rc=$?
     else
         echo "============================================================"
         echo "Running: $eval_name"
@@ -515,13 +521,22 @@ run_one_eval() {
         echo "Environment file: ${eval_env:-none}"
         echo "Results directory: $eval_results_dir"
         echo "============================================================"
-        set +e
-        set -o pipefail
-        "$eval_bin" "${eval_args[@]}" 2>&1 | tee "$RUN_DIR/$slug.log"
-        rc=$?
-        set +o pipefail
-        set -e
     fi
+    while :; do
+        rc=0
+        if [ "$PARALLEL_MODE" -eq 1 ]; then
+            "$eval_bin" "${eval_args[@]}" >> "$RUN_DIR/$slug.log" 2>&1 || rc=$?
+        else
+            set +e
+            set -o pipefail
+            "$eval_bin" "${eval_args[@]}" 2>&1 | tee -a "$RUN_DIR/$slug.log"
+            rc=$?
+            set +o pipefail
+            set -e
+        fi
+        if [ "$rc" -eq 0 ] || [ ! -f "$running_marker" ]; then break; fi
+        echo "  relaunching: $eval_name (exit $rc while simulating $(cat "$running_marker"))"
+    done
 
     if [ "$rc" -ne 0 ]; then
         echo "  FAILED: $eval_name (exit $rc); see $RUN_DIR/$slug.log"
@@ -560,6 +575,10 @@ run_one_eval() {
         if [ "$missing_count" -gt 0 ]; then
             echo "Missing results: $missing_count (see $RUN_DIR/$slug.log)"
             printf '  %s\n' $missing_workloads
+        fi
+        if [ -s "$eval_results_dir/.crashed_workloads" ]; then
+            echo "Killed while simulating (e.g. out of memory):"
+            sed 's/^/  /' "$eval_results_dir/.crashed_workloads"
         fi
         echo "------------------------------------------------------------"
     } > "$RUN_DIR/$slug.summary"
