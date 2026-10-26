@@ -10,7 +10,7 @@
 #include <vector>
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
 
-// Analytical write-lock utilisation, shared by 2PL and Cockroach.
+// Analytical write-lock utilisation, shared by 2PL, Cockroach and Sunstorm.
 //
 // For each table and region this estimates the fraction of time a key's write
 // lock is held, as the sum over categories of
@@ -18,7 +18,8 @@
 //
 // The only protocol-specific input is the lock hold time, which each simulator's
 // TxnCategory reports through GetLockHoldingPhaseLength(): the read-write phase
-// under 2PL, and the write-intent plus staging phases under Cockroach.
+// under 2PL, the write-intent plus staging phases under Cockroach, and the time a
+// key stays PREPARED under Sunstorm.
 
 namespace sim_core {
 
