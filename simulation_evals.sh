@@ -325,22 +325,37 @@ fi
 # non-sweep evaluation, and the bottom of the sweep, whose rows set no flag --
 # has nothing to wait for and can start at once.
 
-# The directory whose status CSV a row prunes from, empty when it prunes from
-# nothing. ExtraArgs is a flag list, so word splitting is the whole parse.
-dep_dir_of() {
-    local extra="$1" path=""
+# The status CSV a row prunes from, empty when it prunes from nothing.
+# ExtraArgs is a flag list, so word splitting is the whole parse.
+dep_status_of() {
+    local extra="$1"
     # shellcheck disable=SC2086
     set -- $extra
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --lower-difficulty-status|--lower_difficulty_status)
-                path="$2"; break ;;
+                printf '%s' "$2"; return 0 ;;
         esac
         shift
     done
+}
+
+# The directory of that status CSV, empty when the row prunes from nothing.
+dep_dir_of() {
+    local path
+    path="$(dep_status_of "$1")"
     [ -n "$path" ] || return 0
     path="$(dirname "$path")"
     printf '%s' "${path%/}"
+}
+
+# Whether a row whose producer failed can still run. Pruning reads only the
+# ABORT_SATURATED rows on disk, so a partial status CSV just prunes less; only a
+# missing one is a hard error in the runner.
+can_prune_from_partial() {
+    local status
+    status="$(dep_status_of "$1")"
+    [ -z "$status" ] || [ -f "$status" ]
 }
 
 # The WRTT a row's name carries, or 0. Only an ordering hint: it puts producers
@@ -621,12 +636,13 @@ if [ "$JOBS" -gt 1 ]; then
                 case "${ROW_STATE[$_producer]}" in
                     done) ;;
                     failed|skipped)
-                        # Its input will never be written, and a missing file is a
-                        # hard error in the runner, so do not even try.
-                        IFS="|" read -r eval_name _ <<< "${SELECTED[$_i]}"
-                        echo "  skipped: $eval_name (the run it prunes from did not finish)"
-                        ROW_STATE[$_i]=skipped
-                        continue ;;
+                        IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "${SELECTED[$_i]}"
+                        if ! can_prune_from_partial "$eval_extra_args"; then
+                            echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+                            ROW_STATE[$_i]=skipped
+                            continue
+                        fi
+                        echo "  warning: $eval_name prunes from a run that did not finish; pruning less" ;;
                     *) continue ;;
                 esac
             fi
@@ -665,10 +681,24 @@ if [ "$JOBS" -gt 1 ]; then
     unset _pid_row _results_dirs ROW_PRODUCER ROW_STATE _i _j _pid _dep _producer _state _left _rc
 else
     PARALLEL_MODE=0
-    # One at a time, in the producers-first order established above.
+    # One at a time, in the producers-first order established above. A failure
+    # does not stop the suite: later rows still run, as in parallel mode.
+    _failed=0
+    _skipped=0
     for eval_entry in "${SELECTED[@]}"; do
-        run_one_eval "$eval_entry"
+        IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "$eval_entry"
+        if ! can_prune_from_partial "$eval_extra_args"; then
+            echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+            _skipped=$((_skipped + 1))
+            continue
+        fi
+        run_one_eval "$eval_entry" || _failed=$((_failed + 1))
     done
+    if [ "$_failed" -gt 0 ] || [ "$_skipped" -gt 0 ]; then
+        echo ""
+        echo "Error: $_failed evaluation(s) failed, $_skipped skipped. Logs are in $RUN_DIR/"
+        exit 1
+    fi
 fi
 echo ""
 
