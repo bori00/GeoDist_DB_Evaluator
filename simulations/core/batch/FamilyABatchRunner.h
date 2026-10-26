@@ -157,6 +157,11 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     }
 
     std::set<std::string> existing_workloads = keep;
+    // Recorded as SIMULATION_KILLED rather than retried: it would be killed again.
+    const std::string killed_workload = TakeKilledWorkload(results_dir);
+    if (!killed_workload.empty()) {
+        std::cout << "A previous run was killed while simulating " << killed_workload << ".\n";
+    }
     std::vector<WorkloadParams> saturated_workloads =
         LoadSaturatedWorkloadsFromStatusCsv<WorkloadT>(workload_dir, status_csv_path, naming.name_style);
     if (!saturated_workloads.empty()) {
@@ -256,8 +261,8 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
             }
             continue;
         }
-
-        bool should_prune = false;
+        const bool killed = workload_key == killed_workload;
+        bool should_prune = killed;
         WorkloadParams pruning_cause;
         for (const auto& failed : saturated_workloads) {
             if (IsEqualOrWorse(params, failed)) {
@@ -295,7 +300,10 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                 workload.EnableClockSampleTrace();
             }
 
-            if (over_lock_capacity) {
+            if (killed) {
+                std::cout << "\n[SKIP KILLED] Workload '" << workload_key
+                          << "' killed a previous run (e.g. out of memory); recorded as SIMULATION_KILLED.\n";
+            } else if (over_lock_capacity) {
                 std::cout << "\n[SKIP OVERSUBSCRIBED] Workload '" << workload_key
                           << "' not simulated: write-lock utilisation " << max_utilisation
                           << " on " << max_utilisation_where
@@ -319,12 +327,17 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                 if (cli.export_waiting_queue_stats) {
                     simulator.EnableWaitingQueueSampling();
                 }
-                return simulator.Run();
+                MarkWorkloadRunning(results_dir, workload_key);
+                auto result = simulator.Run();
+                ClearRunningWorkload(results_dir);
+                return result;
             };
+            // A killed workload reports what a pruned one does, under its own status.
             ResultT result = should_prune
                 ? ResultT(0.0, 0, workload.restart_aborted_txns, 0.0, 0.0, workload.kTxnPerSecond,
                           workload.categories, /*abort_rate_is_saturated=*/true, /*is_converged=*/false)
                 : run_simulation();
+            if (killed) result.MarkSimulationKilled();
 
             lock_result.ExportCsv((results_dir / (stem + "_stats.csv")).string());
 
@@ -358,7 +371,9 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
 
             existing_workloads.insert(workload_key);
 
-            if (should_prune) {
+            if (killed) {
+                // Not ABORT_SATURATED, so it prunes nothing -- here or when the status CSV is reloaded.
+            } else if (should_prune) {
                 saturated_workloads.push_back(params);
             } else if (result.IsSaturated()) {
                 // Prune only on ABORT_SATURATED, matching the status table.
@@ -371,6 +386,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
                 std::cout << "[DONE] Successfully evaluated and recorded: " << workload_key << "\n";
             }
         } catch (const std::exception& ex) {
+            ClearRunningWorkload(results_dir);
             std::cerr << "[ERROR] Failed to run workload " << workload_key << ": " << ex.what() << "\n";
         }
     }

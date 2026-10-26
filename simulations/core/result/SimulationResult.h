@@ -278,6 +278,7 @@ public:
     bool IsSaturated() const { return abort_rate_is_saturated_; }
     /// Terminal status as written to the status CSV and the plot data.
     std::string StatusString() const {
+        if (simulation_killed_) return "SIMULATION_KILLED";
         if (abort_rate_is_saturated_) return "ABORT_SATURATED";
         if (is_converged_) return "CONVERGED";
         if (throughput_unfulfilled_) return "THROUGHPUT_UNFULFILLED";
@@ -288,6 +289,9 @@ public:
     /// The run hit the wall-clock budget. Reported like NOT_CONVERGED, under its own status.
     void MarkSimulationStopped() { simulation_stopped_ = true; }
     bool SimulationStopped() const { return simulation_stopped_; }
+    /// The process was killed while simulating it (e.g. out of memory). Reported like a pruned
+    /// ABORT_SATURATED workload, under its own status.
+    void MarkSimulationKilled() { simulation_killed_ = true; }
     /// No finite latency to report: the queue grew without bound either way.
     bool LatencyIsUnbounded() const { return abort_rate_is_saturated_ || throughput_unfulfilled_; }
     bool AbortRateIsSaturated() const { return abort_rate_is_saturated_; }
@@ -744,6 +748,7 @@ private:
     /// enough -- but the queue is unbounded, so there is no finite latency to report.
     bool throughput_unfulfilled_{false};
     bool simulation_stopped_{false};
+    bool simulation_killed_{false};
 
     size_t total_aborts_count_{0};
     size_t deadlock_aborts_count_{0};

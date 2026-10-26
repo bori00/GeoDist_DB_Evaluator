@@ -25,7 +25,9 @@ enum class SimulationStatus {
     /// Appended last so the existing enumerators keep their integer values.
     THROUGHPUT_UNFULFILLED,
     /// Ran past the wall-clock budget (WallClockBudget.h) without reaching any other verdict.
-    SIMULATION_STOPPED
+    SIMULATION_STOPPED,
+    /// The process was killed while simulating it, e.g. out of memory. Written by the batch runner.
+    SIMULATION_KILLED
 };
 
 inline std::string SimulationStatusToString(SimulationStatus status) {
@@ -38,6 +40,8 @@ inline std::string SimulationStatusToString(SimulationStatus status) {
             return "THROUGHPUT_UNFULFILLED";
         case SimulationStatus::SIMULATION_STOPPED:
             return "SIMULATION_STOPPED";
+        case SimulationStatus::SIMULATION_KILLED:
+            return "SIMULATION_KILLED";
         case SimulationStatus::NOT_CONVERGED:
         default:
             return "NOT_CONVERGED";

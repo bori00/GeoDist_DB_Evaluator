@@ -145,23 +145,33 @@ public:
         }
     }
 
-    /**
-     * @brief First-committer-wins: has txn already lost the race for a key it writes?
-     *
-     * A key is taken if a writer committed after txn's snapshot, or if a writer
-     * is PREPARED -- PREPARED is never aborted, so the block PostgreSQL's row
-     * lock would impose can only end one way.
-     */
+    /// First-committer-wins: a writer of one of txn's keys committed after txn's snapshot.
     bool HasLostWriteRace(const std::shared_ptr<Transaction>& txn) const {
         for (const auto& key : txn->write_keys) {
             auto it = lock_table.find(key);
             if (it == lock_table.end()) continue;
             if (it->second.last_write_timestamp > txn->TStartMs()) return true;
-            for (const auto& w : it->second.writers) {
-                if (w != txn && w->status == TxnStatus::PREPARED) return true;
-            }
         }
         return false;
+    }
+
+    /// Takes the waiters of @p writer's keys, in queue order, once it has committed. Each is no
+    /// longer waiting; the caller validates it again. Aborted waiters are dropped. All are woken:
+    /// every one of them has lost to the committed writer.
+    std::vector<std::shared_ptr<Transaction>> TakeWaitersOfCommittedWriter(const std::shared_ptr<Transaction>& writer) {
+        std::vector<std::shared_ptr<Transaction>> woken;
+        for (const auto& key : writer->write_keys) {
+            auto it = lock_table.find(key);
+            if (it == lock_table.end()) continue;
+            for (const auto& waiter : it->second.waiters) {
+                if (waiter->waiting_for_writers && waiter->status == TxnStatus::ACTIVE) {
+                    waiter->waiting_for_writers = false;
+                    woken.push_back(waiter);
+                }
+            }
+            it->second.waiters.clear();
+        }
+        return woken;
     }
 
     /**
@@ -188,7 +198,10 @@ public:
         // Ahead of the rw check, as in PostgreSQL: the write race is decided at
         // the UPDATE, before the serialization check at commit. Losing it aborts
         // txn alone, which resolves the structures txn was in, so no victim of
-        // the rw check is touched.
+        // the rw check is touched. A PREPARED holder is waited for first.
+        if (WaitForPreparedWriters(txn)) {
+            return aborted_txns;
+        }
         if (HasLostWriteRace(txn)) {
             AbortTxn(txn);
             aborted_txns.push_back(txn);
@@ -253,6 +266,35 @@ public:
     }
 
 private:
+    /**
+     * @brief Queues txn behind every PREPARED writer of its keys, as PostgreSQL's row lock does.
+     *
+     * In SSI a PREPARED txn never aborts: all it has left is its durable write. So txn has lost
+     * the race either way; it waits for the commit and is then validated again, which aborts it
+     * once instead of on every retry.
+     *
+     * @return Whether txn is waiting.
+     */
+    bool WaitForPreparedWriters(const std::shared_ptr<Transaction>& txn) {
+        bool blocked = false;
+        for (const auto& key : txn->write_keys) {
+            auto& lock_data = lock_table[key];
+            bool key_blocked = false;
+            for (const auto& w : lock_data.writers) {
+                if (w != txn && w->status == TxnStatus::PREPARED) {
+                    key_blocked = true;
+                    break;
+                }
+            }
+            if (!key_blocked) continue;
+            blocked = true;
+            // May duplicate a stale entry from an earlier wait; TakeWaitersOfCommittedWriter wakes txn once.
+            lock_data.waiters.push_back(txn);
+        }
+        txn->waiting_for_writers = blocked;
+        return blocked;
+    }
+
     /// On prepare of @p writer, which then commits at @p t_commit_ms for sure: records that
     /// T_commit on its live readers. An edge reader -> writer registered from now on escapes
     /// the writer's own check, which has just run.

@@ -15,6 +15,8 @@ public:
     /// Monotonic, so the latest one alone answers "did anyone commit after my
     /// snapshot?". 0.0 means never written.
     double last_write_timestamp{0.0};
+    /// Writers blocked on this key's PREPARED writer, in arrival order.
+    std::vector<std::shared_ptr<Transaction>> waiters;
 
     LockData() = default;
 

@@ -78,8 +78,9 @@ public:
         : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
           workload(wl), cc(wl.db, wl.kWRTTMs),
           max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)),
-          // From its earliest T_start (back-dated by WRTT/2), an attempt commits or is aborted
-          // everywhere within WRTT/2 + read + compute + 1 ms + 2 x WRTT/2; doubled as a buffer.
+          // From its earliest T_start (back-dated by WRTT/2) or last wake-up, an attempt is woken,
+          // commits or is aborted everywhere within WRTT/2 + read + compute + write + 1 ms + 2 x
+          // WRTT/2, a PREPARED blocker resolving within the last WRTT; doubled as a buffer.
           max_active_attempt_age_ms_(2.0 * (1.5 * wl.kWRTTMs + wl.read_time_ms + wl.compute_time_ms +
                                             wl.write_time_ms + 1.0)) {}
 
@@ -98,7 +99,7 @@ public:
         return std::max(limit, rarest_ms);
     }
 
-    /// No lock queues, so there is nothing to sample.
+    /// Waiting-queue sampling is not implemented for Sunstorm.
     void EnableWaitingQueueSampling() {}
 
     SimulationStatus GetStatus() const { return status_; }
@@ -210,22 +211,7 @@ public:
                 }
 
                 case EventType::RequestCommit_Local: {
-                    auto txn = event.txn;
-                    auto aborted_txns_map = cc.RequestCommit_Local(txn);
-
-                    ProcessAbortedTransactions(aborted_txns_map);
-
-                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
-                        if (!txn->is_multi_region) {
-                            cc.Commit(txn, current_time_);
-                            // No disk write for a read-only txn.
-                            txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
-                            SummaryOf(*txn).end_timestamp = txn->end_timestamp;
-                        } else {
-                            double t_remote_event = current_time_ + 0.5 * workload.kWRTTMs;
-                            events_.push(Event{t_remote_event, EventType::RequestCommit_Remote, txn});
-                        }
-                    }
+                    RequestCommitLocal(event.txn);
                     break;
                 }
 
@@ -303,6 +289,8 @@ public:
                 }
             }
 
+            RevalidateWokenWaiters();
+
             // A txn finishing may have been the last to overlap some committed readers. A txn
             // arriving later can still back-date a remote snapshot by WRTT/2, hence the margin.
             if (active_txns_.PopFinished() > 0) {
@@ -337,15 +325,18 @@ private:
         return result;
     }
 
-    /// An attempt active for longer than this has lost its finishing event: it would pin every
-    /// later attempt and SIREAD lock in memory, so the run stops instead.
+    /// An attempt without progress for longer than this has lost its finishing event or wake-up:
+    /// it would pin every later attempt and SIREAD lock in memory, so the run stops instead. Waits
+    /// can chain without bound, so progress is measured from the last wake-up.
     const double max_active_attempt_age_ms_;
 
-    /// @throws std::logic_error if the earliest active attempt is older than max_active_attempt_age_ms_.
+    /// @throws std::logic_error if the earliest active attempt made no progress for longer than
+    /// max_active_attempt_age_ms_.
     void CheckNoStaleActiveAttempt() const {
         const Transaction* oldest = active_txns_.Earliest();
         if (!oldest) return;
-        const double age_ms = current_time_ - active_txns_.EarliestTStartMs();
+        const double age_ms =
+            current_time_ - std::max(active_txns_.EarliestTStartMs(), oldest->last_woken_ms);
         if (age_ms <= max_active_attempt_age_ms_) return;
         std::string regions;
         for (TxnStatus s : oldest->status_known_to_region) regions += std::to_string(static_cast<int>(s));
@@ -383,6 +374,57 @@ private:
     /// Every attempt that has taken its snapshot and not finished, by its earliest T_start over
     /// all regions (PR_Siread.md).
     sim_core::ActiveTxnsByTStart<Transaction> active_txns_;
+
+    /// Validates txn at home: a single-region txn commits at once, a multi-region one goes on to
+    /// remote validation. A txn queued behind a PREPARED writer waits to be woken.
+    void RequestCommitLocal(const std::shared_ptr<Transaction>& txn) {
+        auto aborted_txns_map = cc.RequestCommit_Local(txn);
+
+        ProcessAbortedTransactions(aborted_txns_map);
+
+        if (txn->status_known_to_region[txn->home_region_id] == TxnStatus::ABORTED ||
+            txn->waiting_for_writers[txn->home_region_id]) {
+            return;
+        }
+        if (!txn->is_multi_region) {
+            cc.Commit(txn, current_time_);
+            // No disk write for a read-only txn.
+            txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
+            SummaryOf(*txn).end_timestamp = txn->end_timestamp;
+        } else {
+            double t_remote_event = current_time_ + 0.5 * workload.kWRTTMs;
+            events_.push(Event{t_remote_event, EventType::RequestCommit_Remote, txn});
+        }
+    }
+
+    /// Resumes txn's validation in remote region @p region_id; its vote reaches home WRTT/2 later.
+    void RevalidateRemoteRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        ProcessAbortedTransactions(cc.RevalidateRemoteRegion(txn, region_id, current_time_));
+        if (txn->status == TxnStatus::PREPARED) {
+            events_.push(Event{current_time_ + 0.5 * workload.kWRTTMs, EventType::Commit, txn});
+        }
+    }
+
+    /// Validates woken waiters again, now and in queue order, in the region they waited in: one
+    /// that commits releases its keys, and the waiters it wakes follow it. After a commit every
+    /// waiter loses; after an abort the first eligible one takes the key.
+    void RevalidateWokenWaiters() {
+        for (auto woken = cc.TakeWokenWaiters(); !woken.empty(); woken = cc.TakeWokenWaiters()) {
+            for (const auto& [txn, region] : woken) {
+                if (!txn->waiting_for_writers[region] || txn->abort_handled ||
+                    txn->status_known_to_region[region] != TxnStatus::ACTIVE) {
+                    continue;
+                }
+                txn->waiting_for_writers[region] = false;
+                txn->last_woken_ms = current_time_;
+                if (region == txn->home_region_id) {
+                    RequestCommitLocal(txn);
+                } else {
+                    RevalidateRemoteRegion(txn, region);
+                }
+            }
+        }
+    }
 
     void ProcessAbortedTransactions(const AbortMap& aborted_txns_map) {
         for (const auto& [attempt, entry] : aborted_txns_map) {

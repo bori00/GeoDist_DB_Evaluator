@@ -84,6 +84,10 @@ struct Transaction {
     /// attempt stays ACTIVE elsewhere until its Abort event (WRTT/2 later), so other regions can
     /// abort it again meanwhile; those must not record a second abort or spawn a second retry.
     bool abort_handled{false};
+    /// Per region: in the waiting queue of a key there held by a PREPARED writer.
+    std::vector<bool> waiting_for_writers;
+    /// When this attempt was last woken from a waiting queue; 0.0 if never.
+    double last_woken_ms{0.0};
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
@@ -110,6 +114,7 @@ struct Transaction {
           in_RW_conflicts(num_regions),
           out_RW_conflicts(num_regions),
           earliest_out_conflict_commit_ms(num_regions),
+          waiting_for_writers(num_regions, false),
           read_keys_to_acquire_count_(static_cast<int>(read_keys.size())),
           write_keys_to_acquire_count_(static_cast<int>(write_keys.size())),
           attempt_count(1) {

@@ -8,11 +8,15 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include "simulations/core/workload/Database.h"
 #include "simulations/core/workload/Key.h"
 #include "LockData.h"
 #include "Transaction.h"
+
+/// Outcome of the write check in one region.
+enum class WriteCheck { kOk, kLost, kBlocked };
 
 class ConcurrencyController {
 public:
@@ -53,9 +57,16 @@ public:
         // Ahead of the rw check, as in PostgreSQL: the write race is decided at
         // the UPDATE, before the serialization check at commit. Only the write
         // check applies at home -- no read here was speculative.
-        if (!VerifyValidSIWritePerRegion(txn, txn->home_region_id)) {
-            abortTxnInRegion(txn, aborted_txns_map, txn->home_region_id);
-            return aborted_txns_map;
+        switch (CheckSIWritePerRegion(txn, txn->home_region_id)) {
+            case WriteCheck::kLost:
+                abortTxnInRegion(txn, aborted_txns_map, txn->home_region_id);
+                return aborted_txns_map;
+            case WriteCheck::kBlocked:
+                // Stays ACTIVE; validated again once the holder commits or aborts.
+                QueueBehindPreparedWriters(txn, txn->home_region_id);
+                return aborted_txns_map;
+            case WriteCheck::kOk:
+                break;
         }
 
         aborted_txns_map = VerifyNoDangerousStructures(txn, txn->home_region_id);
@@ -81,18 +92,16 @@ public:
             }
         }
 
-        bool all_prepared = true;
-        for (uint32_t r = 0; r < num_regions; ++r) {
-            if (txn->status_known_to_region[r] != TxnStatus::PREPARED) {
-                all_prepared = false;
-                break;
-            }
-        }
+        MarkPreparedIfAllRegionsAre(txn);
+        return aborted_txns_map;
+    }
 
-        if (all_prepared) {
-            txn->status = TxnStatus::PREPARED;
-        }
-
+    /// Validates txn again in remote region @p region_id, after waiting there.
+    AbortMap RevalidateRemoteRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id,
+                                    double t_now_ms) {
+        AbortMap aborted_txns_map;
+        RequestCommit_RemoteRegion(txn, region_id, t_now_ms, aborted_txns_map);
+        MarkPreparedIfAllRegionsAre(txn);
         return aborted_txns_map;
     }
 
@@ -114,6 +123,12 @@ public:
         releaseLocksOnCommit(txn);
     }
 
+    /// (waiter, region) for keys released since the last call, in release and queue order. The
+    /// caller validates each still-waiting one again in that region.
+    std::vector<std::pair<std::shared_ptr<Transaction>, uint32_t>> TakeWokenWaiters() {
+        return std::exchange(woken_waiters_, {});
+    }
+
     void Abort(const std::shared_ptr<Transaction>& txn) {
         txn->status = TxnStatus::ABORTED;
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
@@ -127,8 +142,10 @@ public:
      * Drops the SIREAD locks of every txn with T_commit <= @p t_ms: no txn that is active, or will
      * start, overlaps it (PR_Siread.md, step 6). Costs only what it drops.
      *
-     * Also clears the txn's out_RW_conflicts, which is read only while the txn itself is validated
-     * or aborted -- never once it has committed. Its in_RW_conflicts is kept: see PR_Siread.md.
+     * Also clears the txn's conflict sets, or in-set chains would keep the whole history alive. Its
+     * out_RW_conflicts is read only while the txn itself is validated or aborted. Its
+     * in_RW_conflicts is read only while it is the pivot of an active txn's check, which needs the
+     * two to overlap -- impossible once popped.
      */
     void CleanupSireadLocks(double t_ms) {
         while (!committed_txns_.empty() && committed_txns_.front()->TCommitMs() <= t_ms) {
@@ -137,6 +154,7 @@ public:
                 auto it = lock_table.find(key);
                 if (it != lock_table.end()) it->second.DropSireadLocksCommittedBy(txn->TCommitMs());
             }
+            txn->clear_in_RW_conflicts();
             txn->clear_out_RW_conflicts();
             committed_txns_.pop_front();
         }
@@ -206,6 +224,7 @@ private:
                 auto it = lock_table.find(key);
                 if (it != lock_table.end()) {
                     it->second.writers_local.erase(txn);
+                    WakeWaiters(it->second, region_id);
                 }
             }
         }
@@ -225,6 +244,7 @@ private:
             auto it = lock_table.find(key);
             if (it != lock_table.end()) {
                 it->second.writers_local.erase(txn);
+                WakeWaiters(it->second, key.region);
             }
         }
     }
@@ -245,8 +265,17 @@ private:
             return;
         }
 
-        if (!VerifyValidAsyncSnapshotPerRegion(txn, region_id) ||
-            !VerifyValidSIWritePerRegion(txn, region_id)) {
+        if (!VerifyValidAsyncSnapshotPerRegion(txn, region_id)) {
+            abortTxnInRegion(txn, aborted_txns_map, region_id);
+            return;
+        }
+        const WriteCheck write_check = CheckSIWritePerRegion(txn, region_id);
+        if (write_check == WriteCheck::kBlocked) {
+            // Stays ACTIVE here; validated again once the holder commits or aborts.
+            QueueBehindPreparedWriters(txn, region_id);
+            return;
+        }
+        if (write_check == WriteCheck::kLost) {
             abortTxnInRegion(txn, aborted_txns_map, region_id);
             return;
         }
@@ -299,12 +328,14 @@ private:
         return true;
     }
 
-    /// True if a transaction other than @p txn holds @p key PREPARED at @p region_id.
-    bool HasPreparedWriter(const LockData& lock_data,
-                           const std::shared_ptr<Transaction>& txn,
-                           uint32_t region_id) const {
+    /// Whether a transaction other than @p txn holds the key PREPARED at @p region_id; sets
+    /// @p multi_region_holder to whether it is multi-region. There is at most one: a writer
+    /// prepares only after the write check finds no PREPARED writer on its keys.
+    static bool HasPreparedWriter(const LockData& lock_data, const std::shared_ptr<Transaction>& txn,
+                                  uint32_t region_id, bool& multi_region_holder) {
         for (const auto& w : lock_data.writers_local) {
             if (w != txn && w->status_known_to_region[region_id] == TxnStatus::PREPARED) {
+                multi_region_holder = w->is_multi_region;
                 return true;
             }
         }
@@ -314,29 +345,58 @@ private:
     /**
      * @brief Validates txn's *writes* in one region: SI first-committer-wins.
      *
-     * Applies at every region, home included. A key is taken if a writer
-     * committed after txn's snapshot, or if a writer is PREPARED here --
-     * PREPARED cannot be aborted (Sec 3, requirement 3), so the block a row
-     * lock would impose can only end one way. Between two multi-region
-     * transactions this is the wait-die rule of Sec 6.3.4.
+     * Applies at every region, home included. A key is lost if a writer committed after txn's
+     * snapshot. A key held by a writer PREPARED here blocks txn, as PostgreSQL's row lock does:
+     * the holder can still abort if another region rejects it. Between two multi-region
+     * transactions txn loses at once instead, the wait-die rule of Sec 6.3.4.
      */
-    bool VerifyValidSIWritePerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+    WriteCheck CheckSIWritePerRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) const {
         const double snapshot_time = txn->TStartMs(region_id);
-
+        bool blocked = false;
         for (const auto& key : txn->write_keys) {
-            if (key.region == region_id) {
-                auto it_lock = lock_table.find(key);
-                if (it_lock != lock_table.end() && it_lock->second.last_write_timestamp > snapshot_time) {
-                    return false;
-                }
-                if (it_lock != lock_table.end() && HasPreparedWriter(it_lock->second, txn, region_id)) {
-                    return false;
-                }
+            if (key.region != region_id) continue;
+            auto it_lock = lock_table.find(key);
+            if (it_lock == lock_table.end()) continue;
+            if (it_lock->second.last_write_timestamp > snapshot_time) return WriteCheck::kLost;
+            bool multi_region_holder = false;
+            if (HasPreparedWriter(it_lock->second, txn, region_id, multi_region_holder)) {
+                if (txn->is_multi_region && multi_region_holder) return WriteCheck::kLost;
+                blocked = true;
             }
         }
-
-        return true;
+        return blocked ? WriteCheck::kBlocked : WriteCheck::kOk;
     }
+
+    /// Queues txn on every key of @p region_id held by a writer PREPARED there.
+    void QueueBehindPreparedWriters(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
+        for (const auto& key : txn->write_keys) {
+            if (key.region != region_id) continue;
+            auto& lock_data = lock_table[key];
+            bool multi_region_holder = false;
+            if (HasPreparedWriter(lock_data, txn, region_id, multi_region_holder)) {
+                // May duplicate a stale entry from an earlier wait; txn is woken once.
+                lock_data.waiters.push_back(txn);
+            }
+        }
+        txn->waiting_for_writers[region_id] = true;
+    }
+
+    /// PREPARED overall once PREPARED in every region.
+    void MarkPreparedIfAllRegionsAre(const std::shared_ptr<Transaction>& txn) const {
+        for (uint32_t r = 0; r < num_regions; ++r) {
+            if (txn->status_known_to_region[r] != TxnStatus::PREPARED) return;
+        }
+        txn->status = TxnStatus::PREPARED;
+    }
+
+    /// Moves the waiters of a key in @p region_id to the woken list once one of its writers is released.
+    void WakeWaiters(LockData& lock_data, uint32_t region_id) {
+        for (const auto& waiter : lock_data.waiters) woken_waiters_.emplace_back(waiter, region_id);
+        lock_data.waiters.clear();
+    }
+
+    /// (waiter, region) for keys released since the last call, in release and queue order.
+    std::vector<std::pair<std::shared_ptr<Transaction>, uint32_t>> woken_waiters_;
 
     AbortMap VerifyNoDangerousStructures(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         AbortMap aborted_txns_map;

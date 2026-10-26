@@ -325,22 +325,37 @@ fi
 # non-sweep evaluation, and the bottom of the sweep, whose rows set no flag --
 # has nothing to wait for and can start at once.
 
-# The directory whose status CSV a row prunes from, empty when it prunes from
-# nothing. ExtraArgs is a flag list, so word splitting is the whole parse.
-dep_dir_of() {
-    local extra="$1" path=""
+# The status CSV a row prunes from, empty when it prunes from nothing.
+# ExtraArgs is a flag list, so word splitting is the whole parse.
+dep_status_of() {
+    local extra="$1"
     # shellcheck disable=SC2086
     set -- $extra
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --lower-difficulty-status|--lower_difficulty_status)
-                path="$2"; break ;;
+                printf '%s' "$2"; return 0 ;;
         esac
         shift
     done
+}
+
+# The directory of that status CSV, empty when the row prunes from nothing.
+dep_dir_of() {
+    local path
+    path="$(dep_status_of "$1")"
     [ -n "$path" ] || return 0
     path="$(dirname "$path")"
     printf '%s' "${path%/}"
+}
+
+# Whether a row whose producer failed can still run. Pruning reads only the
+# ABORT_SATURATED rows on disk, so a partial status CSV just prunes less; only a
+# missing one is a hard error in the runner.
+can_prune_from_partial() {
+    local status
+    status="$(dep_status_of "$1")"
+    [ -z "$status" ] || [ -f "$status" ]
 }
 
 # The WRTT a row's name carries, or 0. Only an ordering hint: it puts producers
@@ -489,10 +504,16 @@ run_one_eval() {
     # `set -e` does not reach the worker shells xargs starts, so the simulator's
     # exit status is checked explicitly. Otherwise a crashed run would be
     # reported as a completed one.
-    rc=0
+    #
+    # A simulator killed mid-workload (the OOM killer's SIGKILL cannot be caught) leaves that
+    # workload's name in .running_workload. Relaunching records it as SIMULATION_KILLED and resumes
+    # the rest of the set; each relaunch retires one workload, so this ends. A stale marker, e.g.
+    # from a run stopped with Ctrl-C, is dropped first, so only kills seen here are recorded.
+    running_marker="$eval_results_dir/.running_workload"
+    rm -f "$running_marker"
+    : > "$RUN_DIR/$slug.log"
     if [ "$PARALLEL_MODE" -eq 1 ]; then
         echo "  started: $eval_name"
-        "$eval_bin" "${eval_args[@]}" > "$RUN_DIR/$slug.log" 2>&1 || rc=$?
     else
         echo "============================================================"
         echo "Running: $eval_name"
@@ -500,13 +521,22 @@ run_one_eval() {
         echo "Environment file: ${eval_env:-none}"
         echo "Results directory: $eval_results_dir"
         echo "============================================================"
-        set +e
-        set -o pipefail
-        "$eval_bin" "${eval_args[@]}" 2>&1 | tee "$RUN_DIR/$slug.log"
-        rc=$?
-        set +o pipefail
-        set -e
     fi
+    while :; do
+        rc=0
+        if [ "$PARALLEL_MODE" -eq 1 ]; then
+            "$eval_bin" "${eval_args[@]}" >> "$RUN_DIR/$slug.log" 2>&1 || rc=$?
+        else
+            set +e
+            set -o pipefail
+            "$eval_bin" "${eval_args[@]}" 2>&1 | tee -a "$RUN_DIR/$slug.log"
+            rc=$?
+            set +o pipefail
+            set -e
+        fi
+        if [ "$rc" -ne 137 ] || [ ! -f "$running_marker" ]; then break; fi
+        echo "  relaunching: $eval_name (exit $rc while simulating $(cat "$running_marker"))"
+    done
 
     if [ "$rc" -ne 0 ]; then
         echo "  FAILED: $eval_name (exit $rc); see $RUN_DIR/$slug.log"
@@ -524,6 +554,7 @@ run_one_eval() {
     fi
     not_converged_count=$(awk -F',' '$2 ~ /NOT_CONVERGED/ {count++} END {print count+0}' "$status_file")
     stopped_count=$(awk -F',' '$2 ~ /SIMULATION_STOPPED/ {count++} END {print count+0}' "$status_file")
+    killed_count=$(awk -F',' '$2 ~ /SIMULATION_KILLED/ {count++} END {print count+0}' "$status_file")
 
     # A workload that threw (e.g. std::bad_alloc) is logged and skipped by the batch runner, which
     # still exits 0, so it shows up only as a workload without a status row. Workload files are
@@ -542,6 +573,7 @@ run_one_eval() {
         echo "Results Directory: $eval_results_dir"
         echo "NOT_CONVERGED workloads count: $not_converged_count"
         echo "SIMULATION_STOPPED workloads count: $stopped_count"
+        echo "SIMULATION_KILLED workloads count: $killed_count"
         if [ "$missing_count" -gt 0 ]; then
             echo "Missing results: $missing_count (see $RUN_DIR/$slug.log)"
             printf '  %s\n' $missing_workloads
@@ -550,9 +582,9 @@ run_one_eval() {
     } > "$RUN_DIR/$slug.summary"
 
     if [ "$missing_count" -gt 0 ]; then
-        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, SIMULATION_KILLED count: $killed_count, missing results: $missing_count, see $RUN_DIR/$slug.log)"
     else
-        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count)"
+        echo "  finished: $eval_name (NOT_CONVERGED count: $not_converged_count, SIMULATION_STOPPED count: $stopped_count, SIMULATION_KILLED count: $killed_count)"
     fi
 }
 
@@ -621,12 +653,13 @@ if [ "$JOBS" -gt 1 ]; then
                 case "${ROW_STATE[$_producer]}" in
                     done) ;;
                     failed|skipped)
-                        # Its input will never be written, and a missing file is a
-                        # hard error in the runner, so do not even try.
-                        IFS="|" read -r eval_name _ <<< "${SELECTED[$_i]}"
-                        echo "  skipped: $eval_name (the run it prunes from did not finish)"
-                        ROW_STATE[$_i]=skipped
-                        continue ;;
+                        IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "${SELECTED[$_i]}"
+                        if ! can_prune_from_partial "$eval_extra_args"; then
+                            echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+                            ROW_STATE[$_i]=skipped
+                            continue
+                        fi
+                        echo "  warning: $eval_name prunes from a run that did not finish; pruning less" ;;
                     *) continue ;;
                 esac
             fi
@@ -665,10 +698,24 @@ if [ "$JOBS" -gt 1 ]; then
     unset _pid_row _results_dirs ROW_PRODUCER ROW_STATE _i _j _pid _dep _producer _state _left _rc
 else
     PARALLEL_MODE=0
-    # One at a time, in the producers-first order established above.
+    # One at a time, in the producers-first order established above. A failure
+    # does not stop the suite: later rows still run, as in parallel mode.
+    _failed=0
+    _skipped=0
     for eval_entry in "${SELECTED[@]}"; do
-        run_one_eval "$eval_entry"
+        IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "$eval_entry"
+        if ! can_prune_from_partial "$eval_extra_args"; then
+            echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+            _skipped=$((_skipped + 1))
+            continue
+        fi
+        run_one_eval "$eval_entry" || _failed=$((_failed + 1))
     done
+    if [ "$_failed" -gt 0 ] || [ "$_skipped" -gt 0 ]; then
+        echo ""
+        echo "Error: $_failed evaluation(s) failed, $_skipped skipped. Logs are in $RUN_DIR/"
+        exit 1
+    fi
 fi
 echo ""
 

@@ -404,4 +404,29 @@ std::vector<WorkloadParams> LoadSaturatedWorkloadsFromStatusCsv(
     return saturated;
 }
 
+/// Names the workload being simulated, so a process killed mid-run -- by the OOM killer, whose
+/// SIGKILL cannot be caught -- leaves a trace the next run picks up. simulation_evals.sh relies on
+/// this name.
+inline constexpr const char* kRunningWorkloadFile = ".running_workload";
+
+inline void MarkWorkloadRunning(const fs::path& results_dir, const std::string& workload) {
+    std::ofstream(results_dir / kRunningWorkloadFile, std::ios::trunc) << workload << "\n";
+}
+
+inline void ClearRunningWorkload(const fs::path& results_dir) {
+    std::error_code ec;
+    fs::remove(results_dir / kRunningWorkloadFile, ec);
+}
+
+/// The workload a previous process was killed while simulating, empty if none. Consumes the marker.
+inline std::string TakeKilledWorkload(const fs::path& results_dir) {
+    std::string name;
+    {
+        std::ifstream in(results_dir / kRunningWorkloadFile);
+        std::getline(in, name);
+    }
+    ClearRunningWorkload(results_dir);
+    return name;
+}
+
 }  // namespace sim_core
