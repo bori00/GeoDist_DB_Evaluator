@@ -35,6 +35,8 @@ public:
     /// True: a txn's PREPARED state is replicated across regions, which takes 1 WRTT, before it
     /// can commit. False: no replication delay.
     bool multi_region_replication{false};
+    /// The same for read-only txns; defaults to multi_region_replication.
+    bool ro_multi_region_replication{false};
     double read_time_ms{0.0};
     double write_time_ms{0.0};
     double compute_time_ms{0.0};
@@ -139,6 +141,8 @@ public:
         uint32_t num_regions = root["num_regions"].asUInt();
         bool restart_aborted = root["restart_aborted_txns"].asBool();
         const bool multi_region_replication = root.get("multi_region_replication", false).asBool();
+        const bool ro_multi_region_replication =
+            root.get("ro_multi_region_replication", multi_region_replication).asBool();
 
         std::map<std::string, Table> tables_map;
         for (const auto& table_val : root["tables"]) {
@@ -232,6 +236,7 @@ public:
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
         wl.multi_region_replication = multi_region_replication;
+        wl.ro_multi_region_replication = ro_multi_region_replication;
         wl.InitStreams(root.isMember("ro_txn_per_second")
                            ? std::optional<double>(root["ro_txn_per_second"].asDouble())
                            : std::nullopt);

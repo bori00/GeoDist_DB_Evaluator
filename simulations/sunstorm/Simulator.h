@@ -82,7 +82,7 @@ public:
           // commits or is aborted everywhere within WRTT/2 + read + compute + write + 1 ms + 2 x
           // WRTT/2 + replication, a PREPARED blocker resolving within the last 1 WRTT +
           // replication; doubled as a buffer.
-          max_active_attempt_age_ms_(2.0 * ((wl.multi_region_replication ? 2.5 : 1.5) * wl.kWRTTMs +
+          max_active_attempt_age_ms_(2.0 * (((wl.multi_region_replication || wl.ro_multi_region_replication) ? 2.5 : 1.5) * wl.kWRTTMs +
                                             wl.read_time_ms + wl.compute_time_ms + wl.write_time_ms + 1.0)) {}
 
     /// The run's time limit: at least @p floor_ms, room for 1000 requested transactions, and room
@@ -223,7 +223,7 @@ public:
                     ProcessAbortedTransactions(aborted_txns_map);
 
                     if (txn->status == TxnStatus::PREPARED) {
-                        events_.push(Event{current_time_ + MultiRegionCommitDelayMs(), EventType::Commit, txn});
+                        events_.push(Event{current_time_ + MultiRegionCommitDelayMs(*txn), EventType::Commit, txn});
                     }
                     break;
                 }
@@ -377,11 +377,16 @@ private:
 
     /// From the moment a txn is PREPARED in all regions to its commit at home: replication of the
     /// PREPARED state, if enabled, then the votes' trip home.
-    double MultiRegionCommitDelayMs() const {
-        return ReplicationDelayMs() + 0.5 * workload.kWRTTMs;
+    double MultiRegionCommitDelayMs(const Transaction& txn) const {
+        return ReplicationDelayMs(txn) + 0.5 * workload.kWRTTMs;
     }
 
-    double ReplicationDelayMs() const { return workload.multi_region_replication ? workload.kWRTTMs : 0.0; }
+    /// 1 WRTT if txn's PREPARED state is replicated; a read-only txn follows its own flag.
+    double ReplicationDelayMs(const Transaction& txn) const {
+        const bool replicated = txn.write_keys.empty() ? workload.ro_multi_region_replication
+                                                       : workload.multi_region_replication;
+        return replicated ? workload.kWRTTMs : 0.0;
+    }
 
     /// Validates txn at home: a single-region txn commits at once, or after replicating its
     /// PREPARED state; a multi-region one goes on to remote validation, while its home state
@@ -395,8 +400,8 @@ private:
             txn->waiting_for_writers[txn->home_region_id]) {
             return;
         }
-        if (!txn->is_multi_region && workload.multi_region_replication) {
-            events_.push(Event{current_time_ + ReplicationDelayMs(), EventType::Commit, txn});
+        if (!txn->is_multi_region && ReplicationDelayMs(*txn) > 0.0) {
+            events_.push(Event{current_time_ + ReplicationDelayMs(*txn), EventType::Commit, txn});
         } else if (!txn->is_multi_region) {
             cc.Commit(txn, current_time_);
             // No disk write for a read-only txn.
@@ -413,7 +418,7 @@ private:
     void RevalidateRemoteRegion(const std::shared_ptr<Transaction>& txn, uint32_t region_id) {
         ProcessAbortedTransactions(cc.RevalidateRemoteRegion(txn, region_id, current_time_));
         if (txn->status == TxnStatus::PREPARED) {
-            events_.push(Event{current_time_ + MultiRegionCommitDelayMs(), EventType::Commit, txn});
+            events_.push(Event{current_time_ + MultiRegionCommitDelayMs(*txn), EventType::Commit, txn});
         }
     }
 
