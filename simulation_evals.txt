@@ -1,20 +1,20 @@
 ============================================================
-Evaluation Summary - 2026-10-27 21:08:15
+Evaluation Summary - 2026-10-27 23:19:24
 ============================================================
 
-Completed: DSQL_WithRO25pct FOR KEY SHARE MRR WRTT100ms no clock error
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE_WithRO_25pct_WRTT100ms
-Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE_WithRO_25pct_WRTT100ms/no_clock_error/environment.json
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE_WithRO_25pct_WRTT100ms/no_clock_error
+Completed: Sunstorm_WithRO_SRRRo25pct MRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_25pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_25pct_WRTT100ms
 NOT_CONVERGED workloads count: 0
 SIMULATION_STOPPED workloads count: 0
-SIMULATION_KILLED workloads count: 0
+SIMULATION_KILLED workloads count: 2
 ------------------------------------------------------------
-Completed: DSQL_WithRO50pct FOR KEY SHARE MRR WRTT100ms no clock error
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE_WithRO_50pct_WRTT100ms
-Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE_WithRO_50pct_WRTT100ms/no_clock_error/environment.json
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE_WithRO_50pct_WRTT100ms/no_clock_error
+Completed: Sunstorm_WithRO_SRRRo50pct MRR WRTT100ms
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_50pct_WRTT100ms
+Environment File: none
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_50pct_WRTT100ms
 NOT_CONVERGED workloads count: 0
 SIMULATION_STOPPED workloads count: 0
-SIMULATION_KILLED workloads count: 0
+SIMULATION_KILLED workloads count: 1
 ------------------------------------------------------------

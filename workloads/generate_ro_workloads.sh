@@ -18,6 +18,7 @@ GENERATORS=(
     "HOT_COLD_Simple_Workload_MRR:generate_dsql_select_for_update_with_ro_workloads.py:dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_UPDATE"
     "HOT_COLD_Simple_Workload_MRR:generate_dsql_select_for_key_share_with_ro_workloads.py:dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_KEY_SHARE"
     "HOT_COLD_Simple_Workload_MRR:generate_sunstorm_with_ro_workloads.py:sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR"
+    "HOT_COLD_Simple_Workload_MRR:generate_sunstorm_with_ro_workloads.py:sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR:--ro-replication=srr"
     "HOT_COLD_Simple_Workload_SRR:generate_2pl_with_ro_workloads.py:2pl/HOT_COLD_Simple_Workload_SRR"
     "HOT_COLD_Simple_Workload_SRR:generate_cockroach_with_ro_workloads.py:cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR"
     "HOT_COLD_Simple_Workload_SRR:generate_ssi_with_ro_workloads.py:ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt:--max-attempts=1"

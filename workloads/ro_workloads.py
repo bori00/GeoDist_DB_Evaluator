@@ -117,15 +117,16 @@ def with_read_only(workload, ro_fraction, make_twin, root_fields=None, root_fiel
 
 
 def generate(simulator, base, ro_pct, wrtt, make_twin, root_fields=None, root_fields_after=None,
-             environments=None, separate_stream=True):
-    """Writes simulations/<simulator>/<base>_WithRO_<ro_pct>pct_WRTT<wrtt>ms.
+             environments=None, separate_stream=True, variant=""):
+    """Writes simulations/<simulator>/<base>_WithRO<variant>_<ro_pct>pct_WRTT<wrtt>ms.
 
     @param environments {subfolder: environment JSON}, each written to <subfolder>/environment.json
            of the output set.
+    @param variant Glued to "WithRO" in the output name, e.g. "_SRRRo".
     """
     sim_dir = os.path.join(PROJECT_ROOT, "simulations", simulator)
     source_dir = os.path.join(sim_dir, f"{base}_WRTT{wrtt}ms")
-    output_dir = os.path.join(sim_dir, f"{base}_WithRO_{ro_pct}pct_WRTT{wrtt}ms")
+    output_dir = os.path.join(sim_dir, f"{base}_WithRO{variant}_{ro_pct}pct_WRTT{wrtt}ms")
     sources = sorted(glob.glob(os.path.join(source_dir, "simple_workload_*.json")))
     if not sources:
         raise SystemExit(f"No workloads found in {source_dir}")
@@ -206,7 +207,9 @@ def generate_dsql(base, ro_pct, wrtt):
              environments={"no_clock_error": source_environment("dsql", base, wrtt, "no_clock_error")})
 
 
-def generate_without_phases(simulator, base, ro_pct, wrtt):
+def generate_without_phases(simulator, base, ro_pct, wrtt, root_fields=None, root_fields_after=None,
+                            variant=""):
     """SSI and Sunstorm: categories carry no latencies, the simulator derives RO timing from the
     access pattern, so a twin only drops the writes."""
-    generate(simulator, base, ro_pct, wrtt, without_writes)
+    generate(simulator, base, ro_pct, wrtt, without_writes, root_fields, root_fields_after,
+             variant=variant)

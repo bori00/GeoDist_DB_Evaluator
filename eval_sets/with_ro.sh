@@ -71,6 +71,7 @@ done
 # DSQL with SELECT ... FOR UPDATE / FOR KEY SHARE and Sunstorm with multi-region replication, at 25%
 # and 50% RO only. "_WithRO" is glued to the simulator here too, so --only "DSQL FOR UPDATE",
 # --only "DSQL FOR KEY SHARE" and --only "Sunstorm MRR" still select only the RW-only rows.
+# The Sunstorm _SRRRo sets replicate only the read-write txns (ro_multi_region_replication false).
 for _pct in 25 50; do
     for _mode in UPDATE KEY_SHARE; do
         _dir="$SCRIPT_DIR/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_SELECT_FOR_${_mode}_WithRO_${_pct}pct_WRTT100ms"
@@ -80,6 +81,8 @@ for _pct in 25 50; do
     done
     _dir="$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_${_pct}pct_WRTT100ms"
     EVALUATIONS+=("Sunstorm_WithRO${_pct}pct MRR WRTT100ms|$SUNSTORM_BIN|$_dir|||")
+    _dir="$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_${_pct}pct_WRTT100ms"
+    EVALUATIONS+=("Sunstorm_WithRO_SRRRo${_pct}pct MRR WRTT100ms|$SUNSTORM_BIN|$_dir|||")
 done
 
 unset _pct _mode _wrtt _prev_wrtt _label _bin _set _set_extra _status_csv _dir _extra
