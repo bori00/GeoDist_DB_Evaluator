@@ -7,9 +7,10 @@
 # so a WRTT is a whole workload set (<name>_WRTT<value>ms) rather than a flag: the round-trip time
 # is baked into the phase latencies the analytical model produced and into the workloads themselves.
 #
-# Coverage is what each simulator actually has. DSQL is modelled multi-region only, SSI and
-# Sunstorm single-region only, so there is no SRR/MRR pair to run for them -- the sweep covers both
-# where both exist rather than inventing sets that do not.
+# Coverage is what each simulator actually has. DSQL is modelled multi-region only and SSI
+# single-region only, so there is no SRR/MRR pair to run for them -- the sweep covers both where
+# both exist rather than inventing sets that do not. Sunstorm's MRR sets are copies of its SRR
+# ones with multi_region_replication set.
 #
 # Clock settings apply to Spanner, Cockroach and DSQL. For Spanner and Cockroach only two of the
 # six patterns are swept: no_clock_error as the baseline and clock_pattern_3_2 as the largest
@@ -61,6 +62,7 @@ _WRTT_PLAIN_SETS="
 SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_1_attempt|status_results.csv
 SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts|status_results.csv
 Sunstorm SRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR|sunstorm_simulation_status.csv
+Sunstorm MRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR|sunstorm_simulation_status.csv
 "
 
 # "clock_pattern_3_2" reads as "clock pattern 3.2" in the name, matching the other sets, and

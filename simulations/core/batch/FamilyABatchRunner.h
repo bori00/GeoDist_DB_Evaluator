@@ -26,9 +26,9 @@ namespace sim_core {
 /// Analytical write-lock utilisation above which a workload is declared saturated without being
 /// simulated. Utilisation is offered write rate x lock hold time per key, so past 1.0 one lock
 /// cannot serve the requested rate and the queue grows without bound -- there is no steady state
-/// to converge to. The margin over 1.0 keeps borderline workloads running: the estimate sums
-/// per-category means, so a value just above capacity is within its own error.
-constexpr double kMaxWriteLockUtilisation = 1.1;
+/// to converge to. No margin: a borderline workload otherwise runs in a retry storm until the
+/// wall-clock budget stops it.
+constexpr double kMaxWriteLockUtilisation = 1.0;
 
 struct FamilyANaming {
     std::string label;              ///< "Spanner (2PL)" -- log lines
