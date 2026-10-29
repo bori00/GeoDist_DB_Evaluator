@@ -28,7 +28,7 @@ Notation: region `r`'s clock reads `C_r(t) = t + e_r(t)` at true time `t` and ad
    - clamp it to be monotone: `T_commit` is never below a commit timestamp already used in any region the transaction involves (§3.2).
 4. **Commit wait**, required by strong SI. Once the adjudicator's confirmation reaches the QP, the QP acknowledges the client only when `earliest_q(t) ≥ T_commit` (§3.2). The wait runs on the QP because it is the node closest to the client, so its clock decides when the commit is actually observable.
 
-In the simulator, `Δ` is `AdjudicatorSystem::kTCommitFutureDeltaWRTTMultiplier` WRTTs (1.0) plus `kDiskWriteMs` (6 ms), and `T_commit` is stamped from the clock of the transaction's home region (§3.2), no longer from true time. Since `PR_dsql_per_region.md`, each remote region's adjudicator also proposes `latest_a + Δ` when the request reaches it, 0.5 WRTT earlier, and `T_commit` is the max of the home stamp and those proposals.
+In the simulator, `Δ` is `AdjudicatorSystem::kTCommitFutureDeltaWRTTMultiplier` WRTTs (1.0) plus `kDiskWriteMs` (6 ms), and `T_commit` is stamped from the clock of the transaction's home region (§3.2), no longer from true time. Since `PR_dsql_per_region.md`, each remote region's adjudicator also proposes `latest_a + Δ` when the request reaches it, 0.5 WRTT earlier, and `T_commit` is the max of the home stamp and those proposals. A workload's `crossbar_delay_ms` is added to `Δ` (`PR_dsql_crossbar_delay.md`).
 
 ---
 
