@@ -5,6 +5,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -105,63 +106,118 @@ public:
         return table_it->second[key.region][key.key_id];
     }
 
-    /// Commits @p txn, deciding at @p now_ms, unless a key it writes -- or, with
-    /// a select mode, reads -- was committed after its snapshot. A committed writer gets
-    /// its commit timestamp in txn.t_commit, as do its read keys under FOR UPDATE.
-    bool AttemptCommit(const Transaction& txn, double now_ms) {
-        if (CommittedAfter(txn.write_keys, txn.t_read)) return false;
-        if (LocksReads() && CommittedAfter(txn.read_keys, txn.t_read)) return false;
+    // One adjudicator per region, each validating and stamping the keys homed there
+    // (PR_dsql_per_region.md). A commit request reaches the remote adjudicators 0.5 WRTT before
+    // the home one decides, and the decision reaches them 0.5 WRTT after it.
+
+    /// Step 1, 0.5 WRTT before the decision: each remote region's adjudicator validates the keys
+    /// of @p txn homed there -- the written ones, plus the read ones under a select mode. If they
+    /// pass, it proposes a commit timestamp and claims the keys a commit stamps.
+    void ValidateRemote(const Transaction& txn, double now_ms) {
+        for (uint32_t region : RemoteRegions(txn)) {
+            if (WrittenAfter(txn, region)) {
+                txn.remote_vote_failed = true;
+                continue;
+            }
+            double proposal = std::max(clock_->At(region, now_ms).Latest() + kTCommitFutureDelta,
+                                       last_t_commit_by_region_[region]);
+            last_t_commit_by_region_[region] = proposal;
+            txn.remote_t_commit_proposal = std::max(txn.remote_t_commit_proposal, proposal);
+            for (const auto& key : txn.GetUpdatedKeys(select_mode_)) {
+                if (key.region == region) {
+                    GetAccessDataOfKey(key).Claim(txn.txn_id, txn.attempt_count, proposal);
+                }
+            }
+        }
+    }
+
+    /// Step 2, at the decision: the home adjudicator validates its own segment and counts the
+    /// votes. Unless every segment passed, @p txn aborts. A committed writer gets its commit
+    /// timestamp in txn.t_commit and on its home keys at once; the remote ones follow in
+    /// NotifyRemote.
+    bool Decide(const Transaction& txn, double now_ms) {
+        if (txn.remote_vote_failed) return false;
+        if (WrittenAfter(txn, txn.home_region_id)) return false;
         if (txn.write_keys.empty()) return true;
         double t_commit = CommitTimestampMs(txn, now_ms);
-        for (const auto& key : txn.GetUpdatedKeys(select_mode_)) {
-            GetAccessDataOfKey(key).last_commit_timestamp_ = t_commit;
-        }
         last_t_commit_by_region_[txn.home_region_id] = t_commit;
-        for (const auto& key : txn.write_keys) {
-            last_t_commit_by_region_[key.region] = t_commit;
-        }
-        if (LocksReads()) {
-            for (const auto& key : txn.read_keys) {
-                last_t_commit_by_region_[key.region] = t_commit;
+        for (const auto& key : txn.GetUpdatedKeys(select_mode_)) {
+            if (key.region == txn.home_region_id) {
+                GetAccessDataOfKey(key).Resolve(txn.txn_id, txn.attempt_count, t_commit);
             }
         }
         txn.t_commit = t_commit;
         return true;
     }
 
+    /// Step 3, 0.5 WRTT after the decision: the remote adjudicators learn it. A commit turns
+    /// their claims into the last committed write at T_commit; an abort drops them.
+    void NotifyRemote(const Transaction& txn, bool committed) {
+        std::optional<double> t_commit = committed ? txn.t_commit : std::nullopt;
+        for (const auto& key : txn.GetUpdatedKeys(select_mode_)) {
+            if (key.region != txn.home_region_id) {
+                GetAccessDataOfKey(key).Resolve(txn.txn_id, txn.attempt_count, t_commit);
+            }
+        }
+        if (!t_commit) return;
+        for (uint32_t region : RemoteRegions(txn)) {
+            last_t_commit_by_region_[region] = std::max(last_t_commit_by_region_[region], *t_commit);
+        }
+    }
+
     /// Whether reads are validated and their adjudicators join the commit.
     bool LocksReads() const { return select_mode_ != SelectMode::kNone; }
 
-    /// Whether any of @p keys was committed after @p t_read.
-    bool CommittedAfter(const std::vector<Key>& keys, double t_read) const {
-        for (const auto& key : keys) {
-            if (GetAccessDataOfKey(key).last_commit_timestamp_ > t_read) return true;
+    /// The keys the adjudicators validate: the written ones, plus the read ones under a select mode.
+    std::vector<Key> ValidatedKeys(const Transaction& txn) const {
+        if (!LocksReads()) return txn.write_keys;
+        std::vector<Key> keys = txn.write_keys;
+        keys.insert(keys.end(), txn.read_keys.begin(), txn.read_keys.end());
+        return keys;
+    }
+
+    /// The regions other than the home one whose adjudicators @p txn involves, each once.
+    std::vector<uint32_t> RemoteRegions(const Transaction& txn) const {
+        std::vector<uint32_t> regions;
+        for (const auto& key : ValidatedKeys(txn)) {
+            if (key.region != txn.home_region_id &&
+                std::find(regions.begin(), regions.end(), key.region) == regions.end()) {
+                regions.push_back(key.region);
+            }
+        }
+        return regions;
+    }
+
+    /// Whether @p txn involves any adjudicator outside its home region.
+    bool InvolvesRemoteRegions(const Transaction& txn) const {
+        for (const auto& key : ValidatedKeys(txn)) {
+            if (key.region != txn.home_region_id) return true;
         }
         return false;
     }
 
-    /// T_commit of @p txn deciding at @p now_ms (PR_dsql_clocks.md §2, point 3): the adjudicator
-    /// clock's latest plus Delta, and never below a timestamp already used in a region the
-    /// transaction involves -- its home region and those of the keys it writes, or, with
-    /// a select mode, reads.
+    /// Whether any key of @p txn validated in @p region was written, or claimed, after its
+    /// snapshot.
+    bool WrittenAfter(const Transaction& txn, uint32_t region) const {
+        for (const auto& key : ValidatedKeys(txn)) {
+            if (key.region == region && GetAccessDataOfKey(key).WrittenAfter(txn.t_read)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// T_commit of @p txn deciding at @p now_ms (PR_dsql_clocks.md §2, point 3): the home
+    /// adjudicator clock's latest plus Delta, never below a timestamp its region already used
+    /// nor below what a remote adjudicator proposed -- which is at least its region's last
+    /// timestamp.
     ///
     /// The clock can step back at a sync, so the adjudicator enforces that it never moves time
     /// backwards itself ("can't move time backwards", paper §5.6).
     double CommitTimestampMs(const Transaction& txn, double now_ms) const {
-        // The transaction is assumed to be adjudicated in its home region, so that region's clock
-        // stamps it (PR_dsql_clocks.md §3.2).
-        double t_commit =
-            std::max(clock_->At(txn.home_region_id, now_ms).Latest() + kTCommitFutureDelta,
-                     last_t_commit_by_region_[txn.home_region_id]);
-        for (const auto& key : txn.write_keys) {
-            t_commit = std::max(t_commit, last_t_commit_by_region_[key.region]);
-        }
-        if (LocksReads()) {
-            for (const auto& key : txn.read_keys) {
-                t_commit = std::max(t_commit, last_t_commit_by_region_[key.region]);
-            }
-        }
-        return t_commit;
+        return std::max({clock_->At(txn.home_region_id, now_ms).Latest() + kTCommitFutureDelta,
+                         last_t_commit_by_region_[txn.home_region_id],
+                         txn.remote_t_commit_proposal});
     }
 
     /**
