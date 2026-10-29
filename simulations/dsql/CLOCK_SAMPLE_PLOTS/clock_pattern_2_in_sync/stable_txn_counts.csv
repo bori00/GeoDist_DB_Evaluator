@@ -5,5 +5,5 @@ simple_workload_10tps_100000hot_50MR,2,24,24
 simple_workload_10tps_100000hot_50MR,3,67,67
 simple_workload_1000tps_100000hot_50MR,0,779,779
 simple_workload_1000tps_100000hot_50MR,1,870,870
-simple_workload_1000tps_100000hot_50MR,2,819,819
-simple_workload_1000tps_100000hot_50MR,3,2533,2533
+simple_workload_1000tps_100000hot_50MR,2,823,823
+simple_workload_1000tps_100000hot_50MR,3,2529,2529

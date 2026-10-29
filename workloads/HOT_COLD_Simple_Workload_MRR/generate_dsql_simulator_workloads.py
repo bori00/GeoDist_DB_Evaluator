@@ -11,22 +11,38 @@ SELECT_MODE_FLAGS = {
     "--select-for-key-share": ("FOR_KEY_SHARE", "_SELECT_FOR_KEY_SHARE"),
     "--select-for-update": ("FOR_UPDATE", "_SELECT_FOR_UPDATE"),
 }
+# Takes a value: the workloads' "crossbar_delay_ms".
+CROSSBAR_FLAG = "--crossbar-delay-ms"
 
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
 
-    # Every read becomes SELECT ... FOR KEY SHARE / FOR UPDATE, written to its own set.
+    # Every read becomes SELECT ... FOR KEY SHARE / FOR UPDATE, written to its own set; a Crossbar
+    # delay (PR_dsql_crossbar_delay.md) likewise gets its own set, suffixed _CROSSBAR<ms>ms.
     extra_args = sys.argv[2:]
     options = " or ".join(SELECT_MODE_FLAGS)
+    crossbar_delay_ms = None
+    if CROSSBAR_FLAG in extra_args:
+        at = extra_args.index(CROSSBAR_FLAG)
+        if at + 1 >= len(extra_args):
+            print(f"Error: {CROSSBAR_FLAG} takes a value in milliseconds.")
+            sys.exit(1)
+        crossbar_delay_ms = float(extra_args[at + 1])
+        if crossbar_delay_ms < 0:
+            print(f"Error: {CROSSBAR_FLAG} must not be negative.")
+            sys.exit(1)
+        del extra_args[at:at + 2]
     for arg in extra_args:
         if arg not in SELECT_MODE_FLAGS:
-            print(f"Error: unknown option '{arg}'. The only options are {options}.")
+            print(f"Error: unknown option '{arg}'. The only options are {options} and {CROSSBAR_FLAG} <ms>.")
             sys.exit(1)
     if len(extra_args) > 1:
         print(f"Error: pass at most one of {options}.")
         sys.exit(1)
     select_mode, output_suffix = SELECT_MODE_FLAGS[extra_args[0]] if extra_args else (None, "")
+    if crossbar_delay_ms is not None:
+        output_suffix += f"_CROSSBAR{crossbar_delay_ms:g}ms"
     output_name = "HOT_COLD_SIMPLE_WORKLOAD_MRR" + output_suffix
 
     csv_filepath, wrtt_ms, output_dir = translator_input.resolve_from_phase_latencies(
@@ -35,7 +51,7 @@ def main():
         output_parent=os.path.join(project_root, "simulations", "dsql"),
         output_name=output_name,
         usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms",
-        extra_usage=f" [{' | '.join(SELECT_MODE_FLAGS)}]")
+        extra_usage=f" [{' | '.join(SELECT_MODE_FLAGS)}] [{CROSSBAR_FLAG} <ms>]")
 
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (pre_commit_decide_ms, post_commit_ms, post_abort_ms)
@@ -173,6 +189,8 @@ def main():
         # Only when set, so the default sets stay byte-identical.
         if select_mode:
             dsql_workload["select_mode"] = select_mode
+        if crossbar_delay_ms is not None:
+            dsql_workload["crossbar_delay_ms"] = crossbar_delay_ms
 
         out_path = os.path.join(output_dir, w_file)
         with open(out_path, "w", encoding="utf-8") as f:

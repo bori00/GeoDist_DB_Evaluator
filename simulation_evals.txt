@@ -1,20 +1,36 @@
 ============================================================
-Evaluation Summary - 2026-10-27 23:19:24
+Evaluation Summary - 2026-10-29 14:26:29
 ============================================================
 
-Completed: Sunstorm_WithRO_SRRRo25pct MRR WRTT100ms
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_25pct_WRTT100ms
-Environment File: none
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_25pct_WRTT100ms
+Completed: DSQL CROSSBAR10ms MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR10ms_WRTT100ms
+Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR10ms_WRTT100ms/no_clock_error/environment.json
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR10ms_WRTT100ms/no_clock_error
 NOT_CONVERGED workloads count: 0
 SIMULATION_STOPPED workloads count: 0
-SIMULATION_KILLED workloads count: 2
+SIMULATION_KILLED workloads count: 0
 ------------------------------------------------------------
-Completed: Sunstorm_WithRO_SRRRo50pct MRR WRTT100ms
-Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_50pct_WRTT100ms
-Environment File: none
-Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_WithRO_SRRRo_50pct_WRTT100ms
+Completed: DSQL CROSSBAR25ms MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR25ms_WRTT100ms
+Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR25ms_WRTT100ms/no_clock_error/environment.json
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR25ms_WRTT100ms/no_clock_error
 NOT_CONVERGED workloads count: 0
 SIMULATION_STOPPED workloads count: 0
-SIMULATION_KILLED workloads count: 1
+SIMULATION_KILLED workloads count: 0
+------------------------------------------------------------
+Completed: DSQL CROSSBAR50ms MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR50ms_WRTT100ms
+Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR50ms_WRTT100ms/no_clock_error/environment.json
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR50ms_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+SIMULATION_KILLED workloads count: 0
+------------------------------------------------------------
+Completed: DSQL CROSSBAR100ms MRR WRTT100ms no clock error
+Workload Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR100ms_WRTT100ms
+Environment File: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR100ms_WRTT100ms/no_clock_error/environment.json
+Results Directory: /home/bori/Documents/Thesis/GeoDist_DB_Evaluator/simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR_CROSSBAR100ms_WRTT100ms/no_clock_error
+NOT_CONVERGED workloads count: 0
+SIMULATION_STOPPED workloads count: 0
+SIMULATION_KILLED workloads count: 0
 ------------------------------------------------------------

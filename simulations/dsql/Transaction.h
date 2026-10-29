@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 #include "simulations/core/workload/Key.h"
@@ -33,6 +34,12 @@ struct Transaction {
     mutable double read_stall_ms{0.0};
     /// Commit wait of the committing attempt (PR_dsql_clocks.md §3.2); 0 until it commits.
     mutable double commit_wait_ms{0.0};
+
+    // The remote adjudicators' votes (PR_dsql_per_region.md), set when they validate.
+    /// Whether a remote adjudicator rejected its segment.
+    mutable bool remote_vote_failed{false};
+    /// The highest commit timestamp a remote adjudicator proposed; a floor for T_commit.
+    mutable double remote_t_commit_proposal{-std::numeric_limits<double>::infinity()};
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};

@@ -6,6 +6,6 @@ simple_workload_10tps_100000hot_50MR,3,4.85542,5,0.971085
 simple_workload_10tps_100000hot_50MR,total,10.0007,10,1.00007
 simple_workload_1000tps_100000hot_50MR,0,155.8,166.667,0.9348
 simple_workload_1000tps_100000hot_50MR,1,174,166.667,1.044
-simple_workload_1000tps_100000hot_50MR,2,163.8,166.667,0.9828
-simple_workload_1000tps_100000hot_50MR,3,506.6,500,1.0132
+simple_workload_1000tps_100000hot_50MR,2,164.6,166.667,0.9876
+simple_workload_1000tps_100000hot_50MR,3,505.8,500,1.0116
 simple_workload_1000tps_100000hot_50MR,total,1000.2,1000,1.0002

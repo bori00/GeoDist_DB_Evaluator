@@ -37,6 +37,9 @@ public:
     bool restart_aborted_txns{false};
     SelectMode select_mode{SelectMode::kNone};
     double kWRTTMs;
+    /// Extra time for a commit to cross from the Journal to storage, added to the commit
+    /// timestamp's future delta (PR_dsql_crossbar_delay.md). 0 unless the workload sets it.
+    double crossbar_delay_ms{0.0};
     std::vector<std::pair<TxnCategory, double>> categories;
     Database db;
     /// Per-region clock from the environment; never null. Shared with the AdjudicatorSystem,
@@ -135,6 +138,10 @@ public:
             throw std::runtime_error("'select_all_for_update' was replaced by 'select_mode'");
         }
         SelectMode select_mode = ParseSelectMode(root.get("select_mode", "none").asString());
+        double crossbar_delay_ms = root.get("crossbar_delay_ms", 0.0).asDouble();
+        if (crossbar_delay_ms < 0.0) {
+            throw std::runtime_error("'crossbar_delay_ms' must not be negative");
+        }
         double wrtt_ms = 0.0;
         if (root.isMember("kWRTTMs")) {
             wrtt_ms = root["kWRTTMs"].asDouble();
@@ -239,6 +246,7 @@ public:
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms,
                     min_duration_ms, env, seed, name, restart_aborted, select_mode);
+        wl.crossbar_delay_ms = crossbar_delay_ms;
         wl.InitStreams(root.isMember("ro_txn_per_second")
                            ? std::optional<double>(root["ro_txn_per_second"].asDouble())
                            : std::nullopt);
