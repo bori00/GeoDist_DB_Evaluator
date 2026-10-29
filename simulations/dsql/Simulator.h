@@ -5,6 +5,8 @@
 #include <iostream>
 #include <memory>
 #include <queue>
+#include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -17,11 +19,14 @@
 #include "simulations/core/utils/WallClockBudget.h"
 
 // Discrete-event simulator for DSQL: optimistic concurrency control, decided at commit time by the
-// adjudicators (PR_dsql_clocks.md). An attempt reads at T_read, stalling until storage is complete
-// up to it, executes for pre_commit_decide_latency_ms and is then decided. A committed writer ends
-// post_commit_latency_ms later, plus its QP's commit wait. An aborted attempt is retried
-// post_abort_latency_ms later from the same home region, or fails for good if the workload does
-// not restart aborted transactions.
+// adjudicators, one per region (PR_dsql_clocks.md, PR_dsql_per_region.md). An attempt reads at
+// T_read, stalling until storage is complete up to it, and executes for
+// pre_commit_decide_latency_ms. The remote regions' adjudicators validate their keys 0.5 WRTT
+// before the end of that phase, the home one at its end, where it also counts the votes and
+// decides; the remote regions learn the decision 0.5 WRTT later. A committed writer ends
+// post_commit_latency_ms after the decision, plus its QP's commit wait. An aborted attempt is
+// retried post_abort_latency_ms later from the same home region, or fails for good if the
+// workload does not restart aborted transactions.
 //
 // A transaction-list simulator, like 2PL and Cockroach: latency is measured end to end, retries
 // included, from the first attempt's start, and runs stop on sim_core::ConvergenceDriver's
@@ -31,7 +36,10 @@ enum class EventType {
     TxnArrival,           ///< A new transaction arrives and starts its first attempt.
     RoTxnArrival,         ///< The same, on the separate RO stream (sim_core::TxnStreams).
     AttemptStart,         ///< A retry starts.
-    PreCommitDecideDone,  ///< An attempt reaches the adjudicators' decision.
+    RemoteValidation,     ///< The commit request reaches the remote regions' adjudicators.
+    PreCommitDecideDone,  ///< An attempt reaches the home adjudicator's decision.
+    RemoteCommitArrival,  ///< The commit reaches the remote regions' adjudicators.
+    RemoteAbortArrival,   ///< The abort reaches the remote regions' adjudicators.
 };
 
 // Equal timestamps are common (whole-millisecond latencies, a fixed arrival grid), and their order
@@ -225,21 +233,44 @@ private:
             case EventType::AttemptStart:
                 StartAttempt(event.txn);
                 break;
+            case EventType::RemoteValidation:
+                adjudicator_.ValidateRemote(*event.txn, current_time_);
+                break;
             case EventType::PreCommitDecideDone:
                 Decide(event.txn);
+                break;
+            case EventType::RemoteCommitArrival:
+                adjudicator_.NotifyRemote(*event.txn, /*committed=*/true);
+                break;
+            case EventType::RemoteAbortArrival:
+                adjudicator_.NotifyRemote(*event.txn, /*committed=*/false);
                 break;
         }
     }
 
-    /// Reads stall until storage is complete up to T_read; the attempt then executes.
+    /// Reads stall until storage is complete up to T_read; the attempt then executes. A writer
+    /// involving remote adjudicators reaches them 0.5 WRTT before its decision.
     void StartAttempt(const TxnPtr& txn) {
         double read_stall_ms =
             txn->read_keys.empty() ? 0.0 : adjudicator_.ReadStallMs(txn->t_read, current_time_);
         txn->read_stall_ms = read_stall_ms;
         const double execution_ms =
             txn->write_keys.empty() ? kReadOnlyExecutionMs : txn->category.pre_commit_decide_latency_ms;
-        Schedule(current_time_ + read_stall_ms + execution_ms, EventType::PreCommitDecideDone, txn);
+        const double decide_ms = current_time_ + read_stall_ms + execution_ms;
+        if (!txn->write_keys.empty() && adjudicator_.InvolvesRemoteRegions(*txn)) {
+            if (execution_ms < RemoteTripMs()) {
+                throw std::runtime_error(
+                    "pre_commit_decide_latency_ms (" + std::to_string(execution_ms) +
+                    ") does not cover the 0.5 WRTT trip to the remote adjudicators");
+            }
+            Schedule(decide_ms - RemoteTripMs(), EventType::RemoteValidation, txn);
+        }
+        Schedule(decide_ms, EventType::PreCommitDecideDone, txn);
     }
+
+    /// One way between regions: how far the remote adjudicators run ahead of, and learn the
+    /// decision behind, the home one.
+    double RemoteTripMs() const { return 0.5 * workload_.kWRTTMs; }
 
     void Decide(const TxnPtr& txn) {
         // Read-only: done once it has read and computed. No validation, no commit wait.
@@ -248,7 +279,9 @@ private:
             txn->is_aborted = false;
             return;
         }
-        if (adjudicator_.AttemptCommit(*txn, current_time_)) {
+        const bool remote = adjudicator_.InvolvesRemoteRegions(*txn);
+        if (adjudicator_.Decide(*txn, current_time_)) {
+            if (remote) Schedule(current_time_ + RemoteTripMs(), EventType::RemoteCommitArrival, txn);
             // The confirmation reaches the QP post_commit_latency_ms after the decision; a
             // writer's QP then waits for its commit timestamp to pass.
             double confirmation_ms = current_time_ + txn->category.post_commit_latency_ms;
@@ -263,6 +296,8 @@ private:
         }
 
         total_aborts_count_++;
+        // The remote adjudicators hold their claims until the abort reaches them.
+        if (remote) Schedule(current_time_ + RemoteTripMs(), EventType::RemoteAbortArrival, txn);
         if (!workload_.restart_aborted_txns) {
             // Over for good, so no longer in flight: t_completed must be able to pass it.
             txn->is_aborted = true;
