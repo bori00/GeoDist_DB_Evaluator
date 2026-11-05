@@ -70,10 +70,12 @@ private:
     std::priority_queue<Event, std::vector<Event>, std::greater<Event>> event_queue_;
     uint64_t next_event_id_{1};
     double current_time_ms_{0.0};
+    /// Both event generators follow the workload seed. The offsets map the default seed onto
+    /// the streams these generators always had, so default runs are unchanged.
     std::mt19937 rng_;
     /// Draws the jitter and tie-breakers of the separate RO stream's events, so that the RW
     /// events' draws match an RO-free run.
-    std::mt19937 ro_event_rng_{sim_core::kRoStreamSeedOffset};
+    std::mt19937 ro_event_rng_;
 
     std::vector<TxnPtr> transactions_;
     /// Each txn's position in transactions_, which RO-stream ids do not index directly.

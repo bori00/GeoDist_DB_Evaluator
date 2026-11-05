@@ -73,8 +73,9 @@ Examples:
   ./simulation_evals.sh --exclude sunstorm             # run everything but Sunstorm
   ./simulation_evals.sh --clean --jobs 0               # full re-run, all cores
 
-Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42,
-so two clean runs must produce byte-identical CSVs. To verify:
+Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42
+(override per run with --seed <n> on the evaluator binary), so two clean runs
+must produce byte-identical CSVs. To verify:
 
   ./simulation_evals.sh --clean
   cp -r <eval_dir> /tmp/run1

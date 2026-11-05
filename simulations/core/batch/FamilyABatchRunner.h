@@ -57,7 +57,7 @@ struct FamilyANaming {
  * then starts evaluating. Keeping all of that here means a main() never re-parses the command
  * line -- ParseBatchCli creates the results directories as a side effect, so it should run once.
  *
- * @param load_workload Callable (const fs::path&, const Environment&) -> WorkloadT.
+ * @param load_workload Callable (const fs::path&, const Environment&, uint32_t seed) -> WorkloadT.
  */
 template <typename WorkloadT, typename SimulatorT, typename LockUtilCalcT, typename LoadWorkloadFn>
 int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWorkloadFn load_workload) {
@@ -89,6 +89,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
     std::cout << naming.label << " batch evaluator\n";
     std::cout << "Target workload directory: " << fs::absolute(workload_dir) << "\n";
     std::cout << "Output results directory: " << fs::absolute(results_dir) << "\n";
+    std::cout << "Seed: " << cli.seed << "\n";
     if (!cli.environment_file.empty()) {
         std::cout << "Environment file: " << fs::absolute(cli.environment_file) << "\n"
                   << "  clock_uncertainty_ms_epsilon: "
@@ -273,7 +274,7 @@ int RunFamilyABatch(int argc, char* argv[], const FamilyANaming& naming, LoadWor
         }
 
         try {
-            WorkloadT workload = load_workload(params.file_path, environment);
+            WorkloadT workload = load_workload(params.file_path, environment, cli.seed);
 
             // Computed before the run, not after it: a key whose offered write rate exceeds what
             // one lock can serve has no steady state, so the simulation is skipped and the

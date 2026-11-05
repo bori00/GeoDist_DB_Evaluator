@@ -19,9 +19,7 @@
 #include "simulations/core/workload/TxnStreams.h"
 #include "simulations/core/clocks/ClockSampleTrace.h"
 
-// Fixed default RNG seed so that repeated runs of the same workload produce
-// identical results. Must stay in sync with the other simulators' defaults.
-constexpr uint32_t kDefaultWorkloadSeed = 42;
+constexpr uint32_t kDefaultWorkloadSeed = sim_core::kDefaultWorkloadSeed;
 /// Seed offset of the client-region generator, kept apart from the key stream so that adding it
 /// did not change which keys any transaction accesses.
 constexpr uint32_t kClientRegionSeedOffset = 0x9E3779B9u;

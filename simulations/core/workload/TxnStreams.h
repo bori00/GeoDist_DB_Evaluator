@@ -10,6 +10,8 @@
 
 namespace sim_core {
 
+/// Default workload seed, shared by all simulators: a run without --seed is reproducible.
+inline constexpr uint32_t kDefaultWorkloadSeed = 42;
 /// Txn ids of the RO stream start here, so the RW stream's ids match an RO-free run.
 inline constexpr uint64_t kRoStreamTxnIdBase = uint64_t{1} << 62;
 /// Seed offsets for the RO stream's own generators.

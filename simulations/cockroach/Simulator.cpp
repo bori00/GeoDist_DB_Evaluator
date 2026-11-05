@@ -10,7 +10,9 @@
 
 Simulator::Simulator(Workload workload)
     : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
-      workload_(std::move(workload)), cc_(workload_.seed) {
+      workload_(std::move(workload)), cc_(workload_.seed),
+      rng_(workload_.seed ^ kDefaultWorkloadSeed ^ std::mt19937::default_seed),
+      ro_event_rng_(workload_.seed ^ kDefaultWorkloadSeed ^ sim_core::kRoStreamSeedOffset) {
     for (const auto& [table_name, table] : workload_.db.kTables) {
         total_keys_ += static_cast<size_t>(workload_.db.kNumRegions) * table.kNumKeysPerRegion;
     }

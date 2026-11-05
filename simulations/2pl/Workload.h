@@ -23,9 +23,7 @@
 #include "simulations/core/workload/HomeRegion.h"
 #include "simulations/core/workload/TxnStreams.h"
 
-// Fixed default RNG seed so that repeated runs of the same workload produce
-// identical results. Must stay in sync with the other simulators' defaults.
-constexpr uint32_t kDefaultWorkloadSeed = 42;
+constexpr uint32_t kDefaultWorkloadSeed = sim_core::kDefaultWorkloadSeed;
 
 class Workload {
 public:

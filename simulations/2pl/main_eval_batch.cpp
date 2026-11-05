@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
     };
     return sim_core::RunFamilyABatch<Workload, Simulator, LockUtilisationCalculator>(
         argc, argv, naming,
-        [](const std::filesystem::path& p, const sim_core::Environment& env) {
-            return Workload::LoadFromJsonFile(p.string(), env);
+        [](const std::filesystem::path& p, const sim_core::Environment& env, uint32_t seed) {
+            return Workload::LoadFromJsonFile(p.string(), env, seed);
         });
 }
