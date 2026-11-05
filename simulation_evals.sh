@@ -26,6 +26,9 @@ JOBS=1
 WAITING_QUEUE_STATS=0
 # 1 = drop --lower-difficulty-status from every row, so none waits for another.
 NO_PRUNING=0
+# Empty = the simulators' default seed; otherwise every row runs with --seed and writes into the
+# seed_<N> subdirectory of its usual results directory.
+SEED=""
 
 usage() {
     cat <<'EOF'
@@ -64,6 +67,11 @@ Options:
       --no-pruning  Do not prune from lower-difficulty runs: every workload is
                     simulated, and no row waits for another, so with --jobs all
                     rows start at once. Slower per row for the hard workloads.
+  -s, --seed N      Pass --seed N to every simulator and write each row's results
+                    to <its results dir>/seed_N instead, so a seed sweep keeps
+                    the default-seed results. Rows that prune from a lower-
+                    difficulty run prune from that run's seed_N results.
+                    --clean and --list follow the seed subdirectories too.
   -h, --help        Show this message.
 
 Examples:
@@ -72,10 +80,10 @@ Examples:
   ./simulation_evals.sh --only ssi,dsql                # run two, clean nothing
   ./simulation_evals.sh --exclude sunstorm             # run everything but Sunstorm
   ./simulation_evals.sh --clean --jobs 0               # full re-run, all cores
+  ./simulation_evals.sh --only wrtt --seed 7           # same sweep, into */seed_7/
 
 Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42
-(override per run with --seed <n> on the evaluator binary), so two clean runs
-must produce byte-identical CSVs. To verify:
+(--seed overrides it), so two clean runs must produce byte-identical CSVs. To verify:
 
   ./simulation_evals.sh --clean
   cp -r <eval_dir> /tmp/run1
@@ -119,6 +127,10 @@ while [ "$#" -gt 0 ]; do
         --jobs=*)      JOBS="${1#--jobs=}" ;;
         -w|--waiting-queue-stats) WAITING_QUEUE_STATS=1 ;;
         --no-pruning)  NO_PRUNING=1 ;;
+        -s|--seed)
+            if [ -z "$2" ]; then echo "Error: --seed needs a number"; exit 1; fi
+            SEED="$2"; shift ;;
+        --seed=*)      SEED="${1#--seed=}" ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
@@ -129,6 +141,10 @@ case "$JOBS" in
     ''|*[!0-9]*) echo "Error: --jobs needs a non-negative integer, got '$JOBS'"; exit 1 ;;
 esac
 [ "$JOBS" -eq 0 ] && JOBS="$(nproc)"
+
+case "$SEED" in
+    *[!0-9]*) echo "Error: --seed needs a non-negative integer, got '$SEED'"; exit 1 ;;
+esac
 
 # Aggregate result files that gate the batch runners' skip logic: a workload is
 # skipped when its name already appears in status_results.csv (and, for 2PL, in
@@ -197,6 +213,38 @@ if [ -d "$SCRIPT_DIR/eval_sets" ]; then
         source "$eval_set_file"
     done
     unset eval_set_file
+fi
+
+# With --seed, every row is rewritten once here, so the rest of the script -- filtering, cleaning,
+# listing, dependency gating, running -- sees seeded rows and needs no further seed handling. The
+# results directory (defaulting to the workload directory, as it does everywhere below) gets a
+# seed_<N> subdirectory, the --lower-difficulty-status path is moved to the producer's seed
+# subdirectory so the dependency graph still matches it to a selected row, and --seed is appended.
+if [ -n "$SEED" ]; then
+    _seeded=()
+    for eval_entry in "${EVALUATIONS[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
+        eval_results_dir="${eval_results_dir%/}/seed_$SEED"
+        # shellcheck disable=SC2086
+        set -- $eval_extra_args
+        _seeded_args=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --lower-difficulty-status|--lower_difficulty_status)
+                    _dep_dir="$(dirname "$2")"
+                    _seeded_args+=("$1" "${_dep_dir%/}/seed_$SEED/$(basename "$2")")
+                    shift ;;
+                *) _seeded_args+=("$1") ;;
+            esac
+            shift
+        done
+        _seeded_args+=(--seed "$SEED")
+        _seeded+=("$eval_name|$eval_bin|$eval_dir|$eval_env|$eval_results_dir|${_seeded_args[*]}")
+    done
+    EVALUATIONS=("${_seeded[@]}")
+    set --
+    unset _seeded _seeded_args _dep_dir
 fi
 
 # Apply --only, then --exclude. Matching is case-insensitive substring against the
