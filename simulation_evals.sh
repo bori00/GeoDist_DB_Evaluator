@@ -2,7 +2,6 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EVALS_OUTPUT="$SCRIPT_DIR/simulation_evals.txt"
 
 BUILD_DIR="$SCRIPT_DIR/build"
 SPANNER_BIN="$BUILD_DIR/2pl_eval_batch"
@@ -26,6 +25,9 @@ JOBS=1
 WAITING_QUEUE_STATS=0
 # 1 = drop --lower-difficulty-status from every row, so none waits for another.
 NO_PRUNING=0
+# Empty = the default log and summary paths; otherwise both carry _<label>, so two invocations
+# can run at once without one wiping the other's logs and exit-code files.
+LABEL=""
 # Empty = the simulators' default seed; otherwise every row runs with --seed and writes into the
 # seed_<N> subdirectory of its usual results directory.
 SEED=""
@@ -72,6 +74,12 @@ Options:
                     the default-seed results. Rows that prune from a lower-
                     difficulty run prune from that run's seed_N results.
                     --clean and --list follow the seed subdirectories too.
+      --label NAME  Write the summary to simulation_evals_NAME.txt and the logs
+                    to .eval_logs_NAME/ instead of the default paths. Required
+                    when two invocations run at the same time: each one wipes
+                    its log directory on start and polls it for finished jobs.
+                    Start the second only after the first has finished building,
+                    since both build into build/.
   -h, --help        Show this message.
 
 Examples:
@@ -131,6 +139,10 @@ while [ "$#" -gt 0 ]; do
             if [ -z "$2" ]; then echo "Error: --seed needs a number"; exit 1; fi
             SEED="$2"; shift ;;
         --seed=*)      SEED="${1#--seed=}" ;;
+        --label)
+            if [ -z "$2" ]; then echo "Error: --label needs a name"; exit 1; fi
+            LABEL="$2"; shift ;;
+        --label=*)     LABEL="${1#--label=}" ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
@@ -145,6 +157,10 @@ esac
 case "$SEED" in
     *[!0-9]*) echo "Error: --seed needs a non-negative integer, got '$SEED'"; exit 1 ;;
 esac
+case "$LABEL" in
+    *[!A-Za-z0-9_.-]*) echo "Error: --label may only contain letters, digits, '_', '.' and '-', got '$LABEL'"; exit 1 ;;
+esac
+EVALS_OUTPUT="$SCRIPT_DIR/simulation_evals${LABEL:+_$LABEL}.txt"
 
 # Aggregate result files that gate the batch runners' skip logic: a workload is
 # skipped when its name already appears in status_results.csv (and, for 2PL, in
@@ -513,7 +529,7 @@ echo ""
 
 # Per-evaluation logs and summary fragments. Concurrent runs must not append to
 # one file, and interleaved stdout from several simulators is unreadable.
-RUN_DIR="$SCRIPT_DIR/.eval_logs"
+RUN_DIR="$SCRIPT_DIR/.eval_logs${LABEL:+_$LABEL}"
 rm -rf "$RUN_DIR"
 mkdir -p "$RUN_DIR"
 
