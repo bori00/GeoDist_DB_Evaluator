@@ -25,6 +25,8 @@ JOBS=1
 WAITING_QUEUE_STATS=0
 # 1 = drop --lower-difficulty-status from every row, so none waits for another.
 NO_PRUNING=0
+# 1 = pass --no-plot to every row: no per-workload plot data CSVs and no PNGs.
+NO_PLOT=0
 # Empty = the default log and summary paths; otherwise both carry _<label>, so two invocations
 # can run at once without one wiping the other's logs and exit-code files.
 LABEL=""
@@ -66,6 +68,8 @@ Options:
                     Spanner and Cockroach row:
                     <results dir>/plots/<workload>_waiting_queue.{csv,png}.
                     Off by default: the series are large and slow to plot.
+      --no-plot     Pass --no-plot to every simulator: neither the per-workload
+                    plot data CSVs nor the PNGs are written.
       --no-pruning  Do not prune from lower-difficulty runs: every workload is
                     simulated, and no row waits for another, so with --jobs all
                     rows start at once. Slower per row for the hard workloads.
@@ -135,6 +139,7 @@ while [ "$#" -gt 0 ]; do
         --jobs=*)      JOBS="${1#--jobs=}" ;;
         -w|--waiting-queue-stats) WAITING_QUEUE_STATS=1 ;;
         --no-pruning)  NO_PRUNING=1 ;;
+        --no-plot)     NO_PLOT=1 ;;
         -s|--seed)
             if [ -z "$2" ]; then echo "Error: --seed needs a number"; exit 1; fi
             SEED="$2"; shift ;;
@@ -550,6 +555,9 @@ run_one_eval() {
         # as its own argument.
         # shellcheck disable=SC2206
         eval_args+=($eval_extra_args)
+    fi
+    if [ "$NO_PLOT" -eq 1 ]; then
+        eval_args+=(--no-plot)
     fi
     if [ "$WAITING_QUEUE_STATS" -eq 1 ] &&
        { [ "$eval_bin" = "$SPANNER_BIN" ] || [ "$eval_bin" = "$COCKROACH_BIN" ]; }; then
