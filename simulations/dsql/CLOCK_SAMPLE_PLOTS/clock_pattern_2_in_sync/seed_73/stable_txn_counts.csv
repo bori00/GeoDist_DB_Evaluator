@@ -1,0 +1,9 @@
+workload,txn_index,total_txns,completed_txns
+simple_workload_10tps_100000hot_50MR,0,20,20
+simple_workload_10tps_100000hot_50MR,1,28,28
+simple_workload_10tps_100000hot_50MR,2,31,31
+simple_workload_10tps_100000hot_50MR,3,62,62
+simple_workload_1000tps_100000hot_50MR,0,878,878
+simple_workload_1000tps_100000hot_50MR,1,840,840
+simple_workload_1000tps_100000hot_50MR,2,812,812
+simple_workload_1000tps_100000hot_50MR,3,2471,2471
