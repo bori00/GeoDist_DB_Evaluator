@@ -27,6 +27,9 @@ WAITING_QUEUE_STATS=0
 NO_PRUNING=0
 # 1 = pass --no-plot to every row: no per-workload plot data CSVs and no PNGs.
 NO_PLOT=0
+# 1 = drop every SIMULATION_KILLED workload from the selected rows' result CSVs before running,
+# so the batch runners simulate them again instead of skipping them as already evaluated.
+RETRY_KILLED=0
 # Empty = the default log and summary paths; otherwise both carry _<label>, so two invocations
 # can run at once without one wiping the other's logs and exit-code files.
 LABEL=""
@@ -78,6 +81,12 @@ Options:
                     the default-seed results. Rows that prune from a lower-
                     difficulty run prune from that run's seed_N results.
                     --clean and --list follow the seed subdirectories too.
+      --retry-killed
+                    Re-run the workloads recorded as SIMULATION_KILLED (e.g. by
+                    the OOM killer) in the selected rows: their rows are removed
+                    from every result CSV in the row's results directory, and
+                    the batch runner then simulates them like any unevaluated
+                    workload. Everything else is left alone, so no --clean.
       --label NAME  Write the summary to simulation_evals_NAME.txt and the logs
                     to .eval_logs_NAME/ instead of the default paths. Required
                     when two invocations run at the same time: each one wipes
@@ -140,6 +149,7 @@ while [ "$#" -gt 0 ]; do
         -w|--waiting-queue-stats) WAITING_QUEUE_STATS=1 ;;
         --no-pruning)  NO_PRUNING=1 ;;
         --no-plot)     NO_PLOT=1 ;;
+        --retry-killed) RETRY_KILLED=1 ;;
         -s|--seed)
             if [ -z "$2" ]; then echo "Error: --seed needs a number"; exit 1; fi
             SEED="$2"; shift ;;
@@ -471,6 +481,55 @@ for eval_entry in "${SELECTED[@]}"; do
         exit 1
     fi
 done
+
+# Every aggregate CSV a results directory may hold, all keyed by the workload in column 1.
+RESULT_CSVS=("${GENERATED_FILES[@]}" clock_stall_results.csv ro_read_paths_results.csv)
+
+# Removes the rows of the given workloads (exact column-1 matches) from every result CSV in a
+# results directory, so the batch runner no longer sees them as evaluated.
+remove_workload_rows() {
+    local dir="$1"; shift
+    local keys_file csv tmp
+    keys_file="$(mktemp)"
+    printf '%s\n' "$@" > "$keys_file"
+    for csv in "${RESULT_CSVS[@]}"; do
+        [ -f "$dir/$csv" ] || continue
+        tmp="$(mktemp)"
+        awk -F',' 'NR == FNR { keys[$1] = 1; next } FNR == 1 || !($1 in keys)' "$keys_file" "$dir/$csv" > "$tmp"
+        mv "$tmp" "$dir/$csv"
+    done
+    rm -f "$keys_file"
+}
+
+# --retry-killed: forget the SIMULATION_KILLED workloads of every selected row. Done before the
+# run, directory by directory, so the runner picks them up as unevaluated. A killed workload
+# pruned nothing, so nothing else needs re-running.
+if [ "$RETRY_KILLED" -eq 1 ]; then
+    echo "============================================================"
+    echo "Dropping SIMULATION_KILLED workloads so they run again..."
+    echo "============================================================"
+    RETRIED_DIRS=""
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
+        case " $RETRIED_DIRS " in
+            *" $eval_results_dir "*) continue ;;
+        esac
+        RETRIED_DIRS="$RETRIED_DIRS $eval_results_dir"
+        status_file="$eval_results_dir/status_results.csv"
+        if [ "$eval_bin" = "$SUNSTORM_BIN" ]; then
+            status_file="$eval_results_dir/sunstorm_simulation_status.csv"
+        fi
+        [ -f "$status_file" ] || continue
+        mapfile -t _killed < <(awk -F',' 'NR > 1 && $2 == "SIMULATION_KILLED" { print $1 }' "$status_file" | sort -u)
+        [ "${#_killed[@]}" -gt 0 ] || continue
+        remove_workload_rows "$eval_results_dir" "${_killed[@]}"
+        echo "  $eval_name: ${#_killed[@]} workload(s) will run again"
+        printf '    %s\n' "${_killed[@]}"
+    done
+    unset RETRIED_DIRS _killed status_file
+    echo ""
+fi
 
 # Optionally wipe previous results. The batch runners skip workloads that
 # already have results, so this is required for a genuine re-run.
