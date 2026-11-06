@@ -8,7 +8,7 @@ namespace sim_core {
 /// Wall-clock limit on one simulation run. A run past it ends as SIMULATION_STOPPED.
 class WallClockBudget {
 public:
-    static constexpr double kMaxWallClockSeconds = 5.0 * 3600.0;
+    static constexpr double kMaxWallClockSeconds = 2.5 * 3600.0;
 
     WallClockBudget() : start_(std::chrono::steady_clock::now()) {}
 
