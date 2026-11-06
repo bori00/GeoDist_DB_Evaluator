@@ -338,10 +338,10 @@ simple_workload_100tps_500hot_5MR.json,0,231.357,218,218,218,250.8,434.16,489.33
 simple_workload_100tps_500hot_5MR.json,1,238.474,218,218,218,313.6,450.507,498.667
 simple_workload_100tps_500hot_5MR.json,2,235.848,218,218,218,282.2,440.873,508.667
 simple_workload_100tps_500hot_5MR.json,3,254.368,218,218,257.5,343.067,470.093,493.333
-simple_workload_100tps_100hot_5MR.json,0,inf,inf,inf,inf,inf,inf,inf
-simple_workload_100tps_100hot_5MR.json,1,inf,inf,inf,inf,inf,inf,inf
-simple_workload_100tps_100hot_5MR.json,2,inf,inf,inf,inf,inf,inf,inf
-simple_workload_100tps_100hot_5MR.json,3,inf,inf,inf,inf,inf,inf,inf
+simple_workload_100tps_100hot_5MR.json,0,667.813,323.25,634.5,901.5,1193.4,1574.45,1707
+simple_workload_100tps_100hot_5MR.json,1,725.81,343.5,644,1053,1331.6,1676.5,1774
+simple_workload_100tps_100hot_5MR.json,2,593.517,235,466.5,914.5,1160.3,1404.08,1555
+simple_workload_100tps_100hot_5MR.json,3,1016,786.75,1063,1195.25,1403.2,1543.46,1564
 simple_workload_100tps_1000000hot_10MR.json,0,218.12,218,218,218,218,218,234.667
 simple_workload_100tps_1000000hot_10MR.json,1,218.583,218,218,218,218,234.667,268
 simple_workload_100tps_1000000hot_10MR.json,2,218.357,218,218,218,218,234.667,234.667
