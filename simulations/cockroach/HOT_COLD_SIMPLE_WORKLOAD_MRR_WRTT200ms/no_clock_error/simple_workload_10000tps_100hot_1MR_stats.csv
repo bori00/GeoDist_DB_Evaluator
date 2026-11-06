@@ -1,7 +1,0 @@
-table_name,region_id,write_lock_utilisation
-Cold,0,0.0021612
-Cold,1,0.0021612
-Cold,2,0.0021612
-Hot,0,21.8179
-Hot,1,21.8179
-Hot,2,21.8179

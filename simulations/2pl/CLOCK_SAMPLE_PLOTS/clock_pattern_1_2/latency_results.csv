@@ -1,9 +1,0 @@
-workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100
-simple_workload_10tps_100000hot_50MR.json,0,218,218,218,218,218,218,218
-simple_workload_10tps_100000hot_50MR.json,1,218,218,218,218,218,218,218
-simple_workload_10tps_100000hot_50MR.json,2,218,218,218,218,218,218,218
-simple_workload_10tps_100000hot_50MR.json,3,418,418,418,418,418,418,418
-simple_workload_1000tps_100000hot_50MR.json,0,226.052,218,218,218,218,564.26,629
-simple_workload_1000tps_100000hot_50MR.json,1,224.766,218,218,218,218,492.56,622
-simple_workload_1000tps_100000hot_50MR.json,2,222.172,218,218,218,218,367.62,623
-simple_workload_1000tps_100000hot_50MR.json,3,425.367,418,418,418,418,641.52,913
