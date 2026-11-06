@@ -10,3 +10,4 @@ simulations/*.png
 *_plot_data.csv
 *_plot.csv
 *_stats.csv
+*queue*
