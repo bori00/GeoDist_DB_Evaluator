@@ -720,36 +720,36 @@ run_one_eval() {
     fi
 }
 
+# Build the dependency graph, used by both modes: a row's producer is the selected
+# row whose results directory holds the status CSV that row prunes from. -1 means no
+# producer -- either the row prunes from nothing, or from a run outside this
+# selection, whose file has to be on disk already (the runner errors if not).
+_results_dirs=()
+for eval_entry in "${SELECTED[@]}"; do
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+    : "${eval_results_dir:=$eval_dir}"
+    _results_dirs+=("${eval_results_dir%/}")
+done
+
+ROW_PRODUCER=(); ROW_STATE=(); _dep_count=0
+for _i in "${!SELECTED[@]}"; do
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "${SELECTED[$_i]}"
+    ROW_STATE+=(pending)
+    _dep="$(dep_dir_of "$eval_extra_args")"
+    _producer=-1
+    if [ -n "$_dep" ]; then
+        _dep_count=$((_dep_count + 1))
+        for _j in "${!_results_dirs[@]}"; do
+            if [ "${_results_dirs[$_j]}" = "$_dep" ]; then _producer=$_j; break; fi
+        done
+    fi
+    ROW_PRODUCER+=("$_producer")
+done
+echo "$_dep_count of ${#SELECTED[@]} evaluation(s) prune from a lower-difficulty run."
+echo ""
+
 if [ "$JOBS" -gt 1 ]; then
     PARALLEL_MODE=1
-
-    # Build the dependency graph: a row's producer is the selected row whose
-    # results directory holds the status CSV that row prunes from. -1 means no
-    # producer -- either the row prunes from nothing, or from a run outside this
-    # selection, whose file has to be on disk already (the runner errors if not).
-    _results_dirs=()
-    for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
-        : "${eval_results_dir:=$eval_dir}"
-        _results_dirs+=("${eval_results_dir%/}")
-    done
-
-    ROW_PRODUCER=(); ROW_STATE=(); _dep_count=0
-    for _i in "${!SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "${SELECTED[$_i]}"
-        ROW_STATE+=(pending)
-        _dep="$(dep_dir_of "$eval_extra_args")"
-        _producer=-1
-        if [ -n "$_dep" ]; then
-            _dep_count=$((_dep_count + 1))
-            for _j in "${!_results_dirs[@]}"; do
-                if [ "${_results_dirs[$_j]}" = "$_dep" ]; then _producer=$_j; break; fi
-            done
-        fi
-        ROW_PRODUCER+=("$_producer")
-    done
-    echo "$_dep_count of ${#SELECTED[@]} evaluation(s) prune from a lower-difficulty run."
-    echo ""
 
     # Dispatch loop. A row goes the moment its producer is done, so the slot a
     # finishing job frees is refilled immediately -- there is no barrier between
@@ -830,24 +830,56 @@ if [ "$JOBS" -gt 1 ]; then
     unset _pid_row _results_dirs ROW_PRODUCER ROW_STATE _i _j _pid _dep _producer _state _left _rc
 else
     PARALLEL_MODE=0
-    # One at a time, in the producers-first order established above. A failure
-    # does not stop the suite: later rows still run, as in parallel mode.
+    # One at a time, gated by the same graph as the parallel mode: a row whose
+    # producer is still pending is passed over and picked up on a later sweep, so
+    # declaration order never runs a row ahead of the one it prunes from. A
+    # failure does not stop the suite: later rows still run.
     _failed=0
     _skipped=0
-    for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "$eval_entry"
-        if ! can_prune_from_partial "$eval_extra_args"; then
-            echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+    while :; do
+        _progress=0
+        for _i in "${!SELECTED[@]}"; do
+            [ "${ROW_STATE[$_i]}" = pending ] || continue
+            IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "${SELECTED[$_i]}"
+            _producer="${ROW_PRODUCER[$_i]}"
+            if [ "$_producer" -ge 0 ] && [ "${ROW_STATE[$_producer]}" = pending ]; then
+                continue
+            fi
+            if ! can_prune_from_partial "$eval_extra_args"; then
+                echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+                ROW_STATE[$_i]=skipped
+                _skipped=$((_skipped + 1))
+                _progress=1
+                continue
+            fi
+            if [ "$_producer" -ge 0 ] && [ "${ROW_STATE[$_producer]}" != done ]; then
+                echo "  warning: $eval_name prunes from a run that did not finish; pruning less"
+            fi
+            if run_one_eval "${SELECTED[$_i]}"; then
+                ROW_STATE[$_i]=done
+            else
+                ROW_STATE[$_i]=failed
+                _failed=$((_failed + 1))
+            fi
+            _progress=1
+        done
+        # No row could start on a full sweep: everything is settled, or the
+        # graph had a cycle. Stop rather than spin.
+        [ "$_progress" -eq 1 ] || break
+    done
+    for _i in "${!SELECTED[@]}"; do
+        if [ "${ROW_STATE[$_i]}" = pending ]; then
+            IFS="|" read -r eval_name _ _ _ _ _ <<< "${SELECTED[$_i]}"
+            echo "  skipped: $eval_name (its producer never ran)"
             _skipped=$((_skipped + 1))
-            continue
         fi
-        run_one_eval "$eval_entry" || _failed=$((_failed + 1))
     done
     if [ "$_failed" -gt 0 ] || [ "$_skipped" -gt 0 ]; then
         echo ""
         echo "Error: $_failed evaluation(s) failed, $_skipped skipped. Logs are in $RUN_DIR/"
         exit 1
     fi
+    unset _results_dirs ROW_PRODUCER ROW_STATE _i _dep _producer _progress
 fi
 echo ""
 
