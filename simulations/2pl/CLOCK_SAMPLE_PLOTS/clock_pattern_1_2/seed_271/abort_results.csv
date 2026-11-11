@@ -1,0 +1,13 @@
+workload,txn_index,attempt,abort_probability
+simple_workload_10tps_100000hot_50MR.json,0,1,0
+simple_workload_10tps_100000hot_50MR.json,1,1,0
+simple_workload_10tps_100000hot_50MR.json,2,1,0
+simple_workload_10tps_100000hot_50MR.json,3,1,0
+simple_workload_1000tps_100000hot_50MR.json,0,1,0.00936768
+simple_workload_1000tps_100000hot_50MR.json,0,2,0
+simple_workload_1000tps_100000hot_50MR.json,1,1,0.00238663
+simple_workload_1000tps_100000hot_50MR.json,1,2,0
+simple_workload_1000tps_100000hot_50MR.json,2,1,0.0035545
+simple_workload_1000tps_100000hot_50MR.json,2,2,0
+simple_workload_1000tps_100000hot_50MR.json,3,1,0.00567951
+simple_workload_1000tps_100000hot_50MR.json,3,2,0
