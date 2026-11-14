@@ -25,7 +25,7 @@ int main(int argc, char* argv[]) {
     return sim_core::RunFamilyABatch<Workload, Simulator,
                                      sim_core::NoLockUtilisationCalculator<Workload>>(
         argc, argv, naming,
-        [](const std::filesystem::path& p, const sim_core::Environment&) {
-            return Workload::LoadFromJsonFile(p.string());
+        [](const std::filesystem::path& p, const sim_core::Environment&, uint32_t seed) {
+            return Workload::LoadFromJsonFile(p.string(), seed);
         });
 }

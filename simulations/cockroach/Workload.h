@@ -21,6 +21,8 @@
 #include "simulations/core/clocks/Environment.h"
 #include "simulations/core/workload/HomeRegion.h"
 
+constexpr uint32_t kDefaultWorkloadSeed = sim_core::kDefaultWorkloadSeed;
+
 class Workload {
 public:
     std::string name{""};
@@ -37,7 +39,7 @@ public:
     double in_region_read_time_ms{0.0};
     double in_region_write_time_ms{0.0};
     double in_region_compute_time_ms{0.0};
-    uint32_t seed{42};
+    uint32_t seed{kDefaultWorkloadSeed};
 
     /// Whether a transaction that has read nothing still pays a read refresh on a timestamp push.
     /// Default false, i.e. the refresh is skipped: VerifyReadRefreshSuccessful iterates
@@ -62,7 +64,7 @@ public:
              sim_core::Environment env,
              double wrtt_ms = 200.0,
              double min_duration_ms = 1000.0,
-             uint32_t workload_seed = 42,
+             uint32_t workload_seed = kDefaultWorkloadSeed,
              bool restart_aborted = false)
         : name(std::move(wl_name)),
           kTxnPerSecond(txn_per_second),
@@ -87,7 +89,7 @@ public:
              double local_read_refresh_latency = 6.0,
              double remote_read_refresh_latency = 200.0,
              double min_duration_ms = 1000.0,
-             uint32_t workload_seed = 42,
+             uint32_t workload_seed = kDefaultWorkloadSeed,
              std::string wl_name = "",
              bool restart_aborted = false)
         : name(std::move(wl_name)),
@@ -107,7 +109,7 @@ public:
         init_distribution();
     }
 
-    static Workload FromJson(const Json::Value& root, uint32_t seed = 42, sim_core::Environment env = {}) {
+    static Workload FromJson(const Json::Value& root, uint32_t seed = kDefaultWorkloadSeed, sim_core::Environment env = {}) {
         if (!root.isObject()) {
             throw std::runtime_error("Root JSON must be an object");
         }
@@ -285,7 +287,7 @@ public:
     /// @param env Clock settings for the run. Required: a Workload loaded for simulation must
     ///            always state them, so they cannot be silently defaulted here.
     static Workload LoadFromJsonFile(const std::string& filepath, sim_core::Environment env,
-                                     uint32_t seed = 42) {
+                                     uint32_t seed = kDefaultWorkloadSeed) {
         std::ifstream file(filepath);
         if (!file.is_open()) {
             throw std::runtime_error("Could not open workload JSON file: " + filepath);

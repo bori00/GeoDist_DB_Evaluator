@@ -2,7 +2,6 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EVALS_OUTPUT="$SCRIPT_DIR/simulation_evals.txt"
 
 BUILD_DIR="$SCRIPT_DIR/build"
 SPANNER_BIN="$BUILD_DIR/2pl_eval_batch"
@@ -26,6 +25,17 @@ JOBS=1
 WAITING_QUEUE_STATS=0
 # 1 = drop --lower-difficulty-status from every row, so none waits for another.
 NO_PRUNING=0
+# 1 = pass --no-plot to every row: no per-workload plot data CSVs and no PNGs.
+NO_PLOT=0
+# 1 = drop every SIMULATION_KILLED workload from the selected rows' result CSVs before running,
+# so the batch runners simulate them again instead of skipping them as already evaluated.
+RETRY_KILLED=0
+# Empty = the default log and summary paths; otherwise both carry _<label>, so two invocations
+# can run at once without one wiping the other's logs and exit-code files.
+LABEL=""
+# Empty = the simulators' default seed; otherwise every row runs with --seed and writes into the
+# seed_<N> subdirectory of its usual results directory.
+SEED=""
 
 usage() {
     cat <<'EOF'
@@ -61,9 +71,28 @@ Options:
                     Spanner and Cockroach row:
                     <results dir>/plots/<workload>_waiting_queue.{csv,png}.
                     Off by default: the series are large and slow to plot.
+      --no-plot     Pass --no-plot to every simulator: neither the per-workload
+                    plot data CSVs nor the PNGs are written.
       --no-pruning  Do not prune from lower-difficulty runs: every workload is
                     simulated, and no row waits for another, so with --jobs all
                     rows start at once. Slower per row for the hard workloads.
+  -s, --seed N      Pass --seed N to every simulator and write each row's results
+                    to <its results dir>/seed_N instead, so a seed sweep keeps
+                    the default-seed results. Rows that prune from a lower-
+                    difficulty run prune from that run's seed_N results.
+                    --clean and --list follow the seed subdirectories too.
+      --retry-killed
+                    Re-run the workloads recorded as SIMULATION_KILLED (e.g. by
+                    the OOM killer) in the selected rows: their rows are removed
+                    from every result CSV in the row's results directory, and
+                    the batch runner then simulates them like any unevaluated
+                    workload. Everything else is left alone, so no --clean.
+      --label NAME  Write the summary to simulation_evals_NAME.txt and the logs
+                    to .eval_logs_NAME/ instead of the default paths. Required
+                    when two invocations run at the same time: each one wipes
+                    its log directory on start and polls it for finished jobs.
+                    Start the second only after the first has finished building,
+                    since both build into build/.
   -h, --help        Show this message.
 
 Examples:
@@ -72,9 +101,10 @@ Examples:
   ./simulation_evals.sh --only ssi,dsql                # run two, clean nothing
   ./simulation_evals.sh --exclude sunstorm             # run everything but Sunstorm
   ./simulation_evals.sh --clean --jobs 0               # full re-run, all cores
+  ./simulation_evals.sh --only wrtt --seed 7           # same sweep, into */seed_7/
 
-Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42,
-so two clean runs must produce byte-identical CSVs. To verify:
+Reproducibility note: all simulators are seeded with kDefaultWorkloadSeed = 42
+(--seed overrides it), so two clean runs must produce byte-identical CSVs. To verify:
 
   ./simulation_evals.sh --clean
   cp -r <eval_dir> /tmp/run1
@@ -118,6 +148,16 @@ while [ "$#" -gt 0 ]; do
         --jobs=*)      JOBS="${1#--jobs=}" ;;
         -w|--waiting-queue-stats) WAITING_QUEUE_STATS=1 ;;
         --no-pruning)  NO_PRUNING=1 ;;
+        --no-plot)     NO_PLOT=1 ;;
+        --retry-killed) RETRY_KILLED=1 ;;
+        -s|--seed)
+            if [ -z "$2" ]; then echo "Error: --seed needs a number"; exit 1; fi
+            SEED="$2"; shift ;;
+        --seed=*)      SEED="${1#--seed=}" ;;
+        --label)
+            if [ -z "$2" ]; then echo "Error: --label needs a name"; exit 1; fi
+            LABEL="$2"; shift ;;
+        --label=*)     LABEL="${1#--label=}" ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Error: unknown option '$1'"; echo ""; usage; exit 1 ;;
     esac
@@ -128,6 +168,14 @@ case "$JOBS" in
     ''|*[!0-9]*) echo "Error: --jobs needs a non-negative integer, got '$JOBS'"; exit 1 ;;
 esac
 [ "$JOBS" -eq 0 ] && JOBS="$(nproc)"
+
+case "$SEED" in
+    *[!0-9]*) echo "Error: --seed needs a non-negative integer, got '$SEED'"; exit 1 ;;
+esac
+case "$LABEL" in
+    *[!A-Za-z0-9_.-]*) echo "Error: --label may only contain letters, digits, '_', '.' and '-', got '$LABEL'"; exit 1 ;;
+esac
+EVALS_OUTPUT="$SCRIPT_DIR/simulation_evals${LABEL:+_$LABEL}.txt"
 
 # Aggregate result files that gate the batch runners' skip logic: a workload is
 # skipped when its name already appears in status_results.csv (and, for 2PL, in
@@ -196,6 +244,38 @@ if [ -d "$SCRIPT_DIR/eval_sets" ]; then
         source "$eval_set_file"
     done
     unset eval_set_file
+fi
+
+# With --seed, every row is rewritten once here, so the rest of the script -- filtering, cleaning,
+# listing, dependency gating, running -- sees seeded rows and needs no further seed handling. The
+# results directory (defaulting to the workload directory, as it does everywhere below) gets a
+# seed_<N> subdirectory, the --lower-difficulty-status path is moved to the producer's seed
+# subdirectory so the dependency graph still matches it to a selected row, and --seed is appended.
+if [ -n "$SEED" ]; then
+    _seeded=()
+    for eval_entry in "${EVALUATIONS[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
+        eval_results_dir="${eval_results_dir%/}/seed_$SEED"
+        # shellcheck disable=SC2086
+        set -- $eval_extra_args
+        _seeded_args=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --lower-difficulty-status|--lower_difficulty_status)
+                    _dep_dir="$(dirname "$2")"
+                    _seeded_args+=("$1" "${_dep_dir%/}/seed_$SEED/$(basename "$2")")
+                    shift ;;
+                *) _seeded_args+=("$1") ;;
+            esac
+            shift
+        done
+        _seeded_args+=(--seed "$SEED")
+        _seeded+=("$eval_name|$eval_bin|$eval_dir|$eval_env|$eval_results_dir|${_seeded_args[*]}")
+    done
+    EVALUATIONS=("${_seeded[@]}")
+    set --
+    unset _seeded _seeded_args _dep_dir
 fi
 
 # Apply --only, then --exclude. Matching is case-insensitive substring against the
@@ -402,6 +482,55 @@ for eval_entry in "${SELECTED[@]}"; do
     fi
 done
 
+# Every aggregate CSV a results directory may hold, all keyed by the workload in column 1.
+RESULT_CSVS=("${GENERATED_FILES[@]}" clock_stall_results.csv ro_read_paths_results.csv)
+
+# Removes the rows of the given workloads (exact column-1 matches) from every result CSV in a
+# results directory, so the batch runner no longer sees them as evaluated.
+remove_workload_rows() {
+    local dir="$1"; shift
+    local keys_file csv tmp
+    keys_file="$(mktemp)"
+    printf '%s\n' "$@" > "$keys_file"
+    for csv in "${RESULT_CSVS[@]}"; do
+        [ -f "$dir/$csv" ] || continue
+        tmp="$(mktemp)"
+        awk -F',' 'NR == FNR { keys[$1] = 1; next } FNR == 1 || !($1 in keys)' "$keys_file" "$dir/$csv" > "$tmp"
+        mv "$tmp" "$dir/$csv"
+    done
+    rm -f "$keys_file"
+}
+
+# --retry-killed: forget the SIMULATION_KILLED workloads of every selected row. Done before the
+# run, directory by directory, so the runner picks them up as unevaluated. A killed workload
+# pruned nothing, so nothing else needs re-running.
+if [ "$RETRY_KILLED" -eq 1 ]; then
+    echo "============================================================"
+    echo "Dropping SIMULATION_KILLED workloads so they run again..."
+    echo "============================================================"
+    RETRIED_DIRS=""
+    for eval_entry in "${SELECTED[@]}"; do
+        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+        : "${eval_results_dir:=$eval_dir}"
+        case " $RETRIED_DIRS " in
+            *" $eval_results_dir "*) continue ;;
+        esac
+        RETRIED_DIRS="$RETRIED_DIRS $eval_results_dir"
+        status_file="$eval_results_dir/status_results.csv"
+        if [ "$eval_bin" = "$SUNSTORM_BIN" ]; then
+            status_file="$eval_results_dir/sunstorm_simulation_status.csv"
+        fi
+        [ -f "$status_file" ] || continue
+        mapfile -t _killed < <(awk -F',' 'NR > 1 && $2 == "SIMULATION_KILLED" { print $1 }' "$status_file" | sort -u)
+        [ "${#_killed[@]}" -gt 0 ] || continue
+        remove_workload_rows "$eval_results_dir" "${_killed[@]}"
+        echo "  $eval_name: ${#_killed[@]} workload(s) will run again"
+        printf '    %s\n' "${_killed[@]}"
+    done
+    unset RETRIED_DIRS _killed status_file
+    echo ""
+fi
+
 # Optionally wipe previous results. The batch runners skip workloads that
 # already have results, so this is required for a genuine re-run.
 if [ "$DO_CLEAN" -eq 1 ]; then
@@ -464,7 +593,7 @@ echo ""
 
 # Per-evaluation logs and summary fragments. Concurrent runs must not append to
 # one file, and interleaved stdout from several simulators is unreadable.
-RUN_DIR="$SCRIPT_DIR/.eval_logs"
+RUN_DIR="$SCRIPT_DIR/.eval_logs${LABEL:+_$LABEL}"
 rm -rf "$RUN_DIR"
 mkdir -p "$RUN_DIR"
 
@@ -485,6 +614,9 @@ run_one_eval() {
         # as its own argument.
         # shellcheck disable=SC2206
         eval_args+=($eval_extra_args)
+    fi
+    if [ "$NO_PLOT" -eq 1 ]; then
+        eval_args+=(--no-plot)
     fi
     if [ "$WAITING_QUEUE_STATS" -eq 1 ] &&
        { [ "$eval_bin" = "$SPANNER_BIN" ] || [ "$eval_bin" = "$COCKROACH_BIN" ]; }; then
@@ -588,36 +720,36 @@ run_one_eval() {
     fi
 }
 
+# Build the dependency graph, used by both modes: a row's producer is the selected
+# row whose results directory holds the status CSV that row prunes from. -1 means no
+# producer -- either the row prunes from nothing, or from a run outside this
+# selection, whose file has to be on disk already (the runner errors if not).
+_results_dirs=()
+for eval_entry in "${SELECTED[@]}"; do
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
+    : "${eval_results_dir:=$eval_dir}"
+    _results_dirs+=("${eval_results_dir%/}")
+done
+
+ROW_PRODUCER=(); ROW_STATE=(); _dep_count=0
+for _i in "${!SELECTED[@]}"; do
+    IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "${SELECTED[$_i]}"
+    ROW_STATE+=(pending)
+    _dep="$(dep_dir_of "$eval_extra_args")"
+    _producer=-1
+    if [ -n "$_dep" ]; then
+        _dep_count=$((_dep_count + 1))
+        for _j in "${!_results_dirs[@]}"; do
+            if [ "${_results_dirs[$_j]}" = "$_dep" ]; then _producer=$_j; break; fi
+        done
+    fi
+    ROW_PRODUCER+=("$_producer")
+done
+echo "$_dep_count of ${#SELECTED[@]} evaluation(s) prune from a lower-difficulty run."
+echo ""
+
 if [ "$JOBS" -gt 1 ]; then
     PARALLEL_MODE=1
-
-    # Build the dependency graph: a row's producer is the selected row whose
-    # results directory holds the status CSV that row prunes from. -1 means no
-    # producer -- either the row prunes from nothing, or from a run outside this
-    # selection, whose file has to be on disk already (the runner errors if not).
-    _results_dirs=()
-    for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "$eval_entry"
-        : "${eval_results_dir:=$eval_dir}"
-        _results_dirs+=("${eval_results_dir%/}")
-    done
-
-    ROW_PRODUCER=(); ROW_STATE=(); _dep_count=0
-    for _i in "${!SELECTED[@]}"; do
-        IFS="|" read -r eval_name eval_bin eval_dir eval_env eval_results_dir eval_extra_args <<< "${SELECTED[$_i]}"
-        ROW_STATE+=(pending)
-        _dep="$(dep_dir_of "$eval_extra_args")"
-        _producer=-1
-        if [ -n "$_dep" ]; then
-            _dep_count=$((_dep_count + 1))
-            for _j in "${!_results_dirs[@]}"; do
-                if [ "${_results_dirs[$_j]}" = "$_dep" ]; then _producer=$_j; break; fi
-            done
-        fi
-        ROW_PRODUCER+=("$_producer")
-    done
-    echo "$_dep_count of ${#SELECTED[@]} evaluation(s) prune from a lower-difficulty run."
-    echo ""
 
     # Dispatch loop. A row goes the moment its producer is done, so the slot a
     # finishing job frees is refilled immediately -- there is no barrier between
@@ -698,24 +830,56 @@ if [ "$JOBS" -gt 1 ]; then
     unset _pid_row _results_dirs ROW_PRODUCER ROW_STATE _i _j _pid _dep _producer _state _left _rc
 else
     PARALLEL_MODE=0
-    # One at a time, in the producers-first order established above. A failure
-    # does not stop the suite: later rows still run, as in parallel mode.
+    # One at a time, gated by the same graph as the parallel mode: a row whose
+    # producer is still pending is passed over and picked up on a later sweep, so
+    # declaration order never runs a row ahead of the one it prunes from. A
+    # failure does not stop the suite: later rows still run.
     _failed=0
     _skipped=0
-    for eval_entry in "${SELECTED[@]}"; do
-        IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "$eval_entry"
-        if ! can_prune_from_partial "$eval_extra_args"; then
-            echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+    while :; do
+        _progress=0
+        for _i in "${!SELECTED[@]}"; do
+            [ "${ROW_STATE[$_i]}" = pending ] || continue
+            IFS="|" read -r eval_name _ _ _ _ eval_extra_args <<< "${SELECTED[$_i]}"
+            _producer="${ROW_PRODUCER[$_i]}"
+            if [ "$_producer" -ge 0 ] && [ "${ROW_STATE[$_producer]}" = pending ]; then
+                continue
+            fi
+            if ! can_prune_from_partial "$eval_extra_args"; then
+                echo "  skipped: $eval_name (the run it prunes from wrote no status file)"
+                ROW_STATE[$_i]=skipped
+                _skipped=$((_skipped + 1))
+                _progress=1
+                continue
+            fi
+            if [ "$_producer" -ge 0 ] && [ "${ROW_STATE[$_producer]}" != done ]; then
+                echo "  warning: $eval_name prunes from a run that did not finish; pruning less"
+            fi
+            if run_one_eval "${SELECTED[$_i]}"; then
+                ROW_STATE[$_i]=done
+            else
+                ROW_STATE[$_i]=failed
+                _failed=$((_failed + 1))
+            fi
+            _progress=1
+        done
+        # No row could start on a full sweep: everything is settled, or the
+        # graph had a cycle. Stop rather than spin.
+        [ "$_progress" -eq 1 ] || break
+    done
+    for _i in "${!SELECTED[@]}"; do
+        if [ "${ROW_STATE[$_i]}" = pending ]; then
+            IFS="|" read -r eval_name _ _ _ _ _ <<< "${SELECTED[$_i]}"
+            echo "  skipped: $eval_name (its producer never ran)"
             _skipped=$((_skipped + 1))
-            continue
         fi
-        run_one_eval "$eval_entry" || _failed=$((_failed + 1))
     done
     if [ "$_failed" -gt 0 ] || [ "$_skipped" -gt 0 ]; then
         echo ""
         echo "Error: $_failed evaluation(s) failed, $_skipped skipped. Logs are in $RUN_DIR/"
         exit 1
     fi
+    unset _results_dirs ROW_PRODUCER ROW_STATE _i _dep _producer _progress
 fi
 echo ""
 

@@ -1,0 +1,9 @@
+workload,txn_index,avg_latency,p25,p50,p75,p90,p99,p100
+simple_workload_10tps_100000hot_50MR,0,0,0,0,0,0,0,0
+simple_workload_10tps_100000hot_50MR,1,0,0,0,0,0,0,0
+simple_workload_10tps_100000hot_50MR,2,0,0,0,0,0,0,0
+simple_workload_10tps_100000hot_50MR,3,0,0,0,0,0,0,0
+simple_workload_1000tps_100000hot_50MR,0,0.104455,0,0,0,0,0,53.6656
+simple_workload_1000tps_100000hot_50MR,1,0.153736,0,0,0,0,0,45.6946
+simple_workload_1000tps_100000hot_50MR,2,0.163482,0,0,0,0,0,59.154
+simple_workload_1000tps_100000hot_50MR,3,0.259041,0,0,0,0,61.3449,50.0879

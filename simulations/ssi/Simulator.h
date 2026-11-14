@@ -83,8 +83,17 @@ public:
     SSIManager ssi_manager;
     const double max_simulation_time_ms;
 
+    /// FamilyA with 100 stability-window transactions per category instead of 20. Clients are
+    /// spread over the regions, so a category's latency is two spikes (local vs remote client)
+    /// and its median over 20 samples flipped between them from seed to seed.
+    static sim_core::ConvergenceConfig SsiConvergenceConfig() {
+        sim_core::ConvergenceConfig cfg = sim_core::convergence_presets::FamilyA();
+        cfg.min_txns_stability = 100;
+        return cfg;
+    }
+
     Simulator(const Workload& wl)
-        : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
+        : sim_core::ConvergenceDriver<Simulator>(SsiConvergenceConfig()),
           workload(wl), ssi_manager(wl.db),
           max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)) {}
 

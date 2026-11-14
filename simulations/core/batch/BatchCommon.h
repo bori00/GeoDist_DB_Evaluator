@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "simulations/core/workload/TxnStreams.h"
+
 
 // Batch-evaluation helpers shared by all five simulators: workload parameter
 // parsing from the filename, difficulty ordering, monotonic pruning and the
@@ -72,6 +74,8 @@ struct BatchCliArgs {
     /// Status CSV of the same workloads evaluated under an easier setting -- in practice a lower
     /// WRTT. Empty unless --lower-difficulty-status is given. See LoadSaturatedWorkloadsFromStatusCsv.
     fs::path lower_difficulty_status;
+    /// Workload RNG seed, from --seed. Every generator a run draws from derives from it.
+    uint32_t seed{kDefaultWorkloadSeed};
     bool valid{false};
 };
 
@@ -81,8 +85,10 @@ inline std::string BatchCliUsage(const std::string& program) {
            " <workload_directory> [results_directory]\n"
            "         --environment <file> [--results-dir <dir>] [--plot|-p] [--no-plot]\n"
            "         [--plot-clock-samples] [--export-waiting-queue-stats] [--export-ro-read-paths]\n"
-           "         [--lower-difficulty-status <file>]\n"
+           "         [--lower-difficulty-status <file>] [--seed <n>]\n"
            "\n"
+           "  --seed <n>            Seed of every RNG the run draws from (default 42). Runs with\n"
+           "                        different seeds should write to different results directories.\n"
            "  --results-dir <dir>   Directory for all output CSVs (plots go to <dir>/plots).\n"
            "                        Defaults to the second positional argument, else the workload\n"
            "                        directory.\n"
@@ -109,7 +115,7 @@ inline std::string BatchCliUsage(const std::string& program) {
 }
 
 /// Parses "<workload_dir> [results_dir] [--results-dir <dir>] [--environment <file>]
-///         [--plot|-p] [--no-plot] [--plot-clock-samples]".
+///         [--plot|-p] [--no-plot] [--plot-clock-samples] [--seed <n>]".
 ///
 /// The results directory may be given positionally (second argument, kept for compatibility) or
 /// by --results-dir, which wins when both are present. Plotting is on by default; --no-plot
@@ -142,6 +148,17 @@ inline BatchCliArgs ParseBatchCli(int argc, char* argv[],
         } else if (arg == "--environment" || arg == "--env") {
             if (i + 1 >= argc) return args;
             args.environment_file = fs::path(argv[++i]);
+        } else if (arg == "--seed") {
+            if (i + 1 >= argc) return args;
+            const std::string value = argv[++i];
+            try {
+                size_t consumed = 0;
+                const unsigned long parsed = std::stoul(value, &consumed);
+                if (consumed != value.size() || parsed > UINT32_MAX) return args;
+                args.seed = static_cast<uint32_t>(parsed);
+            } catch (const std::exception&) {
+                return args;
+            }
         } else if (!arg.empty() && arg[0] != '-') {
             positionals.push_back(arg);
         }
