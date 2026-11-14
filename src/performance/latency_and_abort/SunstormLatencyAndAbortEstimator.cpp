@@ -61,10 +61,12 @@ std::vector<std::shared_ptr<AbortRate>> SunstormLatencyAndAbortEstimator::GetAbo
     std::vector<double> p_abort_2 = GetProbAbortDueToMRTxnSIRules();
     std::vector<double> p_abort_3 = GetProbAbortDueToPorstgreSQLSIRules();
 
+    std::vector<double> p_abort_4 = GetProbAbortDueToWWConflict();
+
     std::vector<std::shared_ptr<AbortRate>> results;
     results.reserve(num_txns);
     for (size_t i = 0; i < num_txns; ++i) {
-        double p_no_abort = (1.0 - p_abort_1[i]) * (1.0 - p_abort_2[i]) * (1.0 - p_abort_3[i]);
+        double p_no_abort = (1.0 - p_abort_1[i]) * (1.0 - p_abort_2[i]) * (1.0 - p_abort_3[i]) * (1.0 - p_abort_4[i]);
         double p_abort = 1.0 - p_no_abort;
         results.push_back(std::make_shared<AbortRate>(p_abort));
     }
@@ -102,6 +104,41 @@ std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToInvalidRe
 
             double p_single = 1.0 - (1.0 - p_ww) * (1.0 - p_rw);
             prob_no_conflict_overall *= utils::GetNoConflictProbabilityForNTransactions(p_single, nr_concurrent_B);
+        }
+
+        abort_probs[i] = 1.0 - prob_no_conflict_overall;
+    }
+
+    return abort_probs;
+}
+
+std::vector<double> SunstormLatencyAndAbortEstimator::GetProbAbortDueToWWConflict() const {
+    size_t num_txns = kWorkload.kTxnTypes.size();
+    std::vector<double> abort_probs(num_txns, 0.0);
+
+    for (size_t i = 0; i < num_txns; ++i) {
+        const auto& txn_A = kWorkload.kTxnTypes[i].kTxnType;
+        const auto& geo = txn_A.kTxnGeoCategory;
+        bool is_sr_home = (geo.kDistribution.write_value == TxnDataDistribution::SR &&
+                           geo.kLocality == TransactionLocality::Home);
+        // Non-SR-home txns: WW is already covered by GetProbAbortDueToInvalidReadSnapshot.
+        if (!is_sr_home) {
+            continue;
+        }
+
+        TxnAccessType access_type = txn_A.GetAccessType();
+        double read_time = (access_type == TxnAccessType::WO) ? 0.0 : kEnvironment.kInRegionTxnReadTimeMs;
+        double snapshot_age_at_write_time = read_time + kEnvironment.kComputeTimeMs;
+
+        double prob_no_conflict_overall = 1.0;
+
+        for (size_t j = 0; j < num_txns; ++j) {
+            const auto& txn_B_data = kWorkload.kTxnTypes[j];
+            double txn_B_tps = kWorkload.kTxnPerSecond * txn_B_data.kProportion;
+            double nr_concurrent_B = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(txn_B_tps, snapshot_age_at_write_time);
+
+            double p_ww = GetConflictProbability(j, i).prob_ww;
+            prob_no_conflict_overall *= utils::GetNoConflictProbabilityForNTransactions(p_ww, nr_concurrent_B);
         }
 
         abort_probs[i] = 1.0 - prob_no_conflict_overall;

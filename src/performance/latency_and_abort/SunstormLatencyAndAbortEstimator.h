@@ -63,6 +63,7 @@ public:
     std::vector<std::shared_ptr<AbortRate>> GetAbortRateForTransactionTypes() const override;
 
     std::vector<double> GetProbAbortDueToInvalidReadSnapshot() const;
+    std::vector<double> GetProbAbortDueToWWConflict() const;
     std::vector<double> GetProbAbortDueToMRTxnSIRules() const;
     std::vector<double> GetProbAbortDueToPorstgreSQLSIRules() const;
 

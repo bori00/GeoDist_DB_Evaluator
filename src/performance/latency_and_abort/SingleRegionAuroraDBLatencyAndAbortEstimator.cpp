@@ -127,7 +127,18 @@ double SingleRegionAuroraDBLatencyAndAbortEstimator::CalculateAbortProbability(s
     }
     double p_out_and_commit = 1.0 - p_no_out_and_commit;
 
-    return p_in * p_out_and_commit;
+    // WW conflict (first-committer-wins): T_b aborts if a conflicting writer commits between T_b's snapshot and its write.
+    double p_no_ww = 1.0;
+    double W_ww = pre_commit_in_DB_latencies_ms_[txn_B_idx];
+    for (size_t a_idx = 0; a_idx < num_txns; ++a_idx) {
+        double R_A = kWorkload.kTxnPerSecond * kWorkload.kTxnTypes[a_idx].kProportion;
+        double p_ww = GetConflictProbability(a_idx, txn_B_idx).prob_ww;
+
+        double nr_concurrent_A = ConcurrentTransactionCountEstimator::GetNrTransactionsDispatchedInTimespan(R_A, W_ww);
+        p_no_ww *= utils::GetNoConflictProbabilityForNTransactions(p_ww, nr_concurrent_A);
+    }
+
+    return 1.0 - (1.0 - p_in * p_out_and_commit) * p_no_ww;
 }
 
 std::vector<std::shared_ptr<Latency>> SingleRegionAuroraDBLatencyAndAbortEstimator::GetSuccessLatencyForTransactionTypes() const {

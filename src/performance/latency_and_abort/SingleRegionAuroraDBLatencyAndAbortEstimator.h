@@ -42,6 +42,11 @@ namespace performance {
  *    - The expected concurrent transactions of type C is N_C = R_C * (D_b + D_c).
  *    - P_out_and_commit = 1 - \prod_C (1 - P_both)^N_C
  *
+ * 3. WW conflicts (first-committer-wins): T_b also aborts if a conflicting writer commits between T_b's snapshot
+ *    and its write, i.e. within D_b_pre_commit.
+ *    - P_ww = 1 - \prod_A (1 - P_WW(A, B))^(R_A * D_b_pre_commit)
+ *    - P(Abort of T_b) = 1 - (1 - P_in * P_out_and_commit) * (1 - P_ww)
+ *
  * Contention Durations (D_a, D_b, D_c):
  * - Durations are represented by the in-DB latencies, as client-to-DB network roundtrip times
  *   occur outside the DB and do not contribute to transaction contention inside the DB storage engine.
