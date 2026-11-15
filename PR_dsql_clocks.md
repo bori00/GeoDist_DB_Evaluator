@@ -182,7 +182,7 @@ DSQL reads its clock from the same environment files as Spanner and Cockroach. I
 
 | pattern | uncertainty (ms) | min_drift_ms – max_drift_ms | per_interval_jitter_ms |
 |---|---|---|---|
-| 1 | 0.2 → 0.8 | 0.48 – 0.64 | 0.16 |
+| 1 | 0.1 → 0.7 | 0.42 – 0.56 | 0.14 |
 | 2 | 1 → 7 | 4.2 – 5.6 | 1.4 |
 | 3 | 10 → 70 | 42 – 56 | 14 |
 

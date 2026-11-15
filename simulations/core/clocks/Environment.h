@@ -79,7 +79,8 @@ inline void ValidateClockErrorWithinUncertainty(const ClockFunction& uncertainty
         if (std::abs(e.start_ms()) > u.start_ms()) {
             throw std::runtime_error("'sync_error_ms' exceeds 'base_epsilon_ms' in " + context);
         }
-        if (worst > u.start_ms() + u.MinGainMs()) {
+        // Tolerance: the sums are of decimal fractions, e.g. 0.56 + 0.14 > 0.7 in doubles.
+        if (worst > u.start_ms() + u.MinGainMs() + 1e-9) {
             throw std::runtime_error(worst_fields + " exceeds 'max_epsilon_ms' in " + context);
         }
         return;
