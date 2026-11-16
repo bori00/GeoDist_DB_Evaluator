@@ -27,6 +27,7 @@ _RM_CLOCK_SETS="
 Spanner_Read<n>X MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR
 Spanner_Read<n>X SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR
 Spanner_Read<n>X SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner
+Spanner_SingleShardPerRegion_Read<n>X MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleShardPerRegion
 Cockroach_Read<n>X MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR
 Cockroach_Read<n>X SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR
 DSQL_Read<n>X MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR
