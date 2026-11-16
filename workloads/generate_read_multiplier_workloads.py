@@ -23,6 +23,7 @@ SOURCE_SETS = [
     ("2pl", "HOT_COLD_Simple_Workload_MRR"),
     ("2pl", "HOT_COLD_Simple_Workload_SRR"),
     ("2pl", "HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner"),
+    ("2pl", "HOT_COLD_Simple_Workload_MRR_SingleShardPerRegion"),
     ("cockroach", "HOT_COLD_SIMPLE_WORKLOAD_MRR"),
     ("cockroach", "HOT_COLD_SIMPLE_WORKLOAD_SRR"),
     ("dsql", "HOT_COLD_SIMPLE_WORKLOAD_MRR"),
