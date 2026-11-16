@@ -6,16 +6,29 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import translator_input
 
+SINGLE_SHARD_FLAG = "--single-shard-per-region"
+
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
     
+    # --single-shard-per-region: sets the simulator flag of that name (MRR only), which shortens
+    # the final stage of single-region txns by 1 WRTT, and writes a set of its own.
+    extra_args = sys.argv[2:]
+    unknown = [arg for arg in extra_args if arg != SINGLE_SHARD_FLAG]
+    if unknown:
+        print(f"Error: unknown argument(s): {' '.join(unknown)}")
+        exit(1)
+    single_shard_per_region = SINGLE_SHARD_FLAG in extra_args
+
     csv_filepath, wrtt_ms, output_dir = translator_input.resolve_from_phase_latencies(
         sys.argv,
         csv_basename="spanner_latency_phases_results.csv",
         output_parent=os.path.join(project_root, "simulations", "2pl"),
-        output_name="HOT_COLD_Simple_Workload_MRR",
-        usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms")
+        output_name="HOT_COLD_Simple_Workload_MRR" + ("_SingleShardPerRegion" if single_shard_per_region else ""),
+        usage_hint="HOT_COLD_Simple_Workload_MRR/phase_latencies_WRTT50ms",
+        extra_usage=f" [{SINGLE_SHARD_FLAG}]")
 
     
     # Read phase latencies mapping: (workload_name, txn_index) -> (phase_0, phase_1, phase_2)
@@ -159,6 +172,8 @@ def main():
             "num_regions": num_regions,
             "restart_aborted_txns": True,
             "allow_wound_after_prepare": False,
+            "replication": "MRR",
+            "single_shard_per_region": single_shard_per_region,
             "tables": tables,
             "categories": categories
         }
