@@ -1,0 +1,77 @@
+{
+  "clock_uncertainty_ms_epsilon": {
+    "type": "distribution",
+    "values": [
+      {
+        "value": 0.1,
+        "prob": 0.2
+      },
+      {
+        "value": 0.4,
+        "prob": 0.6
+      },
+      {
+        "value": 0.7,
+        "prob": 0.2
+      }
+    ]
+  },
+  "clock_error_ms_epsilon": {
+    "type": "distribution",
+    "values": [
+      {
+        "value": -0.7,
+        "prob": 0.033333333335
+      },
+      {
+        "value": -0.4,
+        "prob": 0.1
+      },
+      {
+        "value": -0.35,
+        "prob": 0.033333333335
+      },
+      {
+        "value": -0.2,
+        "prob": 0.1
+      },
+      {
+        "value": -0.1,
+        "prob": 0.033333333335
+      },
+      {
+        "value": -0.05,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 0.0,
+        "prob": 0.3333333333
+      },
+      {
+        "value": 0.05,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 0.1,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 0.2,
+        "prob": 0.1
+      },
+      {
+        "value": 0.35,
+        "prob": 0.033333333335
+      },
+      {
+        "value": 0.4,
+        "prob": 0.1
+      },
+      {
+        "value": 0.7,
+        "prob": 0.033333333335
+      }
+    ]
+  },
+  "clock_max_offset_ms": 500.0
+}
