@@ -159,6 +159,7 @@ def main():
             "num_regions": num_regions,
             "restart_aborted_txns": True,
             "allow_wound_after_prepare": False,
+            "replication": "SRR",
             "tables": tables,
             "categories": categories
         }

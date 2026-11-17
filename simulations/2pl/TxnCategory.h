@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 #include "simulations/core/workload/TxnTableDataAccessPattern.h"
@@ -51,6 +53,22 @@ public:
     }
 
     bool HasWrites() const { return has_writes_; }
+
+    /// Whether every written key is pinned to one and the same region. A global pattern that
+    /// writes can land anywhere, so it counts as multi-region.
+    bool WritesSingleRegion() const {
+        std::set<uint32_t> regions;
+        for (const auto& pat : table_data_access_patterns) {
+            if (auto global = std::dynamic_pointer_cast<GlobalTxnTableDataAccessPattern>(pat)) {
+                if (global->kNumKeysToWrite > 0) return false;
+            } else if (auto regional = std::dynamic_pointer_cast<RegionalTxnTableDataAccessPattern>(pat)) {
+                for (const auto& [r_id, access] : regional->kRegionAccessPatterns) {
+                    if (access.kNumKeysToWrite > 0) regions.insert(r_id);
+                }
+            }
+        }
+        return regions.size() == 1;
+    }
     bool IsRO() const { return !HasWrites(); }
 
 private:

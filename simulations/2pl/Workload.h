@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <fstream>
+#include <iostream>
 #include <json/json.h>
 #include <memory>
 #include <optional>
@@ -35,6 +36,9 @@ public:
     double kWRTTMs{0.0};
     /// False: a txn holding all its locks cannot be wounded. True: the old always-wound rule.
     bool allow_wound_after_prepare{false};
+    // One shard per region (MRR only): FromJson shortens the final stage of every category that
+    // writes in a single region by 1 WRTT.
+    bool single_shard_per_region{false};
     // Clock settings for the run, supplied per batch from the --environment file rather than
     // from the workload JSON. Spanner's part is environment.clock_uncertainty_ms_epsilon;
     // parsed and carried here, not consumed by the simulator yet.
@@ -142,6 +146,19 @@ public:
         double txn_per_second = root["txn_per_second"].asDouble();
         uint32_t num_regions = root["num_regions"].asUInt();
         bool restart_aborted = root["restart_aborted_txns"].asBool();
+        bool single_shard_per_region = root.get("single_shard_per_region", false).asBool();
+        if (single_shard_per_region) {
+            // The simulator workload carries no replication otherwise, so the flag has to state it.
+            const std::string replication = root.get("replication", "").asString();
+            if (replication != "MRR") {
+                throw std::runtime_error(
+                    "single_shard_per_region requires \"replication\": \"MRR\" in the workload root "
+                    "JSON, got " + (replication.empty() ? "none" : "'" + replication + "'"));
+            }
+            std::cerr << "Warning: workload '" << name << "' sets single_shard_per_region: "
+                      << "'read_write_locks_latency_ms' of every single-region writing category is reduced by 1 WRTT ("
+                      << wrtt_ms << " ms).\n";
+        }
 
         std::map<std::string, Table> tables_map;
         for (const auto& table_val : root["tables"]) {
@@ -243,12 +260,23 @@ public:
 
             TxnCategory category(no_locks_1_lat, read_lat, write_lat, std::move(patterns),
                                  is_sent_remotely_pct, min_time_since_t_latest);
+            if (single_shard_per_region && category.WritesSingleRegion()) {
+                if (write_lat < wrtt_ms) {
+                    throw std::runtime_error(
+                        "single_shard_per_region: 'read_write_locks_latency_ms' (" +
+                        std::to_string(write_lat) + " ms) of category " +
+                        std::to_string(this_file_index) + " is shorter than 1 WRTT (" +
+                        std::to_string(wrtt_ms) + " ms)");
+                }
+                category.read_write_locks_latency_ms -= wrtt_ms;
+            }
             cat_list.push_back({category, weight});
             file_indices.push_back(this_file_index);
         }
 
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), min_duration_ms, seed, name, restart_aborted, wrtt_ms, std::move(env));
         wl.allow_wound_after_prepare = root.get("allow_wound_after_prepare", false).asBool();
+        wl.single_shard_per_region = single_shard_per_region;
         wl.category_file_indices = std::move(file_indices);
         wl.InitStreams(root.isMember("ro_txn_per_second")
                            ? std::optional<double>(root["ro_txn_per_second"].asDouble())

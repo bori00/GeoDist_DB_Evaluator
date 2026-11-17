@@ -41,15 +41,11 @@ _WRTT_CLOCK_PATTERNS="no_clock_error clock_pattern_3_2"
 
 # "<label>|<binary>|<parent>/<set base name>|<clock patterns>|<extra args>|<dir suffix>" for the
 # clock-sensitive simulators. Each gets one row per clock pattern, writing into that pattern's
-# subdirectory. The suffix follows _WRTT<value>ms in the directory name; Spanner_allow_late_wound
-# uses it for the _allow_late_wound copies (allow_wound_after_prepare = true).
+# subdirectory. The optional suffix follows _WRTT<value>ms in the directory name.
 _WRTT_CLOCK_SETS="
 Spanner MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS|
 Spanner SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS|
 Spanner SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS|
-Spanner_allow_late_wound MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR|$_WRTT_CLOCK_PATTERNS||_allow_late_wound
-Spanner_allow_late_wound SRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_SRR|$_WRTT_CLOCK_PATTERNS||_allow_late_wound
-Spanner_allow_late_wound SingleRegion MRR|$SPANNER_BIN|simulations/2pl/HOT_COLD_Simple_Workload_MRR_SingleRegionSpanner|$_WRTT_CLOCK_PATTERNS||_allow_late_wound
 Cockroach MRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_MRR|$_WRTT_CLOCK_PATTERNS|
 Cockroach SRR|$COCKROACH_BIN|simulations/cockroach/HOT_COLD_SIMPLE_WORKLOAD_SRR|$_WRTT_CLOCK_PATTERNS|
 DSQL MRR|$DSQL_BIN|simulations/dsql/HOT_COLD_SIMPLE_WORKLOAD_MRR|no_clock_error|
