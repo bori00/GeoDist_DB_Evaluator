@@ -392,6 +392,11 @@ private:
         if (workload.mrr_stall_snapshot_on_prepared) {
             const auto blockers = cc.KnownPreparedRemoteWriters(txn, current_time_);
             if (!blockers.empty()) {
+                // Seen by the watchdog while stalled; now - WRTT/2 bounds its eventual T_start from below.
+                if (!txn->stalled_once) {
+                    txn->stalled_once = true;
+                    active_txns_.Add(txn, current_time_ - 0.5 * workload.kWRTTMs);
+                }
                 txn->pending_snapshot_blockers = static_cast<int>(blockers.size());
                 for (const PreparedWriter* entry : blockers) entry->txn->snapshot_dependents.push_back(txn);
                 return;
