@@ -151,16 +151,17 @@ public:
     std::vector<const PreparedWriter*> KnownPreparedRemoteWriters(const std::shared_ptr<Transaction>& txn,
                                                                   double t_now_ms) {
         std::vector<const PreparedWriter*> blockers;
+        // released_at + W/2 is bit-identical to the SnapshotRelease time; now - W/2 may not be, and
+        // a reader at that time would then join a writer whose release already fired.
         const double half_wrtt = kWRTTMs / 2.0;
-        const double t_seen_ms = t_now_ms - half_wrtt;
         for (const auto& key : txn->read_keys) {
             if (key.region == txn->home_region_id) continue;
             auto& lock_data = lock_table[key];
             lock_data.PruneKnownEverywhere(t_now_ms, half_wrtt);
             for (const auto& entry : lock_data.prepared_writers) {
                 if (entry.txn->txn_id == txn->txn_id) continue;
-                if (entry.prepared_at_ms <= t_seen_ms &&
-                    (!entry.released_at_ms || *entry.released_at_ms > t_seen_ms) &&
+                if (entry.prepared_at_ms + half_wrtt <= t_now_ms &&
+                    (!entry.released_at_ms || *entry.released_at_ms + half_wrtt > t_now_ms) &&
                     std::none_of(blockers.begin(), blockers.end(),
                                  [&](const PreparedWriter* b) { return b->txn == entry.txn; })) {
                     blockers.push_back(&entry);

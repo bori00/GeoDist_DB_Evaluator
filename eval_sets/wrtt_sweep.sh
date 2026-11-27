@@ -10,7 +10,8 @@
 # Coverage is what each simulator actually has. DSQL is modelled multi-region only and SSI
 # single-region only, so there is no SRR/MRR pair to run for them -- the sweep covers both where
 # both exist rather than inventing sets that do not. Sunstorm's MRR sets are copies of its SRR
-# ones with multi_region_replication set.
+# ones with multi_region_replication set; the MRR_SNAPSHOT_STALL sets are copies of the MRR ones
+# with mrr_stall_snapshot_on_prepared set (Sunstorm_MRR_Opt_Plan.md).
 #
 # Clock settings apply to Spanner, Cockroach and DSQL. For Spanner and Cockroach only two of the
 # six patterns are swept: no_clock_error as the baseline and clock_pattern_3_2 as the largest
@@ -59,6 +60,7 @@ SingleRegion_SSI 1Attempt|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_
 SingleRegion_SSI 3Attempts|$SINGLEREGION_SSI_BIN|simulations/ssi/HOT_COLD_SIMPLE_WORKLOAD_SRR_3_attempts|status_results.csv
 Sunstorm SRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_SRR|sunstorm_simulation_status.csv
 Sunstorm MRR|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR|sunstorm_simulation_status.csv
+Sunstorm MRR SnapshotStall|$SUNSTORM_BIN|simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_SNAPSHOT_STALL|sunstorm_simulation_status.csv
 "
 
 # "clock_pattern_3_2" reads as "clock pattern 3.2" in the name, matching the other sets, and

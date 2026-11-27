@@ -43,10 +43,11 @@ public:
         entry.released_at_ms = t_ms;
     }
 
-    /// Drops entries whose release every region knows of by @p t_ms.
+    /// Drops entries whose release every region knows of by @p t_ms. Adds rather than subtracts,
+    /// matching how the Simulator times SnapshotRelease.
     void PruneKnownEverywhere(double t_ms, double half_wrtt_ms) {
         while (!prepared_writers.empty() && prepared_writers.front().released_at_ms &&
-               *prepared_writers.front().released_at_ms <= t_ms - half_wrtt_ms) {
+               *prepared_writers.front().released_at_ms + half_wrtt_ms <= t_ms) {
             prepared_writers.pop_front();
         }
     }
