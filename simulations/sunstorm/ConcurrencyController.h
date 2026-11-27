@@ -54,7 +54,7 @@ public:
         return aborted_txns_map;
     }
 
-    AbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn) {
+    AbortMap RequestCommit_Local(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
         AbortMap aborted_txns_map;
 
         // Ahead of the rw check, as in PostgreSQL: the write race is decided at
@@ -78,6 +78,7 @@ public:
         }
 
         txn->status_known_to_region[txn->home_region_id] = TxnStatus::PREPARED;
+        RecordPrepared(txn, txn->home_region_id, t_now_ms);
         if (!txn->is_multi_region) {
             txn->status = TxnStatus::PREPARED;
         }
@@ -124,6 +125,7 @@ public:
         }
         FlagReadersOfCommittedWriter(txn);
         releaseLocksOnCommit(txn);
+        ReleasePrepared(txn, t_now_ms);
     }
 
     /// (waiter, region) for keys released since the last call, in release and queue order. The
@@ -132,13 +134,40 @@ public:
         return std::exchange(woken_waiters_, {});
     }
 
-    void Abort(const std::shared_ptr<Transaction>& txn) {
+    void Abort(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
         txn->status = TxnStatus::ABORTED;
         for (size_t r = 0; r < txn->status_known_to_region.size(); ++r) {
             txn->status_known_to_region[r] = TxnStatus::ABORTED;
         }
         UnlinkFromConflictGraph(txn);
         releaseLocksOnAbort(txn);
+        // abortTxnInRegion never hits a PREPARED region, so only here can an entry be released.
+        ReleasePrepared(txn, t_now_ms);
+    }
+
+    /// The writers txn's home region knows to be PREPARED, at @p t_now_ms, on its remote read
+    /// keys: those PREPARED there WRTT/2 ago, as the follower replica lags by that much. One
+    /// entry per writer.
+    std::vector<const PreparedWriter*> KnownPreparedRemoteWriters(const std::shared_ptr<Transaction>& txn,
+                                                                  double t_now_ms) {
+        std::vector<const PreparedWriter*> blockers;
+        const double half_wrtt = kWRTTMs / 2.0;
+        const double t_seen_ms = t_now_ms - half_wrtt;
+        for (const auto& key : txn->read_keys) {
+            if (key.region == txn->home_region_id) continue;
+            auto& lock_data = lock_table[key];
+            lock_data.PruneKnownEverywhere(t_now_ms, half_wrtt);
+            for (const auto& entry : lock_data.prepared_writers) {
+                if (entry.txn->txn_id == txn->txn_id) continue;
+                if (entry.prepared_at_ms <= t_seen_ms &&
+                    (!entry.released_at_ms || *entry.released_at_ms > t_seen_ms) &&
+                    std::none_of(blockers.begin(), blockers.end(),
+                                 [&](const PreparedWriter* b) { return b->txn == entry.txn; })) {
+                    blockers.push_back(&entry);
+                }
+            }
+        }
+        return blockers;
     }
 
     /**
@@ -164,6 +193,21 @@ public:
     }
 
 private:
+    /// Records txn as PREPARED on its write keys in @p region_id.
+    void RecordPrepared(const std::shared_ptr<Transaction>& txn, uint32_t region_id, double t_now_ms) {
+        if (!track_prepared_writers) return;
+        for (const auto& key : txn->write_keys) {
+            if (key.region == region_id) lock_table[key].AddPrepared(txn, t_now_ms);
+        }
+    }
+
+    /// Releases txn's PREPARED entries, everywhere at once. Its snapshot dependents are woken by
+    /// the Simulator.
+    void ReleasePrepared(const std::shared_ptr<Transaction>& txn, double t_now_ms) {
+        if (!track_prepared_writers) return;
+        for (const auto& key : txn->write_keys) lock_table[key].MarkReleased(txn, t_now_ms);
+    }
+
     /// Whether the new edge @p t1 -> @p t2 in @p region_id completes a dangerous structure
     /// t1 -> t2 -> T3 whose T3 committed first: t2 has an out-conflict there to a committed T3,
     /// and t1 has not committed strictly before it. A T_commit tie counts as dangerous.
@@ -292,6 +336,7 @@ private:
 
         if (txn->status_known_to_region[region_id] != TxnStatus::ABORTED) {
             txn->status_known_to_region[region_id] = TxnStatus::PREPARED;
+            RecordPrepared(txn, region_id, t_now_ms);
         }
     }
 
