@@ -196,6 +196,7 @@ private:
     /// Records txn as PREPARED on its write keys in @p region_id.
     void RecordPrepared(const std::shared_ptr<Transaction>& txn, uint32_t region_id, double t_now_ms) {
         if (!track_prepared_writers) return;
+        txn->prepared_somewhere = true;
         for (const auto& key : txn->write_keys) {
             if (key.region == region_id) lock_table[key].AddPrepared(txn, t_now_ms);
         }

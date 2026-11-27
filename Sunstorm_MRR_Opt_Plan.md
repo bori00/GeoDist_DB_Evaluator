@@ -4,7 +4,7 @@
 
 Under MRR, a txn's home region R1 holds a follower replica of every other region's data, which
 also carries each region's PREPARED state, 0.5 WRTT late. Before taking its snapshot, a txn checks
-whether R1 knows of a PREPARED writer on any of its read keys; if so, it stalls until those resolve
+whether R1 knows of a PREPARED writer on any of its *remote* read keys; if so, it stalls until those resolve
 (as seen from R1), then checks again. Only once none is known does it take its snapshot (home = now,
 remote = now - WRTT/2, as today).
 
@@ -14,11 +14,12 @@ the read.
 
 ## Visibility rule
 
-With `L = 0` for home keys and `L = WRTT/2` for remote keys, key `k` blocks at `now` iff it had a
-PREPARED writer in `k.region` at `now - L`:
+Only remote read keys (`k.region != home`) can block; home keys never do. A remote key `k` blocks
+at `now` iff it had a PREPARED writer in `k.region` at `now - W/2`:
 
-- **Home key:** an entry is unreleased.
-- **Remote key:** `prepared_at <= now - W/2` and (unreleased or `released_at > now - W/2`).
+`prepared_at <= now - W/2` and (unreleased or `released_at > now - W/2`).
+
+A stalled txn learns of a release W/2 after it, so it wakes at `released_at + W/2`.
 
 The second clause matters: a writer that committed in the last W/2 is gone from `writers_local`,
 but R1 still sees it PREPARED -- exactly the case that causes today's remote-read aborts.
@@ -32,8 +33,7 @@ Entries of the same `txn_id` (earlier attempts) are skipped.
 struct PreparedWriter {
     std::shared_ptr<Transaction> txn;
     double prepared_at_ms;
-    std::optional<double> released_at_ms;            // commit or abort in key.region
-    std::vector<std::shared_ptr<Transaction>> snapshot_waiters;
+    std::optional<double> released_at_ms;            // commit or abort, everywhere at once
 };
 std::deque<PreparedWriter> prepared_writers;          // in prepared_at order
 ```
@@ -44,11 +44,20 @@ std::deque<PreparedWriter> prepared_writers;          // in prepared_at order
 - An entry is removed once every region knows the outcome, at `released_at + W/2` -- for aborts as
   well as commits. Pruned lazily from the front whenever the list is touched; no extra events.
 
-`Transaction`: `int pending_snapshot_blockers{0}`, `bool stalled_once{false}`.
+`Transaction`: `int pending_snapshot_blockers{0}`, `bool stalled_once{false}`,
+`bool prepared_somewhere{false}`, `std::vector<std::shared_ptr<Transaction>> snapshot_dependents`.
 
-Dependency: each blocker wakes the stalled txn exactly once (every PREPARED entry is eventually
-released, by commit or by `Abort()` in all regions), so the counter reaches 0 once all blockers seen
-at the check have resolved; then the check runs again.
+Dependency: a writer's entries are released all at once, by `Commit` or by `Abort()` in every
+region (`abortTxnInRegion` only hits regions where the txn is still ACTIVE, so never an entry). So
+the stalled txn registers on the writer itself, in its `snapshot_dependents`, once per distinct
+writer.
+
+Wake-up: one `SnapshotRelease` event per released writer that prepared somewhere, at
+`released_at + W/2`, scheduled even with no dependents yet. It wakes all of them at once. A reader
+that still sees the writer PREPARED after its release (`released_at > now - W/2`) just joins the
+dependents: the event is already queued and still in the future. After it fires nobody can join
+(`released_at <= now - W/2`: no longer visible). The counter reaches 0 once all blockers seen at
+the check have resolved, then the check runs again.
 
 ## Steps
 
@@ -69,14 +78,14 @@ at the check have resolved; then the check runs again.
 
 ### 2. Prepared-writer list (`LockData.h`, `Transaction.h`)
 
-- `Transaction`: `pending_snapshot_blockers`, `stalled_once`.
+- `Transaction`: `pending_snapshot_blockers`, `stalled_once`, `prepared_somewhere`,
+  `snapshot_dependents`.
 - `LockData`:
   - the `PreparedWriter` struct and `prepared_writers` deque;
   - `AddPrepared(txn, t)`: append; throw `std::logic_error` if the back entry is still unreleased
     (two PREPARED writers on one key);
-  - `MarkReleased(txn, t)`: find `txn`'s unreleased entry, set `released_at`, return and clear its
-    `snapshot_waiters`. No entry: do nothing (`Abort()` releases already-released regions; ACTIVE
-    writers have no entry);
+  - `MarkReleased(txn, t)`: if the back entry is `txn`'s and unreleased, set `released_at`;
+    otherwise do nothing (ACTIVE writers have no entry);
   - `PruneKnownEverywhere(now, half_wrtt)`: pop from the front while
     `released_at <= now - half_wrtt`.
 
@@ -88,31 +97,35 @@ Everything here is a no-op unless `track_prepared_writers` is on.
    - `RequestCommit_Local(txn, t_now)` gets the new parameter; update its one caller in
      `Simulator::RequestCommitLocal`.
    - Where `status_known_to_region[r] = PREPARED` is set (`RequestCommit_Local`,
-     `RequestCommit_RemoteRegion`), call `AddPrepared(txn, t)` on each write key in region `r`.
+     `RequestCommit_RemoteRegion`), call `AddPrepared(txn, t)` on each write key in region `r`,
+     and set `prepared_somewhere`.
 2. **Release hooks:**
    - `releaseLocksOnCommit` needs `t_now` (`Commit` has it).
-   - `releaseLocksInRegionOnAbort` needs `t_now`: thread it through `abortTxnInRegion` and
-     `Abort()`, plus the `Abort` event in `Simulator`.
-   - Call `MarkReleased` on each write key; push each returned waiter onto `snapshot_wakeups_` as
-     `(waiter, t + L(key.region, waiter->home_region_id))`.
-3. **`ReadSetHasKnownPreparedWriters(txn, now)`** returns
-   `std::vector<std::pair<const PreparedWriter*, uint32_t /*key region*/>>`: for each read key,
-   prune, then apply the visibility rule.
-4. **`StallBehind(txn, blockers)`**: `pending_snapshot_blockers = blockers.size()`; per blocker:
-   - unreleased: add `txn` to its `snapshot_waiters`;
-   - released: push `(txn, released_at + L)` onto `snapshot_wakeups_`.
-5. **`TakeSnapshotWakeups()`**: `std::exchange`, like `TakeWokenWaiters`.
+   - `Abort(txn, t_now)`, updating its two callers in `Simulator`. `abortTxnInRegion` needs no
+     `t_now`: it only aborts a txn in a region where it is still ACTIVE (its own validation, or an
+     ACTIVE victim), so it never releases a PREPARED entry; `Abort()` later releases every region.
+   - `ReleasePrepared(txn, t)`, called from both: `MarkReleased` on each write key. The
+     dependents are woken by the Simulator (step 4).
+3. **`KnownPreparedRemoteWriters(txn, now)`** returns
+   `std::vector<const PreparedWriter*>`, one per distinct writer: for each remote read key,
+   prune, then apply the visibility rule. The pointers are used at once, by the Simulator's
+   stall (step 4).
 
 ### 4. Simulator events
 
-- `EventType::SnapshotStallWake`. A stalled txn is always ACTIVE, so the loop's ABORTED skip does
-  not drop it.
-- **`RequestRead_Local`:** with the flag on, run the check first; on blockers, `StallBehind` and
-  `break` -- no snapshot, no write step.
-- **`SnapshotStallWake`:** `last_woken_ms = now`, decrement the counter; at 0, run the
-  `RequestRead_Local` path inline (the check runs again).
-- **After each event,** next to `RevalidateWokenWaiters()`, drain `TakeSnapshotWakeups()` into
-  `SnapshotStallWake` events.
+- `EventType::SnapshotRelease`, carrying the writer. The writer may be ABORTED, so it is exempt
+  from the loop's ABORTED skip, like `TxnArrival`.
+- **`CommitTxn(txn)` / `AbortTxn(txn)`:** wrap `cc.Commit` (with the `end_timestamp` / summary
+  lines both commit sites duplicated) and `cc.Abort`; then, if `txn->prepared_somewhere`, push a
+  `SnapshotRelease` at `now + W/2`. They replace all four call sites (the `Commit` and `Abort`
+  events, `RequestCommitLocal`, `ProcessAbortedTransactions`).
+- **`RequestRead_Local`:** with the flag on, run `cc.KnownPreparedRemoteWriters` first. On
+  blockers, stall and `break` -- no snapshot, no write step. The stall touches no controller
+  state, so it lives in the Simulator:
+  - `pending_snapshot_blockers = blockers.size()`;
+  - per blocker, released or not: add `txn` to `entry->txn->snapshot_dependents`.
+- **`SnapshotRelease`:** per dependent, in order: `last_woken_ms = now`, decrement its counter; at
+  0, run the `RequestRead_Local` path inline (the check runs again). Then clear the list.
 - **Check:** compile; run the existing `sunstorm_sim_tests` (no new tests).
 
 ### 5. Watchdog covers stalled txns
@@ -151,8 +164,8 @@ Everything here is a no-op unless `track_prepared_writers` is on.
 
 ## Notes
 
-- Step 3.2 changes `Abort()`'s signature, the only edit outside flag-gated code; parameter only,
-  no behaviour change, confirmed by step 6.
+- Step 3 changes the signatures of `Abort()` and `RequestCommit_Local()`, the only edits outside
+  flag-gated code; parameters only, no behaviour change, confirmed by step 6.
 - Starvation is possible but unlikely: after a commit, waiting writers lose first-committer-wins
   and the next writer prepares >= 1 ms after the release, so the first re-check usually passes.
   After an abort, the woken writer prepares at the same instant and correctly blocks again. A

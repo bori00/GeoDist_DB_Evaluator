@@ -15,10 +15,8 @@
 struct PreparedWriter {
     std::shared_ptr<Transaction> txn;
     double prepared_at_ms{0.0};
-    /// Commit, or abort, in the key's region.
+    /// Commit, or abort, everywhere.
     std::optional<double> released_at_ms;
-    /// Txns whose snapshot waits for this writer's release.
-    std::vector<std::shared_ptr<Transaction>> snapshot_waiters;
 };
 
 class LockData {
@@ -33,17 +31,16 @@ public:
             throw std::logic_error("Txn " + std::to_string(txn->txn_id) + " prepared on a key still held PREPARED by txn " +
                                    std::to_string(prepared_writers.back().txn->txn_id));
         }
-        prepared_writers.push_back(PreparedWriter{txn, t_ms, std::nullopt, {}});
+        prepared_writers.push_back(PreparedWriter{txn, t_ms, std::nullopt});
     }
 
     /// Releases txn's entry, the unreleased back one; a no-op if txn never prepared here (an
-    /// ACTIVE writer's abort). @return Its snapshot waiters.
-    std::vector<std::shared_ptr<Transaction>> MarkReleased(const std::shared_ptr<Transaction>& txn, double t_ms) {
-        if (prepared_writers.empty()) return {};
+    /// ACTIVE writer's abort).
+    void MarkReleased(const std::shared_ptr<Transaction>& txn, double t_ms) {
+        if (prepared_writers.empty()) return;
         auto& entry = prepared_writers.back();
-        if (entry.txn != txn || entry.released_at_ms) return {};
+        if (entry.txn != txn || entry.released_at_ms) return;
         entry.released_at_ms = t_ms;
-        return std::exchange(entry.snapshot_waiters, {});
     }
 
     /// Drops entries whose release every region knows of by @p t_ms.
