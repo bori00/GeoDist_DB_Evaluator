@@ -152,10 +152,12 @@ public:
 
             current_time_ = event.timestamp;
 
+            // SnapshotRelease carries the writer, which may have aborted.
             if (event.type != EventType::TxnArrival &&
                 event.type != EventType::RoTxnArrival &&
                 event.type != EventType::AbortRateSaturationCheck &&
-                event.type != EventType::StabilityCheck) {
+                event.type != EventType::StabilityCheck &&
+                event.type != EventType::SnapshotRelease) {
                 if (!event.txn || event.txn->status == TxnStatus::ABORTED) {
                     continue;
                 }
@@ -188,15 +190,14 @@ public:
                 }
 
                 case EventType::RequestRead_Local: {
-                    auto txn = event.txn;
-                    auto aborted_txns_map = cc.RequestRead_Local(txn, current_time_);
-                    active_txns_.Add(txn, txn->EarliestTStartMs());
-                    ProcessAbortedTransactions(aborted_txns_map);
+                    RequestReadLocal(event.txn);
+                    break;
+                }
 
-                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
-                        // Read part is 0 for a single-region write-only txn.
-                        double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
-                        events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
+                case EventType::SnapshotRelease: {
+                    for (const auto& dependent : std::exchange(event.txn->snapshot_dependents, {})) {
+                        dependent->last_woken_ms = current_time_;
+                        if (--dependent->pending_snapshot_blockers == 0) RequestReadLocal(dependent);
                     }
                     break;
                 }
@@ -383,6 +384,29 @@ private:
         const bool replicated = txn.write_keys.empty() ? workload.ro_multi_region_replication
                                                        : workload.multi_region_replication;
         return replicated ? workload.kWRTTMs : 0.0;
+    }
+
+    /// Takes txn's snapshot and reads at home, unless its home knows of a PREPARED writer on a
+    /// remote read key: then txn stalls until every such writer's SnapshotRelease.
+    void RequestReadLocal(const std::shared_ptr<Transaction>& txn) {
+        if (workload.mrr_stall_snapshot_on_prepared) {
+            const auto blockers = cc.KnownPreparedRemoteWriters(txn, current_time_);
+            if (!blockers.empty()) {
+                txn->pending_snapshot_blockers = static_cast<int>(blockers.size());
+                for (const PreparedWriter* entry : blockers) entry->txn->snapshot_dependents.push_back(txn);
+                return;
+            }
+        }
+
+        auto aborted_txns_map = cc.RequestRead_Local(txn, current_time_);
+        active_txns_.Add(txn, txn->EarliestTStartMs());
+        ProcessAbortedTransactions(aborted_txns_map);
+
+        if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
+            // Read part is 0 for a single-region write-only txn.
+            double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
+            events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
+        }
     }
 
     void CommitTxn(const std::shared_ptr<Transaction>& txn) {
