@@ -22,12 +22,15 @@ class ConcurrencyController {
 public:
     uint32_t num_regions{0};
     double kWRTTMs{0.0};
+    /// Keep each key's PREPARED writers, for the snapshot stall (Sunstorm_MRR_Opt_Plan.md).
+    bool track_prepared_writers{false};
     std::unordered_map<Key, LockData> lock_table;
 
     ConcurrencyController() = default;
 
-    explicit ConcurrencyController(const Database& db, double wrtt_ms = 0.0)
-        : num_regions(db.kNumRegions), kWRTTMs(wrtt_ms) {
+    explicit ConcurrencyController(const Database& db, double wrtt_ms = 0.0,
+                                   bool track_prepared = false)
+        : num_regions(db.kNumRegions), kWRTTMs(wrtt_ms), track_prepared_writers(track_prepared) {
         for (const auto& [table_name, table] : db.kTables) {
             for (uint32_t r = 0; r < db.kNumRegions; ++r) {
                 for (uint32_t id = 0; id < table.kNumKeysPerRegion; ++id) {

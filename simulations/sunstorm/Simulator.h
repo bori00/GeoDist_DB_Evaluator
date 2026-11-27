@@ -76,7 +76,7 @@ public:
 
     Simulator(const Workload& wl)
         : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
-          workload(wl), cc(wl.db, wl.kWRTTMs),
+          workload(wl), cc(wl.db, wl.kWRTTMs, wl.mrr_stall_snapshot_on_prepared),
           max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)),
           // From its earliest T_start (back-dated by WRTT/2) or last wake-up, an attempt is woken,
           // commits or is aborted everywhere within WRTT/2 + read + compute + write + 1 ms + 2 x
