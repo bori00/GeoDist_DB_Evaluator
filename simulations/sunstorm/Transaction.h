@@ -88,6 +88,10 @@ struct Transaction {
     std::vector<bool> waiting_for_writers;
     /// When this attempt was last woken from a waiting queue; 0.0 if never.
     double last_woken_ms{0.0};
+    /// Known PREPARED writers this attempt's snapshot still waits for (Sunstorm_MRR_Opt_Plan.md).
+    int pending_snapshot_blockers{0};
+    /// Whether this attempt has stalled its snapshot at least once.
+    bool stalled_once{false};
 
     int read_keys_to_acquire_count_{0};
     int write_keys_to_acquire_count_{0};
