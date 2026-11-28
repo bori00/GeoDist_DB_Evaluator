@@ -90,7 +90,7 @@ struct Transaction {
     double last_woken_ms{0.0};
     /// Known PREPARED writers this attempt's snapshot still waits for (Sunstorm_MRR_Opt_Plan.md).
     int pending_snapshot_blockers{0};
-    /// Whether this attempt has stalled its snapshot at least once.
+    /// Whether this attempt has stalled its snapshot; it stalls at most once.
     bool stalled_once{false};
     /// Whether this attempt has been PREPARED in some region, so it may have snapshot dependents.
     bool prepared_somewhere{false};

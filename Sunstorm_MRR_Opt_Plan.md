@@ -5,8 +5,8 @@
 Under MRR, a txn's home region R1 holds a follower replica of every other region's data, which
 also carries each region's PREPARED state, 0.5 WRTT late. Before taking its snapshot, a txn checks
 whether R1 knows of a PREPARED writer on any of its *remote* read keys; if so, it stalls until those resolve
-(as seen from R1), then checks again. Only once none is known does it take its snapshot (home = now,
-remote = now - WRTT/2, as today).
+(as seen from R1), then takes its snapshot (home = now, remote = now - WRTT/2, as today) without
+checking again: one stall round per attempt.
 
 This targets the aborts of remote reads in `VerifyValidAsyncSnapshotPerRegion`: after the stall,
 the remote snapshot lies exactly at the blocker's resolution, so its commit no longer invalidates
@@ -57,7 +57,7 @@ Wake-up: one `SnapshotRelease` event per released writer that prepared somewhere
 that still sees the writer PREPARED after its release (`released_at > now - W/2`) just joins the
 dependents: the event is already queued and still in the future. After it fires nobody can join
 (`released_at <= now - W/2`: no longer visible). The counter reaches 0 once all blockers seen at
-the check have resolved, then the check runs again.
+the check have resolved; then the txn takes its snapshot.
 
 ## Steps
 
@@ -125,7 +125,8 @@ Everything here is a no-op unless `track_prepared_writers` is on.
   - `pending_snapshot_blockers = blockers.size()`;
   - per blocker, released or not: add `txn` to `entry->txn->snapshot_dependents`.
 - **`SnapshotRelease`:** per dependent, in order: `last_woken_ms = now`, decrement its counter; at
-  0, run the `RequestRead_Local` path inline (the check runs again). Then clear the list.
+  0, run the `RequestRead_Local` path inline; `stalled_once` skips the check, so it takes its
+  snapshot. Then clear the list.
 - **Check:** compile; run the existing `sunstorm_sim_tests` (no new tests).
 
 ### 5. Watchdog covers stalled txns
@@ -166,9 +167,10 @@ Everything here is a no-op unless `track_prepared_writers` is on.
 
 - Step 3 changes the signatures of `Abort()` and `RequestCommit_Local()`, the only edits outside
   flag-gated code; parameters only, no behaviour change, confirmed by step 6.
-- Starvation is possible but unlikely: after a commit, waiting writers lose first-committer-wins
-  and the next writer prepares >= 1 ms after the release, so the first re-check usually passes.
-  After an abort, the woken writer prepares at the same instant and correctly blocks again. A
-  reader on several hot keys can keep being re-blocked; the watchdog (step 5) catches a stall that
-  never ends.
+- One stall round per attempt. Re-checking until no writer was visible starved readers on hot
+  keys: each wake found a new visible PREPARED writer, and the watchdog, measuring from the last
+  wake, never fired. The starving reader froze `t_resolved`, so ABORT_SATURATED could never fire,
+  and pinned SIREAD cleanup (seed 271 of `10000tps_10000hot_50MR`, WRTT 100: 7 GB, minutes instead
+  of ~30 s). Writers that become visible during the stall can still abort the reader at
+  validation.
 - Txns without read keys never stall. RO txns do (their remote reads are validated too).
