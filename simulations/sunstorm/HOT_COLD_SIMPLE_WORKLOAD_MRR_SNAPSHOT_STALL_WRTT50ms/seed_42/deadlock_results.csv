@@ -1,0 +1,12 @@
+workload,total_aborts,deadlock_aborts,deadlock_abort_percentage
+simple_workload_1tps_1000000hot_0MR.json,0,0,0
+simple_workload_1tps_100000hot_0MR.json,0,0,0
+simple_workload_1tps_10000hot_0MR.json,0,0,0
+simple_workload_1tps_5000hot_0MR.json,0,0,0
+simple_workload_1tps_1000hot_0MR.json,0,0,0
+simple_workload_1tps_500hot_0MR.json,0,0,0
+simple_workload_1tps_100hot_0MR.json,0,0,0
+simple_workload_1tps_1000000hot_1MR.json,0,0,0
+simple_workload_1tps_100000hot_1MR.json,0,0,0
+simple_workload_1tps_10000hot_1MR.json,0,0,0
+simple_workload_1tps_5000hot_1MR.json,0,0,0
