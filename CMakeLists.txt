@@ -10,14 +10,14 @@ pkg_check_modules(JSONCPP REQUIRED IMPORTED_TARGET jsoncpp)
 # Add include directories for the new structure
 include_directories(
     .
-    src/reliability/config
-    src/reliability/mttr_success_prob
-    src/reliability/api
-    src/performance
-    src/performance/workload/config
-    src/performance/workload/contention
-    src/performance/latency_and_abort
-    src/performance/io
+    analytical/src/reliability/config
+    analytical/src/reliability/mttr_success_prob
+    analytical/src/reliability/api
+    analytical/src/performance
+    analytical/src/performance/workload/config
+    analytical/src/performance/workload/contention
+    analytical/src/performance/latency_and_abort
+    analytical/src/performance/io
 )
 
 # Shared simulator core (sim_core). Header-only: no compiled sources, so an
@@ -59,79 +59,79 @@ target_link_libraries(sim_core INTERFACE PkgConfig::JSONCPP)
 
 # Create a library for the reliability logic
 add_library(reliability
-        src/reliability/config/PlacementStrategy.h
-        src/reliability/config/DataUsage.h
-        src/reliability/config/Environment.h
-        src/reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.h
-        src/reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
-        src/reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h
-        src/reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
-        src/reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.h
-        src/reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.cpp
-        src/reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.h
-        src/reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.cpp
-        src/reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.h
-        src/reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.cpp
-        src/reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.h
-        src/reliability/api/AvailabilityCalculator.cpp
-        src/reliability/api/AvailabilityCalculator.h
-        src/reliability/api/DurabilityCalculator.cpp
-        src/reliability/api/DurabilityCalculator.h
+        analytical/src/reliability/config/PlacementStrategy.h
+        analytical/src/reliability/config/DataUsage.h
+        analytical/src/reliability/config/Environment.h
+        analytical/src/reliability/mttr_success_prob/AbstractMTTRSuccessProbEvaluator.h
+        analytical/src/reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
+        analytical/src/reliability/mttr_success_prob/IndepNodesRandomPlacementMTTRSuccessProbEvaluator.h
+        analytical/src/reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.cpp
+        analytical/src/reliability/mttr_success_prob/DepNodesRandomPlacementMTTRSuccessProbEvaluator.h
+        analytical/src/reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.cpp
+        analytical/src/reliability/mttr_success_prob/DepNodesSingleRegionPlacementMTTRSuccessProbEvaluator.h
+        analytical/src/reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.cpp
+        analytical/src/reliability/mttr_success_prob/DepNodesMultiRegionPlacementMTTRSuccessProbEvaluator.h
+        analytical/src/reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.cpp
+        analytical/src/reliability/mttr_success_prob/MTTRSuccessProbEvaluatorFactory.h
+        analytical/src/reliability/api/AvailabilityCalculator.cpp
+        analytical/src/reliability/api/AvailabilityCalculator.h
+        analytical/src/reliability/api/DurabilityCalculator.cpp
+        analytical/src/reliability/api/DurabilityCalculator.h
 )
 
 # Create a library for the performance logic
 add_library(performance
-        src/performance/workload/config/DBSize.h
-        src/performance/workload/config/TxnDataAccessPattern.h
-        src/performance/workload/config/TxnGeoCategory.h
-        src/performance/workload/config/TxnRegionalDataAccessPattern.h
-        src/performance/workload/config/TxnType.h
-        src/performance/workload/contention/ConflictProbEvaluator.h
-        src/performance/workload/contention/ConflictProbEvaluator.cpp
-        src/performance/workload/contention/RegionalConflictProbEvaluator.cpp
-        src/performance/workload/contention/RegionalConflictProbEvaluator.h
-        src/performance/workload/contention/contention_utils.cpp
-        src/performance/workload/contention/contention_utils.h
-        src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
-        src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
-        src/performance/workload/config/Workload.h
-        src/performance/io/WorkloadJsonReader.cpp
-        src/performance/io/WorkloadJsonReader.h
-        src/performance/latency_and_abort/ValueAndProb.h
-        src/performance/latency_and_abort/AbortRate.h
-        src/performance/latency_and_abort/LatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/LatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SpannerWithCCLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SpannerWithCCLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/latency_utils.cpp
-        src/performance/latency_and_abort/latency_utils.h
-        src/performance/latency_and_abort/math_utils.cpp
-        src/performance/latency_and_abort/math_utils.h
-        src/performance/LatencyBenchmark.cpp
-        src/performance/LatencyBenchmark.h
-        src/performance/io/BenchmarkCsvWriter.cpp
-        src/performance/io/BenchmarkCsvWriter.h
-        src/performance/io/BenchmarkConfig.cpp
-        src/performance/io/BenchmarkConfig.h
-        src/performance/workload/config/Environment.h
-        src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SingleRegionSpannerLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SingleRegionSpannerLatencyAndAbortEstimator.h
+        analytical/src/performance/workload/config/DBSize.h
+        analytical/src/performance/workload/config/TxnDataAccessPattern.h
+        analytical/src/performance/workload/config/TxnGeoCategory.h
+        analytical/src/performance/workload/config/TxnRegionalDataAccessPattern.h
+        analytical/src/performance/workload/config/TxnType.h
+        analytical/src/performance/workload/contention/ConflictProbEvaluator.h
+        analytical/src/performance/workload/contention/ConflictProbEvaluator.cpp
+        analytical/src/performance/workload/contention/RegionalConflictProbEvaluator.cpp
+        analytical/src/performance/workload/contention/RegionalConflictProbEvaluator.h
+        analytical/src/performance/workload/contention/contention_utils.cpp
+        analytical/src/performance/workload/contention/contention_utils.h
+        analytical/src/performance/workload/contention/ConcurrentTransactionCountEstimator.cpp
+        analytical/src/performance/workload/contention/ConcurrentTransactionCountEstimator.h
+        analytical/src/performance/workload/config/Workload.h
+        analytical/src/performance/io/WorkloadJsonReader.cpp
+        analytical/src/performance/io/WorkloadJsonReader.h
+        analytical/src/performance/latency_and_abort/ValueAndProb.h
+        analytical/src/performance/latency_and_abort/AbortRate.h
+        analytical/src/performance/latency_and_abort/LatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/LatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/DSQLLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SpannerNetworkingOnlyLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/SpannerWithCCLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SpannerWithCCLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/latency_utils.cpp
+        analytical/src/performance/latency_and_abort/latency_utils.h
+        analytical/src/performance/latency_and_abort/math_utils.cpp
+        analytical/src/performance/latency_and_abort/math_utils.h
+        analytical/src/performance/LatencyBenchmark.cpp
+        analytical/src/performance/LatencyBenchmark.h
+        analytical/src/performance/io/BenchmarkCsvWriter.cpp
+        analytical/src/performance/io/BenchmarkCsvWriter.h
+        analytical/src/performance/io/BenchmarkConfig.cpp
+        analytical/src/performance/io/BenchmarkConfig.h
+        analytical/src/performance/workload/config/Environment.h
+        analytical/src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SingleRegionAuroraDBLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/CockroachNetworkingOnlyLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/CockroachWithCCLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/SingleRegionSpannerLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SingleRegionSpannerLatencyAndAbortEstimator.h
 )
 
 target_compile_definitions(reliability PRIVATE BOOST_MATH_OVERFLOW_ERROR_POLICY=throw_on_error)
@@ -151,20 +151,20 @@ configure_file(
 
 target_link_libraries(GeoDist_DB_Evaluator PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
-add_executable(comparison_tool src/reliability/reliability_main.cpp
-        src/performance/latency_and_abort/LatencyAndAbortEstimator.h
-        src/performance/workload/config/Environment.h)
+add_executable(comparison_tool analytical/src/reliability/reliability_main.cpp
+        analytical/src/performance/latency_and_abort/LatencyAndAbortEstimator.h
+        analytical/src/performance/workload/config/Environment.h)
 
 target_link_libraries(comparison_tool PRIVATE reliability Boost::boost)
 
-add_executable(latency_benchmark src/performance/latency_main.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
-        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
-        src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h)
+add_executable(latency_benchmark analytical/src/performance/latency_main.cpp
+        analytical/src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SunstormLatencyAndAbortEstimator.h
+        analytical/src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.cpp
+        analytical/src/performance/latency_and_abort/SingleRegionAuroraDBWithInternalRetryLatencyAndAbortEstimator.h)
 target_link_libraries(latency_benchmark PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
-add_executable(latency_phases_main src/performance/latency_phases_main.cpp)
+add_executable(latency_phases_main analytical/src/performance/latency_phases_main.cpp)
 target_link_libraries(latency_phases_main PRIVATE reliability performance PkgConfig::JSONCPP Boost::boost)
 
 add_executable(2pl_eval_batch
@@ -276,7 +276,7 @@ target_link_libraries(reliability_tests
         sim_core
         GTest::gtest_main)
 
-# Simulator tests (tests/simulators/). These exercise simulations/, never src/ --
+# Simulator tests (tests/simulators/). These exercise simulations/, never analytical/src/ --
 # the analytical-model tests live in tests/performance/ and stay in reliability_tests.
 #
 # One executable per simulator family, and that split is load-bearing: each family

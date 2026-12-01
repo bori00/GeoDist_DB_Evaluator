@@ -8,12 +8,12 @@
 #include <vector>
 
 // A discrete probability distribution read from a workload JSON, mirroring
-// performance::ValueAndProb in the analytical model (src/performance/latency_and_abort/ValueAndProb.h)
+// performance::ValueAndProb in the analytical model (analytical/src/performance/latency_and_abort/ValueAndProb.h)
 // and the JSON shape its Environment::FromJson accepts:
 //
 //   "clock_uncertainty_ms_epsilon": [ { "value": 0.0, "prob": 1.0 }, ... ]
 //
-// Kept separate from the analytical model's copy so the simulators stay independent of src/.
+// Kept separate from the analytical model's copy so the simulators stay independent of analytical/src/.
 
 namespace sim_core {
 
