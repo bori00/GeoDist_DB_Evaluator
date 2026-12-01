@@ -86,5 +86,11 @@ for _pct in 25 50; do
     EVALUATIONS+=("Sunstorm_WithRO_SRRRo${_pct}pct MRR WRTT100ms|$SUNSTORM_BIN|$_dir|||")
 done
 
+# Sunstorm MRR with mrr_stall_snapshot_on_prepared (Sunstorm_MRR_Opt_Plan.md), 50% RO only.
+_dir="$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_SNAPSHOT_STALL_WithRO_50pct_WRTT100ms"
+EVALUATIONS+=("Sunstorm_WithRO50pct MRR SnapshotStall WRTT100ms|$SUNSTORM_BIN|$_dir|||")
+_dir="$SCRIPT_DIR/simulations/sunstorm/HOT_COLD_SIMPLE_WORKLOAD_MRR_SNAPSHOT_STALL_WithRO_SRRRo_50pct_WRTT100ms"
+EVALUATIONS+=("Sunstorm_WithRO_SRRRo50pct MRR SnapshotStall WRTT100ms|$SUNSTORM_BIN|$_dir|||")
+
 unset _pct _mode _wrtt _prev_wrtt _label _bin _set _set_extra _status_csv _dir _extra
 unset _RO_WRTT_VALUES _RO_PCTS _RO_CLOCK_SETS _RO_PLAIN_SETS

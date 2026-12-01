@@ -28,8 +28,8 @@ simple_workload_1000tps_100000hot_50MR,2,2,0.433013
 simple_workload_1000tps_100000hot_50MR,2,3,0.410792
 simple_workload_1000tps_100000hot_50MR,2,4,0.447214
 simple_workload_1000tps_100000hot_50MR,2,5,0.434613
-simple_workload_1000tps_100000hot_50MR,2,6,0.408248
-simple_workload_1000tps_100000hot_50MR,2,7,0.447214
+simple_workload_1000tps_100000hot_50MR,2,6,0.434613
+simple_workload_1000tps_100000hot_50MR,2,7,0.434613
 simple_workload_1000tps_100000hot_50MR,2,8,0.471405
 simple_workload_1000tps_100000hot_50MR,2,9,0.447214
 simple_workload_1000tps_100000hot_50MR,2,10,0.447214

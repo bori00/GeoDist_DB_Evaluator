@@ -35,6 +35,9 @@ public:
     bool multi_region_replication{false};
     /// The same for read-only txns; defaults to multi_region_replication.
     bool ro_multi_region_replication{false};
+    /// True: a txn stalls before its snapshot while its home region knows of a PREPARED writer on
+    /// any of its read keys (Sunstorm_MRR_Opt_Plan.md). Requires multi_region_replication.
+    bool mrr_stall_snapshot_on_prepared{false};
     double read_time_ms{0.0};
     double write_time_ms{0.0};
     double compute_time_ms{0.0};
@@ -141,6 +144,11 @@ public:
         const bool multi_region_replication = root.get("multi_region_replication", false).asBool();
         const bool ro_multi_region_replication =
             root.get("ro_multi_region_replication", multi_region_replication).asBool();
+        const bool mrr_stall_snapshot_on_prepared =
+            root.get("mrr_stall_snapshot_on_prepared", false).asBool();
+        if (mrr_stall_snapshot_on_prepared && !multi_region_replication) {
+            throw std::runtime_error("'mrr_stall_snapshot_on_prepared' requires 'multi_region_replication'");
+        }
 
         std::map<std::string, Table> tables_map;
         for (const auto& table_val : root["tables"]) {
@@ -235,6 +243,7 @@ public:
         Workload wl(txn_per_second, std::move(cat_list), std::move(database), wrtt_ms, read_time_ms, write_time_ms, compute_time_ms, min_duration_ms, seed, name, restart_aborted);
         wl.multi_region_replication = multi_region_replication;
         wl.ro_multi_region_replication = ro_multi_region_replication;
+        wl.mrr_stall_snapshot_on_prepared = mrr_stall_snapshot_on_prepared;
         wl.InitStreams(root.isMember("ro_txn_per_second")
                            ? std::optional<double>(root["ro_txn_per_second"].asDouble())
                            : std::nullopt);

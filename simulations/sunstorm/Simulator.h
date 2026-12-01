@@ -40,7 +40,8 @@ enum class EventType {
     Abort,
     AbortRateSaturationCheck,
     StabilityCheck,
-    RoTxnArrival  ///< A new txn on the separate RO stream (sim_core::TxnStreams).
+    RoTxnArrival,  ///< A new txn on the separate RO stream (sim_core::TxnStreams).
+    SnapshotRelease  ///< A PREPARED writer's release is known in every region; wakes its snapshot dependents.
 };
 
 struct Event {
@@ -76,7 +77,7 @@ public:
 
     Simulator(const Workload& wl)
         : sim_core::ConvergenceDriver<Simulator>(sim_core::convergence_presets::FamilyA()),
-          workload(wl), cc(wl.db, wl.kWRTTMs),
+          workload(wl), cc(wl.db, wl.kWRTTMs, wl.mrr_stall_snapshot_on_prepared),
           max_simulation_time_ms(MaxSimulationTimeMs(wl, kMaxSimulationTimeMs)),
           // From its earliest T_start (back-dated by WRTT/2) or last wake-up, an attempt is woken,
           // commits or is aborted everywhere within WRTT/2 + read + compute + write + 1 ms + 2 x
@@ -151,10 +152,12 @@ public:
 
             current_time_ = event.timestamp;
 
+            // SnapshotRelease carries the writer, which may have aborted.
             if (event.type != EventType::TxnArrival &&
                 event.type != EventType::RoTxnArrival &&
                 event.type != EventType::AbortRateSaturationCheck &&
-                event.type != EventType::StabilityCheck) {
+                event.type != EventType::StabilityCheck &&
+                event.type != EventType::SnapshotRelease) {
                 if (!event.txn || event.txn->status == TxnStatus::ABORTED) {
                     continue;
                 }
@@ -187,15 +190,14 @@ public:
                 }
 
                 case EventType::RequestRead_Local: {
-                    auto txn = event.txn;
-                    auto aborted_txns_map = cc.RequestRead_Local(txn, current_time_);
-                    active_txns_.Add(txn, txn->EarliestTStartMs());
-                    ProcessAbortedTransactions(aborted_txns_map);
+                    RequestReadLocal(event.txn);
+                    break;
+                }
 
-                    if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
-                        // Read part is 0 for a single-region write-only txn.
-                        double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
-                        events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
+                case EventType::SnapshotRelease: {
+                    for (const auto& dependent : std::exchange(event.txn->snapshot_dependents, {})) {
+                        dependent->last_woken_ms = current_time_;
+                        if (--dependent->pending_snapshot_blockers == 0) RequestReadLocal(dependent);
                     }
                     break;
                 }
@@ -229,17 +231,13 @@ public:
                 }
 
                 case EventType::Abort: {
-                    cc.Abort(event.txn);
+                    AbortTxn(event.txn);
                     break;
                 }
 
                 case EventType::Commit: {
-                    auto txn = event.txn;
-                    if (txn->status == TxnStatus::PREPARED) {
-                        cc.Commit(txn, current_time_);
-                        // No disk write for a read-only txn.
-                        txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
-                        SummaryOf(*txn).end_timestamp = txn->end_timestamp;
+                    if (event.txn->status == TxnStatus::PREPARED) {
+                        CommitTxn(event.txn);
                     }
                     break;
                 }
@@ -388,11 +386,58 @@ private:
         return replicated ? workload.kWRTTMs : 0.0;
     }
 
+    /// Takes txn's snapshot and reads at home, unless its home knows of a PREPARED writer on a
+    /// remote read key: then txn stalls until every such writer's SnapshotRelease. One round only,
+    /// so a reader on hot keys cannot starve.
+    void RequestReadLocal(const std::shared_ptr<Transaction>& txn) {
+        if (workload.mrr_stall_snapshot_on_prepared && !txn->stalled_once) {
+            const auto blockers = cc.KnownPreparedRemoteWriters(txn, current_time_);
+            if (!blockers.empty()) {
+                // Seen by the watchdog while stalled; now - WRTT/2 bounds its eventual T_start from below.
+                txn->stalled_once = true;
+                active_txns_.Add(txn, current_time_ - 0.5 * workload.kWRTTMs);
+                txn->pending_snapshot_blockers = static_cast<int>(blockers.size());
+                for (const PreparedWriter* entry : blockers) entry->txn->snapshot_dependents.push_back(txn);
+                return;
+            }
+        }
+
+        auto aborted_txns_map = cc.RequestRead_Local(txn, current_time_);
+        active_txns_.Add(txn, txn->EarliestTStartMs());
+        ProcessAbortedTransactions(aborted_txns_map);
+
+        if (txn->status_known_to_region[txn->home_region_id] != TxnStatus::ABORTED) {
+            // Read part is 0 for a single-region write-only txn.
+            double delay = (workload.ReadTimeMs(*txn) / 2.0) + workload.compute_time_ms;
+            events_.push(Event{current_time_ + delay, EventType::RequestWrite_Local, txn});
+        }
+    }
+
+    void CommitTxn(const std::shared_ptr<Transaction>& txn) {
+        cc.Commit(txn, current_time_);
+        // No disk write for a read-only txn.
+        txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
+        SummaryOf(*txn).end_timestamp = txn->end_timestamp;
+        ScheduleSnapshotRelease(txn);
+    }
+
+    void AbortTxn(const std::shared_ptr<Transaction>& txn) {
+        cc.Abort(txn, current_time_);
+        ScheduleSnapshotRelease(txn);
+    }
+
+    /// Readers stalled on txn, all remote, learn of its commit or abort WRTT/2 later. Scheduled
+    /// even with no dependents yet: readers may still join them until then.
+    void ScheduleSnapshotRelease(const std::shared_ptr<Transaction>& txn) {
+        if (!txn->prepared_somewhere) return;
+        events_.push(Event{current_time_ + 0.5 * workload.kWRTTMs, EventType::SnapshotRelease, txn});
+    }
+
     /// Validates txn at home: a single-region txn commits at once, or after replicating its
     /// PREPARED state; a multi-region one goes on to remote validation, while its home state
     /// replicates in parallel. A txn queued behind a PREPARED writer waits to be woken.
     void RequestCommitLocal(const std::shared_ptr<Transaction>& txn) {
-        auto aborted_txns_map = cc.RequestCommit_Local(txn);
+        auto aborted_txns_map = cc.RequestCommit_Local(txn, current_time_);
 
         ProcessAbortedTransactions(aborted_txns_map);
 
@@ -403,10 +448,7 @@ private:
         if (!txn->is_multi_region && ReplicationDelayMs(*txn) > 0.0) {
             events_.push(Event{current_time_ + ReplicationDelayMs(*txn), EventType::Commit, txn});
         } else if (!txn->is_multi_region) {
-            cc.Commit(txn, current_time_);
-            // No disk write for a read-only txn.
-            txn->end_timestamp = current_time_ + workload.WriteTimeMs(*txn);
-            SummaryOf(*txn).end_timestamp = txn->end_timestamp;
+            CommitTxn(txn);
         } else {
             double t_remote_event = current_time_ + 0.5 * workload.kWRTTMs;
             events_.push(Event{t_remote_event, EventType::RequestCommit_Remote, txn});
@@ -456,7 +498,7 @@ private:
             bool aborted_at_home = (abort_regions.count(home) > 0);
 
             if (!ab->is_multi_region) {
-                cc.Abort(ab);
+                AbortTxn(ab);
             } else {
                 events_.push(Event{current_time_ + 0.5 * workload.kWRTTMs, EventType::Abort, ab});
             }
